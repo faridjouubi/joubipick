@@ -186,19 +186,19 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="auth-card">
         <div class="auth-badge">📁 Galeria JoubiPick · ${userItems.length} UF analizada(s)</div>
-        <div class="auth-title">Tu Galería y Relación con la Cámara</div>
+        <div class="auth-title">Carpeta Galeria JoubiPick y Cámara</div>
         <div class="auth-lead">
-          Mueve imágenes desde otras carpetas o captura con tu cámara. Cada foto en <strong>Galeria JoubiPick</strong>
-          queda evaluada con su <strong>IDU</strong> y ficha <strong>6D</strong> lista para coincidir con las palabras de búsqueda en entrada.
+          Selecciona una carpeta del dispositivo o captura con tu cámara. Todas las imágenes (AD) pasan automáticamente
+          al análisis ponderado dimensional (<strong>IDU</strong> y ficha <strong>6D</strong>) en <strong>Galeria JoubiPick</strong>.
         </div>
 
         <div class="vault-grid-actions">
-          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn">➕ Mover de carpetas</button>
+          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn">📁 Seleccionar carpeta</button>
           <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn">📷 Usar cámara</button>
         </div>
 
         <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
-          <span>${this.state.linkedDirStatus?.linked ? `🔄 Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? '🔗 Vincular carpeta fija (auto al entrar)' : '🔄 Sincronizar lote (omite duplicados)')}</span>
+          <span>${this.state.isNativeApp ? '🔄 Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `🔄 Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? '🔗 Vincular carpeta fija (auto al entrar)' : '🔄 Sincronizar lote (omite duplicados)'))}</span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
@@ -275,7 +275,7 @@ export class ModalManager {
     });
     document.getElementById('vault-link-dir-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (this.state.linkedDirStatus?.linked) {
+      if (this.state.isNativeApp || this.state.linkedDirStatus?.linked) {
         await this.onSyncLinkedDirectory?.();
         this.render();
       } else if (this.state.dirPickerSupported) {

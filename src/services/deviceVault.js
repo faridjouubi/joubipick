@@ -5,6 +5,7 @@
  */
 
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
+const ALT_NATIVE_FOLDER_NAME = 'JoubiPick';
 const DB_NAME = 'joubipick_galeria_v1';
 const DB_VERSION = 1;
 const STORE_ITEMS = 'items';
@@ -66,6 +67,10 @@ export async function ensureVaultFolder() {
   const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
   if (nativeFs?.mkdir) {
     try {
+      const perm = await nativeFs.checkPermissions?.();
+      if (perm && perm.publicStorage !== 'granted') {
+        await nativeFs.requestPermissions?.();
+      }
       await nativeFs.mkdir({
         path: VAULT_FOLDER_NAME,
         directory: 'PICTURES',
@@ -168,13 +173,143 @@ export async function saveVaultItem(item) {
   }
 }
 
+export function isNativeAndroidApp() {
+  return typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.() || window.Capacitor?.Plugins?.Filesystem);
+}
+
+export function isNativeFolderPickerSupported() {
+  return typeof window !== 'undefined' && Boolean(window.Capacitor?.Plugins?.JoubiPickFolder?.pickFolder);
+}
+
 export function isDirectoryPickerSupported() {
-  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+  return isNativeFolderPickerSupported() || (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function');
+}
+
+function base64ToFile(base64Data, filename, mimeType = 'image/jpeg') {
+  const cleanB64 = String(base64Data || '').replace(/^data:[^;]+;base64,/, '');
+  const binStr = atob(cleanB64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: mimeType, lastModified: Date.now() });
+}
+
+function guessMimeFromFilename(name) {
+  const low = String(name || '').toLowerCase();
+  if (low.endsWith('.png')) return 'image/png';
+  if (low.endsWith('.webp')) return 'image/webp';
+  if (low.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+export async function ensureNativeGalleryMediaScan(filename) {
+  const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.JoubiPickFolder : null;
+  if (!plugin?.scanMediaFile) return;
+  try {
+    await plugin.scanMediaFile({ relativePath: `Pictures/${VAULT_FOLDER_NAME}/${filename}` });
+  } catch {
+    // Opcional en entornos sin plugin nativo
+  }
+}
+
+export async function saveFileToNativeVaultFolder(file) {
+  const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
+  if (!nativeFs?.writeFile || !file) return false;
+  try {
+    await ensureVaultFolder();
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('No se pudo leer archivo'));
+      reader.readAsDataURL(file);
+    });
+    const base64 = dataUrl.split(',')[1] || '';
+    const safeName = String(file.name || `uf_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+    await nativeFs.writeFile({
+      path: `${VAULT_FOLDER_NAME}/${safeName}`,
+      data: base64,
+      directory: 'PICTURES',
+      recursive: true
+    });
+    await ensureNativeGalleryMediaScan(safeName);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readNewFilesFromNativeVaultFolder(existingSignatures = new Set()) {
+  const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
+  if (!nativeFs?.readdir || !nativeFs?.readFile) {
+    return { supported: false, files: [], folderName: VAULT_FOLDER_NAME };
+  }
+  await ensureVaultFolder();
+  const files = [];
+  const foldersToCheck = [VAULT_FOLDER_NAME, ALT_NATIVE_FOLDER_NAME];
+  for (const folder of foldersToCheck) {
+    try {
+      const res = await nativeFs.readdir({ path: folder, directory: 'PICTURES' });
+      const entries = Array.isArray(res?.files) ? res.files : [];
+      for (const entry of entries) {
+        const name = typeof entry === 'string' ? entry : entry?.name;
+        if (!name || (entry?.type && entry.type !== 'file')) continue;
+        if (!/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(name)) continue;
+        const sizeHint = Number(entry?.size || 0);
+        if (sizeHint > 0 && existingSignatures.has(`${name}::${sizeHint}`)) continue;
+        try {
+          const fileData = await nativeFs.readFile({ path: `${folder}/${name}`, directory: 'PICTURES' });
+          if (!fileData?.data) continue;
+          const file = base64ToFile(fileData.data, name, guessMimeFromFilename(name));
+          const sig = `${file.name}::${file.size}`;
+          if (!existingSignatures.has(sig)) {
+            files.push(file);
+          }
+        } catch {
+          // Omitir archivo ilegible
+        }
+      }
+    } catch {
+      // Carpeta alternativa puede no existir aún
+    }
+  }
+  return { supported: true, files, folderName: VAULT_FOLDER_NAME };
+}
+
+export async function pickNativeFolderAndReadImages(existingSignatures = new Set()) {
+  const folderPlugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.JoubiPickFolder : null;
+  if (!folderPlugin?.pickFolder) {
+    return { supported: false, cancelled: false, files: [], folderName: null };
+  }
+  try {
+    const res = await folderPlugin.pickFolder();
+    if (res?.cancelled) {
+      return { supported: true, cancelled: true, files: [], folderName: null };
+    }
+    const items = Array.isArray(res?.files) ? res.files : [];
+    const files = [];
+    for (const item of items) {
+      if (!item?.name || !item?.base64) continue;
+      const file = base64ToFile(item.base64, item.name, item.mimeType || guessMimeFromFilename(item.name));
+      const sig = `${file.name}::${file.size}`;
+      if (!existingSignatures.has(sig)) {
+        files.push(file);
+      }
+    }
+    return {
+      supported: true,
+      cancelled: false,
+      files,
+      folderName: res?.folderName || VAULT_FOLDER_NAME
+    };
+  } catch (err) {
+    return { supported: true, cancelled: false, files: [], folderName: null, error: err?.message || 'No se pudo abrir la carpeta' };
+  }
 }
 
 export async function linkDeviceDirectory() {
   if (!isDirectoryPickerSupported()) {
-    return { supported: false, handle: null, reason: 'Navegador móvil HTTP no permite acceso directo de carpeta; requiere HTTPS o APK nativo.' };
+    return { supported: false, handle: null, reason: 'Navegador móvil web restringe lectura directa de carpeta; usa el APK nativo o PC.' };
   }
   try {
     const handle = await window.showDirectoryPicker({ mode: 'read' });

@@ -11,11 +11,15 @@
     "server": "node server/index.js"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/filesystem": "^6.0.1",
     "@fontsource/outfit": "^5.3.1",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
     "leaflet": "^1.9.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
     "autoprefixer": "^10.4.17",
     "postcss": "^8.4.35",
     "tailwindcss": "^3.4.1",

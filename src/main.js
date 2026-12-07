@@ -23,6 +23,11 @@ import {
   analyzeOfflineIdu,
   measureTechnicalQuality,
   isDirectoryPickerSupported,
+  isNativeAndroidApp,
+  isNativeFolderPickerSupported,
+  pickNativeFolderAndReadImages,
+  readNewFilesFromNativeVaultFolder,
+  saveFileToNativeVaultFolder,
   linkDeviceDirectory,
   getLinkedDirectoryStatus,
   readNewFilesFromLinkedDirectory
@@ -536,10 +541,29 @@ const modals = new ModalManager({
     const center = canvas.getCenterFocalItem();
     if (center) modals.open('6d', null, center);
   },
-  onUploadClick: () => {
+  onUploadClick: async () => {
     if (!currentConsent?.accepted) {
       modals.open('auth');
       showToast('Aprueba las autorizaciones de Galeria JoubiPick para cargar tus fotos');
+      return;
+    }
+    if (isNativeFolderPickerSupported()) {
+      const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+      const res = await pickNativeFolderAndReadImages(existingSigs);
+      if (res.cancelled) return;
+      if (res.error) {
+        showToast(res.error);
+        return;
+      }
+      if (res.files.length > 0) {
+        await ingestDeviceFiles(res.files, { fromCamera: false });
+      } else {
+        showToast(`Carpeta "${res.folderName || VAULT_FOLDER_NAME}" sin imágenes nuevas`);
+      }
+      return;
+    }
+    if (typeof window.showDirectoryPicker === 'function') {
+      await modals.onLinkDirectory?.();
       return;
     }
     filePickerEl?.click();
@@ -587,6 +611,17 @@ const modals = new ModalManager({
   },
   onSyncLinkedDirectory: async () => {
     const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+    if (isNativeAndroidApp()) {
+      const nativeScan = await readNewFilesFromNativeVaultFolder(existingSigs);
+      if (nativeScan.supported) {
+        if (nativeScan.files.length > 0) {
+          await ingestDeviceFiles(nativeScan.files, { fromCamera: false });
+        } else {
+          showToast(`${VAULT_FOLDER_NAME} al día (sin imágenes nuevas)`);
+        }
+        return;
+      }
+    }
     const scan = await readNewFilesFromLinkedDirectory(existingSigs, { interactive: true });
     currentLinkedDirStatus = await getLinkedDirectoryStatus();
     modals.setState({ linkedDirStatus: currentLinkedDirStatus });
@@ -930,6 +965,7 @@ function refreshCanvas() {
     geoStatus: currentGeoStatus,
     linkedDirStatus: currentLinkedDirStatus,
     dirPickerSupported: isDirectoryPickerSupported(),
+    isNativeApp: isNativeAndroidApp(),
     serverConnected
   });
   syncAtlasFabVisibility();
@@ -1133,6 +1169,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     }
 
     await saveVaultItem(newItem);
+    if (isNativeAndroidApp() && (fromCamera || cfg.directToVault !== false)) {
+      await saveFileToNativeVaultFolder(file);
+    }
     savedCpIds.add(newItem.id);
     persistSavedCpIds(savedCpIds);
     baseCatalog.unshift(newItem);
@@ -1168,7 +1207,14 @@ cameraPickerEl?.addEventListener('change', async (e) => {
 
 window.addEventListener('beforeunload', saveSessionNow);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') saveSessionNow();
+  if (document.visibilityState === 'hidden') {
+    saveSessionNow();
+  } else if (document.visibilityState === 'visible' && isNativeAndroidApp() && currentCameraConfig?.watchNativeFolders !== false) {
+    const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+    readNewFilesFromNativeVaultFolder(existingSigs).then((scan) => {
+      if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
+    });
+  }
 });
 
 async function reevaluateLegacyItems() {
@@ -1401,9 +1447,13 @@ async function bootstrap() {
 
   reevaluateLegacyItems();
 
-  // Auto-sincronizar carpeta vinculada al entrar si el navegador ya concedió permiso
-  if (currentLinkedDirStatus?.linked && currentLinkedDirStatus.permission === 'granted') {
-    const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+  // Auto-sincronizar carpeta nativa /Pictures/Galeria JoubiPick (APK) o carpeta web vinculada al entrar
+  const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+  if (isNativeAndroidApp() && currentCameraConfig?.watchNativeFolders !== false) {
+    readNewFilesFromNativeVaultFolder(existingSigs).then((scan) => {
+      if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
+    });
+  } else if (currentLinkedDirStatus?.linked && currentLinkedDirStatus.permission === 'granted') {
     readNewFilesFromLinkedDirectory(existingSigs, { interactive: false }).then((scan) => {
       if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
     });
