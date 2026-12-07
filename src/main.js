@@ -22,6 +22,10 @@ import {
   saveCameraConfig,
   analyzeOfflineIdu,
   measureTechnicalQuality,
+  parseMediaFilenameMetadata,
+  computeDiscriminativeDimensions,
+  classifyAtomicTagsByDimension,
+  normalizeAtomicTermLocal,
   isDirectoryPickerSupported,
   isNativeAndroidApp,
   isNativeFolderPickerSupported,
@@ -266,6 +270,7 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
           baseH,
           tecnica: techEval.tecnica,
           visualTags: techEval.visualTags || [],
+          compositionMetrics: techEval.compositionMetrics || null,
           technicalBreakdown: techEval.technicalBreakdown
         });
       } catch {
@@ -1065,7 +1070,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   for (const file of newFiles) {
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
-    const title = file.name.replace(/\.[^.]+$/, '') || (fromCamera ? 'Captura Cámara' : 'UF Local');
+    const metaInfo = parseMediaFilenameMetadata(file.name);
+    const title = metaInfo.title || (fromCamera ? 'Captura Cámara' : 'UF Local');
     const [thumbMeta, resolvedGeo] = await Promise.all([
       createCompactThumbnailDataUrl(file, title),
       resolveRelativeLocation({
@@ -1078,22 +1084,20 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const compactThumbUrl = thumbMeta.dataUrl;
     const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
 
-    const rawTags = title
-      .toLowerCase()
-      .split(/[\s_-]+/)
-      .filter((w) => w.length >= 2 && !/^\d{10,}$/.test(w))
-      .map((termino) => ({ termino, peso: 0.88 }));
+    const rawTags = metaInfo.descriptiveTokens.map((termino) => ({ termino, peso: 0.88 }));
 
     if (Array.isArray(thumbMeta.visualTags)) {
-      thumbMeta.visualTags.forEach((termino, idx) => {
-        if (!rawTags.some((r) => r.termino === termino)) {
+      thumbMeta.visualTags.forEach((rawTerm, idx) => {
+        const termino = normalizeAtomicTermLocal(rawTerm);
+        if (termino && !rawTags.some((r) => r.termino === termino)) {
           rawTags.push({ termino, peso: idx < 3 ? 0.86 : 0.72 });
         }
       });
     }
 
-    geoTerms.forEach((termino) => {
-      if (!rawTags.some((r) => r.termino === termino)) {
+    geoTerms.forEach((rawGeoTerm) => {
+      const termino = normalizeAtomicTermLocal(rawGeoTerm);
+      if (termino && !rawTags.some((r) => r.termino === termino)) {
         rawTags.push({ termino, peso: 0.78 });
       }
     });
@@ -1102,8 +1106,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       rawTags.push({ termino: 'camara', peso: 0.7 });
     }
     if (pendingEventParticipation?.tags?.length) {
-      pendingEventParticipation.tags.forEach((t) => {
-        if (!rawTags.some((r) => r.termino === t)) rawTags.push({ termino: t, peso: 0.92 });
+      pendingEventParticipation.tags.forEach((rawEvtTerm) => {
+        const t = normalizeAtomicTermLocal(rawEvtTerm);
+        if (t && !rawTags.some((r) => r.termino === t)) rawTags.push({ termino: t, peso: 0.92 });
       });
     }
     if (rawTags.length === 0) rawTags.push({ termino: 'fotografia', peso: 0.8 });
@@ -1112,12 +1117,22 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       ? { macro: { ciudad: pendingEventParticipation.macro.ciudad, pais: pendingEventParticipation.macro.pais, source: 'mapa_usuario' }, es_espacio_publico: true }
       : resolvedGeo;
 
-    const atomicTagsByDimension = {
-      social: rawTags.filter((t) => !['vertical', 'horizontal', 'nitida', 'difusa'].includes(t.termino)).map((t) => t.termino),
-      tecnica: (thumbMeta.visualTags || []).filter((t) => ['vertical', 'horizontal', 'luz', 'contraste', 'suave', 'nitida', 'difusa'].includes(t)),
-      artistica: (thumbMeta.visualTags || []).filter((t) => ['calido', 'frio', 'oscuro', 'claro', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'neutro'].includes(t)),
-      comercial: rawTags.slice(0, 4).map((t) => t.termino),
-      cultural: geoTerms
+    const atomicTagsByDimension = classifyAtomicTagsByDimension(rawTags, geoTerms, thumbMeta.visualTags);
+    const computedDims = computeDiscriminativeDimensions({
+      tags: rawTags,
+      geografia: evtGeo,
+      technicalBreakdown: thumbMeta.technicalBreakdown,
+      compositionMetrics: thumbMeta.compositionMetrics,
+      tecnica: thumbMeta.tecnica,
+      aspect: thumbMeta.aspect,
+      isFromEvent: Boolean(pendingEventParticipation)
+    });
+    const sourceMetadata = {
+      originalFilename: metaInfo.originalFilename,
+      namingPattern: metaInfo.namingPattern,
+      sourceChannel: metaInfo.sourceChannel,
+      capturedOrIngestedDate: metaInfo.inferredDate || new Date().toISOString().slice(0, 10),
+      dateOrigin: metaInfo.dateOrigin
     };
 
     let newItem;
@@ -1134,12 +1149,13 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         authorRole: modals.userProfile,
         geografia: evtGeo,
         atomicTagsByDimension,
-        dimensions: { social: 0.7, tecnica: thumbMeta.tecnica ?? 0.5, artistica: 0.65, comercial: 0.55, cultural: Math.min(1, Math.max(0.45, geoTerms.length / 6)), opond: 0.0 },
+        dimensions: { ...computedDims, opond: 0.0 },
         tags: rawTags
       });
       if (res.success && res.item) {
         newItem = new IDU({
           ...res.item,
+          sourceMetadata,
           thumbnailUrl: compactThumbUrl,
           mediaUrl: compactThumbUrl,
           aspect: thumbMeta.aspect,
@@ -1147,6 +1163,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
           baseH: thumbMeta.baseH,
           sourceSignature,
           technicalBreakdown: thumbMeta.technicalBreakdown,
+          compositionMetrics: thumbMeta.compositionMetrics,
+          atomicTagsByDimension,
           isUserUpload: true
         });
       }
@@ -1159,7 +1177,11 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         aspect: thumbMeta.aspect,
         baseW: thumbMeta.baseW,
         baseH: thumbMeta.baseH,
+        dimensions: computedDims,
         technicalBreakdown: thumbMeta.technicalBreakdown,
+        compositionMetrics: thumbMeta.compositionMetrics,
+        atomicTagsByDimension,
+        sourceMetadata,
         geografia: evtGeo,
         authorRole: modals.userProfile,
         tags: rawTags
@@ -1219,7 +1241,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => it.isUserUpload && !it.technicalBreakdown && (it.thumbnailUrl || it.mediaUrl)
+    (it) => it.isUserUpload && it.technicalBreakdown?.calibrationVersion !== 'v3.2' && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
@@ -1228,11 +1250,16 @@ async function reevaluateLegacyItems() {
   let changed = false;
   for (const item of needTech) {
     const src = item.thumbnailUrl || item.mediaUrl;
+    const prevBd = item.technicalBreakdown || {};
     const techRes = await new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
         try {
-          resolve(measureTechnicalQuality(img, { isThumbnailOnly: true }));
+          resolve(measureTechnicalQuality(img, {
+            isThumbnailOnly: true,
+            knownWidth: Number(prevBd.width || 0),
+            knownHeight: Number(prevBd.height || 0)
+          }));
         } catch {
           resolve(null);
         }
@@ -1241,6 +1268,39 @@ async function reevaluateLegacyItems() {
       img.src = src;
     });
     if (!techRes) continue;
+
+    const metaInfo = parseMediaFilenameMetadata(item.sourceSignature?.split('::')[0] || item.title || '');
+    const geoTerms = extractGeoAtomicTerms(item.geografia?.macro);
+    const cleanedTags = [];
+    for (const t of item.tags || []) {
+      const atom = normalizeAtomicTermLocal(typeof t === 'string' ? t : t?.termino);
+      const w = typeof t === 'object' && t?.peso ? t.peso : 0.78;
+      if (atom && !/^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|\d{6,})$/i.test(atom) && !cleanedTags.some((r) => r.termino === atom)) {
+        cleanedTags.push({ termino: atom, peso: w });
+      }
+    }
+    for (const vt of techRes.visualTags || []) {
+      const atom = normalizeAtomicTermLocal(vt);
+      if (atom && !cleanedTags.some((r) => r.termino === atom)) {
+        cleanedTags.push({ termino: atom, peso: 0.74 });
+      }
+    }
+    for (const gt of geoTerms) {
+      const atom = normalizeAtomicTermLocal(gt);
+      if (atom && !cleanedTags.some((r) => r.termino === atom)) {
+        cleanedTags.push({ termino: atom, peso: 0.78 });
+      }
+    }
+
+    const atomicTagsByDimension = classifyAtomicTagsByDimension(cleanedTags, geoTerms, techRes.visualTags);
+    const computedDims = computeDiscriminativeDimensions({
+      tags: cleanedTags,
+      geografia: item.geografia,
+      technicalBreakdown: techRes.technicalBreakdown,
+      compositionMetrics: techRes.compositionMetrics,
+      tecnica: techRes.tecnica,
+      aspect: item.aspect
+    });
 
     if (serverConnected) {
       const srv = await api.updateIduTechnical(item.id, techRes.tecnica, techRes.technicalBreakdown);
@@ -1252,6 +1312,8 @@ async function reevaluateLegacyItems() {
             thumbnailUrl: item.thumbnailUrl,
             mediaUrl: item.mediaUrl,
             technicalBreakdown: techRes.technicalBreakdown,
+            compositionMetrics: techRes.compositionMetrics,
+            atomicTagsByDimension,
             isUserUpload: true
           });
           await saveVaultItem(baseCatalog[idx]);
@@ -1264,8 +1326,18 @@ async function reevaluateLegacyItems() {
     if (idx !== -1) {
       const recalculated = analyzeOfflineIdu({
         ...item,
-        dimensions: { ...(item.dimensions || {}), tecnica: techRes.tecnica },
-        technicalBreakdown: techRes.technicalBreakdown
+        sourceMetadata: item.sourceMetadata || {
+          originalFilename: metaInfo.originalFilename,
+          namingPattern: metaInfo.namingPattern,
+          sourceChannel: metaInfo.sourceChannel,
+          capturedOrIngestedDate: metaInfo.inferredDate || new Date().toISOString().slice(0, 10),
+          dateOrigin: metaInfo.dateOrigin
+        },
+        tags: cleanedTags,
+        dimensions: computedDims,
+        technicalBreakdown: techRes.technicalBreakdown,
+        compositionMetrics: techRes.compositionMetrics,
+        atomicTagsByDimension
       });
       baseCatalog[idx] = new IDU(recalculated);
       await saveVaultItem(baseCatalog[idx]);

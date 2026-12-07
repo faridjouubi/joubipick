@@ -459,20 +459,88 @@ function clamp01Local(v) {
   return Math.max(0, Math.min(1, n));
 }
 
+export function normalizeAtomicTermLocal(rawTerm) {
+  if (typeof rawTerm !== 'string') return null;
+  const trimmed = rawTerm.trim();
+  if (!trimmed || /[\s_-]/.test(trimmed)) return null;
+  const cleaned = trimmed
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (!cleaned || !/^[a-z0-9]+$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+const FILENAME_NOISE_RE = /^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|screenshot|captura|photo|foto|image)$/i;
+
 /**
- * Analizador objetivo local de calidad técnica fotográfica (POND/):
- *   35% Nitidez (Laplaciano focal + bordes)
- * + 25% Rango dinámico y exposición (histograma P2..P98 + recorte luces/sombras)
- * + 20% Resolución útil y compresión limpia (MP reales + bytes/píxel)
- * + 20% Limpieza de ruido e integridad de captura (ruido en zonas planas + franjas)
+ * Extrae metadatos de nombres tipo mensajería/cámara (ej. IMG-20251013-WA0005.jpg)
+ * y separa únicamente palabras descriptivas limpias sin contaminar las etiquetas atómicas.
  */
-export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnly = false } = {}) {
-  const natW = Math.max(1, img?.naturalWidth || img?.width || 1);
-  const natH = Math.max(1, img?.naturalHeight || img?.height || 1);
+export function parseMediaFilenameMetadata(filename = '') {
+  const baseName = String(filename || '').replace(/\.[^.]+$/, '').trim();
+  let inferredDate = null;
+  let dateOrigin = 'none';
+  let namingPattern = 'descriptive_or_unknown';
+  let sourceChannel = 'device';
+
+  const waMatch = baseName.match(/(?:IMG|VID)[_-](\d{4})(\d{2})(\d{2})[_-]WA\d+/i);
+  const camMatch = baseName.match(/(?:IMG|PXL|DSC|MVIMG)[_-](\d{4})(\d{2})(\d{2})(?:[_-]\d+)?/i);
+  const dateMatch = waMatch || camMatch;
+
+  if (waMatch) {
+    namingPattern = 'messaging_date_prefix';
+    sourceChannel = 'whatsapp';
+    dateOrigin = 'filename_inferred';
+    inferredDate = `${waMatch[1]}-${waMatch[2]}-${waMatch[3]}`;
+  } else if (camMatch) {
+    namingPattern = 'camera_date_prefix';
+    sourceChannel = 'camera';
+    dateOrigin = 'filename_inferred';
+    inferredDate = `${camMatch[1]}-${camMatch[2]}-${camMatch[3]}`;
+  } else if (/^\d{10,}$/.test(baseName)) {
+    namingPattern = 'numeric_timestamp';
+    dateOrigin = 'none';
+  }
+
+  const descriptiveTokens = [];
+  if (namingPattern === 'descriptive_or_unknown') {
+    for (const part of baseName.split(/[\s_-]+/)) {
+      const atom = normalizeAtomicTermLocal(part);
+      if (!atom || atom.length < 2) continue;
+      if (FILENAME_NOISE_RE.test(atom) || /^\d{4,}$/.test(atom)) continue;
+      if (!descriptiveTokens.includes(atom)) descriptiveTokens.push(atom);
+    }
+  }
+
+  return {
+    title: baseName || 'UF Local',
+    originalFilename: String(filename || ''),
+    namingPattern,
+    sourceChannel,
+    inferredDate,
+    dateOrigin,
+    descriptiveTokens
+  };
+}
+
+/**
+ * Analizador objetivo local de calidad técnica (POND/) y rasgos visuales compositivos (POND+, POND$):
+ *   35% Nitidez efectiva (Laplaciano focal acoplado a resolución útil)
+ * + 25% Rango dinámico y exposición (histograma P2..P98 + recorte luces/sombras)
+ * + 20% Resolución real y compresión limpia (MP reales + bytes/píxel)
+ * + 20% Limpieza de ruido e integridad de captura (ruido en zonas planas + franjas simétricas)
+ */
+export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnly = false, knownWidth = 0, knownHeight = 0 } = {}) {
+  const imgW = Math.max(1, img?.naturalWidth || img?.width || 1);
+  const imgH = Math.max(1, img?.naturalHeight || img?.height || 1);
+  const natW = knownWidth > 0 ? knownWidth : imgW;
+  const natH = knownHeight > 0 ? knownHeight : imgH;
+  const hasOriginalResolution = !isThumbnailOnly || (knownWidth > 0 && knownHeight > 0);
   const maxAnalysisSide = 240;
-  const scale = Math.min(1, maxAnalysisSide / Math.max(natW, natH));
-  const aw = Math.max(16, Math.round(natW * scale));
-  const ah = Math.max(16, Math.round(natH * scale));
+  const scale = Math.min(1, maxAnalysisSide / Math.max(imgW, imgH));
+  const aw = Math.max(16, Math.round(imgW * scale));
+  const ah = Math.max(16, Math.round(imgH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = aw;
@@ -495,19 +563,21 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     sumY += y;
   }
 
-  // 1. Nitidez (35%): Laplaciano ponderado al centro focal
+  // 1. Nitidez focal vs periferia + ruido en zonas planas
   let globalLap = 0;
   let centerLap = 0;
   let centerCount = 0;
+  let outerLap = 0;
+  let outerCount = 0;
   let detailCount = 0;
   let interiorCount = 0;
   let flatNoiseSum = 0;
   let flatCount = 0;
 
-  const x0 = Math.floor(aw * 0.2);
-  const x1 = Math.ceil(aw * 0.8);
-  const y0 = Math.floor(ah * 0.2);
-  const y1 = Math.ceil(ah * 0.8);
+  const x0 = Math.floor(aw * 0.22);
+  const x1 = Math.ceil(aw * 0.78);
+  const y0 = Math.floor(ah * 0.22);
+  const y1 = Math.ceil(ah * 0.78);
 
   for (let y = 1; y < ah - 1; y++) {
     for (let x = 1; x < aw - 1; x++) {
@@ -521,6 +591,9 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       if (x >= x0 && x <= x1 && y >= y0 && y <= y1) {
         centerLap += lap;
         centerCount++;
+      } else {
+        outerLap += lap;
+        outerCount++;
       }
       if (lap < 7) {
         const localDiff = Math.abs(lum[idx] - lum[idx + 1]) + Math.abs(lum[idx] - lum[idx + aw]);
@@ -532,9 +605,9 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
 
   const meanLap = globalLap / Math.max(1, interiorCount);
   const centerMeanLap = centerLap / Math.max(1, centerCount);
+  const outerMeanLap = outerLap / Math.max(1, outerCount);
   const focalLap = 0.65 * centerMeanLap + 0.35 * meanLap;
   const detailRatio = detailCount / Math.max(1, interiorCount);
-  const nitidez = clamp01Local((focalLap / 26) * 0.65 + (detailRatio / 0.28) * 0.35);
 
   // 2. Rango dinámico y exposición (25%)
   let acc = 0;
@@ -557,23 +630,26 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   const expDist = Math.abs(meanY - 127) / 110;
   const exposureScore = clamp01Local(1 - expDist * 0.75);
 
-  let clipped = 0;
-  for (let b = 0; b <= 6; b++) clipped += hist[b];
-  for (let b = 250; b <= 255; b++) clipped += hist[b];
-  const clipPenalty = Math.max(0, clipped / totalPx - 0.06) * 1.4;
+  let clippedDark = 0;
+  let clippedBright = 0;
+  for (let b = 0; b <= 5; b++) clippedDark += hist[b];
+  for (let b = 250; b <= 255; b++) clippedBright += hist[b];
+  const clippedRatio = (clippedDark + clippedBright) / totalPx;
+  const brightClipRatio = clippedBright / totalPx;
+  const clipPenalty = Math.max(0, clippedRatio - 0.06) * 1.4;
   const rangoDinamico = clamp01Local(spanScore * 0.65 + exposureScore * 0.35 - clipPenalty);
 
   // 3. Resolución real y compresión limpia (20%)
   const mp = (natW * natH) / 1_000_000;
   let resBase;
-  if (isThumbnailOnly) {
-    resBase = mp >= 0.08 ? 0.48 : 0.25;
+  if (!hasOriginalResolution) {
+    resBase = mp >= 0.08 ? 0.45 : 0.25;
   } else if (mp < 0.3) {
     resBase = 0.18;
   } else if (mp < 1.3) {
-    resBase = 0.28 + ((mp - 0.3) / 1.0) * 0.24;
+    resBase = 0.28 + ((mp - 0.3) / 1.0) * 0.22;
   } else if (mp < 5.0) {
-    resBase = 0.52 + ((mp - 1.3) / 3.7) * 0.30;
+    resBase = 0.50 + ((mp - 1.3) / 3.7) * 0.32;
   } else {
     resBase = Math.min(1, 0.82 + ((mp - 5.0) / 7.0) * 0.18);
   }
@@ -584,7 +660,12 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   }
   const resolucion = clamp01Local(resBase);
 
-  // 4. Limpieza de ruido e integridad de captura (20%)
+  // Acoplar nitidez efectiva a la resolución útil (evita 100% nitidez en recomprensiones < 1.3 MP)
+  const rawNitidez = clamp01Local((focalLap / 26) * 0.65 + (detailRatio / 0.28) * 0.35);
+  const resSharpCap = resolucion < 0.50 ? (0.58 + 0.60 * resolucion) : 1.0;
+  const nitidez = clamp01Local(rawNitidez * resSharpCap);
+
+  // 4. Limpieza de ruido e integridad de captura (20%) — detecta franjas opuestas reales, no cielos claros
   const avgFlatNoise = flatCount > 20 ? flatNoiseSum / flatCount : 2.5;
   const noiseScore = clamp01Local(1 - Math.max(0, avgFlatNoise - 2.2) / 9.5);
 
@@ -595,35 +676,39 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     for (let y = startY; y < endY; y++) {
       for (let x = startX; x < endX; x++) {
         const v = lum[y * aw + x];
-        if (v < 16) dark++;
-        if (v > 246) bright++;
+        if (v < 8) dark++;
+        if (v > 252) bright++;
         cnt++;
       }
     }
-    const r = Math.max(dark, bright) / Math.max(1, cnt);
-    return r > 0.88 ? 1 : 0;
+    const rDark = dark / Math.max(1, cnt);
+    const rBright = bright / Math.max(1, cnt);
+    return rDark > 0.92 ? 'dark' : rBright > 0.94 ? 'bright' : null;
   };
   const bPad = Math.max(2, Math.floor(Math.min(aw, ah) * 0.04));
-  const bars =
-    checkFlatBorder(0, aw, 0, bPad) +
-    checkFlatBorder(0, aw, ah - bPad, ah) +
-    checkFlatBorder(0, bPad, 0, ah) +
-    checkFlatBorder(aw - bPad, aw, 0, ah);
-  const borderPenalty = bars >= 2 ? 0.35 : bars === 1 ? 0.12 : 0;
+  const topB = checkFlatBorder(0, aw, 0, bPad);
+  const botB = checkFlatBorder(0, aw, ah - bPad, ah);
+  const leftB = checkFlatBorder(0, bPad, 0, ah);
+  const rightB = checkFlatBorder(aw - bPad, aw, 0, ah);
+  const hasPairedBars = (topB && topB === botB) || (leftB && leftB === rightB);
+  const borderPenalty = hasPairedBars ? 0.35 : 0;
   const limpieza = clamp01Local(noiseScore - borderPenalty);
 
   const tecnica = Number(
     clamp01Local(0.35 * nitidez + 0.25 * rangoDinamico + 0.20 * resolucion + 0.20 * limpieza).toFixed(2)
   );
 
-  // 5. Extracción de atributos cromáticos y lumínicos observables desde píxeles
+  // 5. Atributos cromáticos, contraste centro-fondo y armonía tonal (POND+ / etiquetas visuales)
   let rSum = 0;
   let gSum = 0;
   let bSum = 0;
+  let satSum = 0;
   let redCount = 0;
   let blueCount = 0;
   let yellowCount = 0;
   let greenCount = 0;
+  let warmCount = 0;
+  let coolCount = 0;
   for (let i = 0; i < totalPx; i += 2) {
     const o = i * 4;
     const r = rgba[o];
@@ -632,6 +717,11 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     rSum += r;
     gSum += g;
     bSum += b;
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    satSum += mx > 0 ? (mx - mn) / mx : 0;
+    if (r > b + 18) warmCount++;
+    else if (b > r + 15) coolCount++;
     if (r > g + 35 && r > b + 35) redCount++;
     else if (b > r + 25 && b > g + 15) blueCount++;
     else if (r > 150 && g > 130 && b < 110) yellowCount++;
@@ -640,6 +730,17 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   const sampled = Math.max(1, Math.ceil(totalPx / 2));
   const avgR = rSum / sampled;
   const avgB = bSum / sampled;
+  const avgSat = satSum / sampled;
+  const warmRatio = warmCount / sampled;
+  const coolRatio = coolCount / sampled;
+
+  // Contraste focal sujeto-fondo y balance tonal cálido/frío
+  const focalSubjectScore = clamp01Local(
+    0.45 + (centerMeanLap - outerMeanLap) / 22
+  );
+  const warmCoolBalance = clamp01Local(Math.min(warmRatio, coolRatio) * 3.2 + (1 - Math.abs(avgSat - 0.34)) * 0.45);
+  const highlightClipPenalty = Math.max(0, brightClipRatio - 0.08) * 1.1;
+
   const visualTags = [];
   visualTags.push(natH >= natW ? 'vertical' : 'horizontal');
   visualTags.push(meanY < 85 ? 'oscuro' : meanY > 175 ? 'claro' : 'neutro');
@@ -650,12 +751,21 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   if (greenCount / sampled > 0.04) visualTags.push('verde');
   visualTags.push(nitidez >= 0.6 ? 'nitida' : 'difusa');
   visualTags.push(rangoDinamico >= 0.6 ? 'contraste' : 'suave');
+  if (focalSubjectScore >= 0.6) visualTags.push('composicion');
+  if (warmRatio > 0.14 && coolRatio > 0.12) visualTags.push('armonia');
 
   return {
     tecnica,
     antiCheatCapped: tecnica < 0.35,
     visualTags,
+    compositionMetrics: {
+      focalSubjectScore: Number(focalSubjectScore.toFixed(2)),
+      warmCoolBalance: Number(warmCoolBalance.toFixed(2)),
+      highlightClipPenalty: Number(highlightClipPenalty.toFixed(2)),
+      avgSaturation: Number(avgSat.toFixed(2))
+    },
     technicalBreakdown: {
+      calibrationVersion: 'v3.2',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),
@@ -665,6 +775,107 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       height: natH,
       antiCheatCapped: tecnica < 0.35
     }
+  };
+}
+
+const COMMERCIAL_HINT_RE = /^(producto|marca|industria|petroleo|maquinaria|vehiculo|camioneta|arquitectura|edificio|alimento|ropa|equipo|construccion|tecnologia|comercial)$/;
+const CULTURAL_HINT_RE = /^(paisaje|laguna|rio|mar|montana|bosque|ciudad|pueblo|calle|plaza|arte|escultura|museo|cultura|patrimonio|tradicion|cotidiano|naturaleza|ambiente)$/;
+
+/**
+ * Calcula las 5 dimensiones POND de manera independiente y discriminativa a partir de
+ * métricas de píxeles, geografía macro validada y etiquetas atómicas saneadas.
+ */
+export function computeDiscriminativeDimensions({
+  tags = [],
+  geografia = null,
+  technicalBreakdown = null,
+  compositionMetrics = null,
+  tecnica = null,
+  aspect = 1.33,
+  isFromEvent = false
+} = {}) {
+  const cleanTerms = [];
+  for (const t of Array.isArray(tags) ? tags : []) {
+    const term = normalizeAtomicTermLocal(typeof t === 'string' ? t : t?.termino);
+    if (term && !FILENAME_NOISE_RE.test(term) && !/^\d{6,}$/.test(term) && !cleanTerms.includes(term)) {
+      cleanTerms.push(term);
+    }
+  }
+
+  const tech = tecnica !== null && tecnica !== undefined && tecnica !== '' && Number.isFinite(Number(tecnica))
+    ? clamp01Local(tecnica)
+    : Number((technicalBreakdown
+      ? (0.35 * technicalBreakdown.nitidez + 0.25 * technicalBreakdown.rangoDinamico + 0.20 * technicalBreakdown.resolucion + 0.20 * technicalBreakdown.limpieza) / 100
+      : (aspect >= 1 ? 0.62 : 0.65)).toFixed(2));
+
+  const resScore = technicalBreakdown ? clamp01Local((technicalBreakdown.resolucion || 0) / 100) : 0.45;
+  const cleanScore = technicalBreakdown ? clamp01Local((technicalBreakdown.limpieza || 0) / 100) : 0.55;
+  const sharpScore = technicalBreakdown ? clamp01Local((technicalBreakdown.nitidez || 0) / 100) : 0.55;
+  const dynScore = technicalBreakdown ? clamp01Local((technicalBreakdown.rangoDinamico || 0) / 100) : 0.55;
+
+  const focalSubj = compositionMetrics?.focalSubjectScore ?? 0.48;
+  const warmCool = compositionMetrics?.warmCoolBalance ?? 0.45;
+  const clipPen = compositionMetrics?.highlightClipPenalty ?? 0;
+
+  // 1. POND* Social (peso 0.15): densidad de términos descriptivos reales (hacia K=42) + foco/evento
+  const semanticRichness = Math.min(1, cleanTerms.length / 24);
+  const social = Number(clamp01Local(0.32 + 0.44 * semanticRichness + 0.16 * focalSubj + (isFromEvent ? 0.12 : 0)).toFixed(2));
+
+  // 3. POND+ Artística (peso 0.25): contraste sujeto-fondo, armonía cálido/frío y rango dinámico
+  const artistica = Number(clamp01Local(0.24 + 0.30 * focalSubj + 0.24 * warmCool + 0.22 * dynScore - clipPen).toFixed(2));
+
+  // 4. POND$ Comercial (peso 0.15): piso bajo para documental cotidiano; sube por resolución útil >=2MP + limpieza + términos de mercado
+  const commercialMatches = cleanTerms.filter((t) => COMMERCIAL_HINT_RE.test(t)).length;
+  const commBonus = Math.min(0.22, commercialMatches * 0.08);
+  const usableRes = resScore < 0.50 ? resScore * 0.65 : resScore;
+  const comercial = Number(clamp01Local(0.08 + 0.48 * usableRes + 0.14 * cleanScore + 0.10 * sharpScore + commBonus).toFixed(2));
+
+  // 5. POND# Cultural (peso 0.20): geografía macro validada + contexto territorial/ambiental
+  const macro = geografia?.macro || {};
+  const hasPais = Boolean(macro.pais && !/pendiente|local/i.test(macro.pais));
+  const hasRegionOrCity = Boolean((macro.ciudad || macro.region) && !/pendiente|dispositivo/i.test(macro.ciudad || macro.region));
+  const geoScore = (hasPais ? 0.22 : 0.06) + (hasRegionOrCity ? 0.18 : 0.04);
+  const culturalMatches = cleanTerms.filter((t) => CULTURAL_HINT_RE.test(t)).length;
+  const cultTagScore = Math.min(0.26, (cleanTerms.length / 18) * 0.16 + culturalMatches * 0.06);
+  const cultural = Number(clamp01Local(0.16 + geoScore + cultTagScore + 0.14 * warmCool).toFixed(2));
+
+  return {
+    social,
+    tecnica: Number(tech.toFixed(2)),
+    artistica,
+    comercial,
+    cultural,
+    control: 0
+  };
+}
+
+/**
+ * Clasifica etiquetas atómicas puras en las 5 dimensiones para alinear offline y servidor.
+ */
+export function classifyAtomicTagsByDimension(tags = [], geoTerms = [], visualTags = []) {
+  const toAtoms = (arr) => {
+    const out = [];
+    for (const raw of Array.isArray(arr) ? arr : []) {
+      const term = normalizeAtomicTermLocal(typeof raw === 'string' ? raw : raw?.termino);
+      if (term && !FILENAME_NOISE_RE.test(term) && !/^\d{6,}$/.test(term) && !out.includes(term)) {
+        out.push(term);
+      }
+    }
+    return out;
+  };
+  const all = toAtoms(tags);
+  const geoSet = new Set(toAtoms(geoTerms));
+  const visSet = new Set(toAtoms(visualTags));
+
+  const techVocab = new Set(['vertical', 'horizontal', 'nitida', 'difusa', 'contraste', 'suave', 'claro', 'oscuro', 'neutro', 'camara', 'fotografia']);
+  const artVocab = new Set(['calido', 'frio', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'composicion', 'armonia', 'contraste', 'suave', 'luz', 'sombra']);
+
+  return {
+    social: all.filter((t) => !techVocab.has(t) && !geoSet.has(t)),
+    tecnica: all.filter((t) => techVocab.has(t) || visSet.has(t)),
+    artistica: all.filter((t) => artVocab.has(t)),
+    comercial: all.filter((t) => COMMERCIAL_HINT_RE.test(t) || !geoSet.has(t)).slice(0, 6),
+    cultural: Array.from(new Set([...all.filter((t) => geoSet.has(t) || CULTURAL_HINT_RE.test(t))]))
   };
 }
 
@@ -683,18 +894,19 @@ export function analyzeOfflineIdu({
   geografia,
   authorRole = 'PI',
   dimensions,
-  technicalBreakdown = null
+  technicalBreakdown = null,
+  compositionMetrics = null,
+  atomicTagsByDimension = null,
+  sourceMetadata = null
 }) {
   const cleanTags = Array.isArray(tags) ? tags.slice(0, 180) : [];
-  const kFactor = Math.min(1, cleanTags.length / 18);
-  const dims = dimensions || {
-    social: Number((0.45 + kFactor * 0.45).toFixed(2)),
-    tecnica: Number((technicalBreakdown ? (0.35 * technicalBreakdown.nitidez + 0.25 * technicalBreakdown.rangoDinamico + 0.20 * technicalBreakdown.resolucion + 0.20 * technicalBreakdown.limpieza) / 100 : (aspect >= 1 ? 0.62 : 0.65)).toFixed(2)),
-    artistica: Number((0.55 + kFactor * 0.25).toFixed(2)),
-    comercial: Number((0.48 + kFactor * 0.32).toFixed(2)),
-    cultural: Number((0.50 + kFactor * 0.32).toFixed(2)),
-    control: 0
-  };
+  const dims = dimensions || computeDiscriminativeDimensions({
+    tags: cleanTags,
+    geografia,
+    technicalBreakdown,
+    compositionMetrics,
+    aspect
+  });
   const weightedSum =
     0.15 * clamp01Local(dims.social) +
     0.25 * clamp01Local(dims.tecnica) +
@@ -707,11 +919,13 @@ export function analyzeOfflineIdu({
   const jpk = Number((500 * Math.pow(omega, 1.5)).toFixed(2));
   const vfUsd = Number((jpk * 0.05).toFixed(2));
   const uid = id || `IDU-GP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const byDim = atomicTagsByDimension || classifyAtomicTagsByDimension(cleanTags);
 
   return {
     id: uid,
     iduId: uid,
     title: title || 'UF Dispositivo',
+    sourceMetadata: sourceMetadata || null,
     authorRole,
     thumbnailUrl,
     mediaUrl: thumbnailUrl,
@@ -722,6 +936,7 @@ export function analyzeOfflineIdu({
     omega,
     technicalCapApplied,
     technicalBreakdown,
+    compositionMetrics,
     clusterKc: 1,
     jpk,
     vfUsd,
@@ -732,8 +947,9 @@ export function analyzeOfflineIdu({
       contemplativa: { priceUsd: Number((vfUsd * 0.005).toFixed(4)) }
     },
     tags: cleanTags,
+    atomicTagsByDimension: byDim,
     atomicTagsCount: cleanTags.length,
-    geografia: geografia || { macro: { ciudad: 'Dispositivo Local', pais: 'Galeria JoubiPick' }, es_espacio_publico: true },
+    geografia: geografia || { macro: { pais: 'pendiente-ubicacion-macro', ciudad: null }, es_espacio_publico: true },
     reservedData: { geoExact: null },
     isUserUpload: true
   };

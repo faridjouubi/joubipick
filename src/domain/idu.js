@@ -59,10 +59,12 @@ export class IDU {
 
     // Etiquetas atómicas ponderadas con tope maxAtomicTagsPerIdu (180)
     this.tags = this.extractWeightedTags(data).slice(0, MAX_ATOMIC_TAGS_PER_IDU);
+    this.atomicTagsByDimension = data.atomicTagsByDimension || data.publicData?.atomicTagsByDimension || {};
     this.atomicTagsCount = Math.min(
       MAX_ATOMIC_TAGS_PER_IDU,
       data.publicData?.atomicTagsCount ?? data.atomicTagsCount ?? this.tags.length
     );
+    this.sourceMetadata = data.sourceMetadata || null;
 
     // Singularidad independiente del estado de control (&)
     this.belongsToAnySet = typeof data.publicData?.belongsToAnySet === 'boolean'
