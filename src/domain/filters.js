@@ -140,28 +140,35 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
 }
 
 /**
- * Índice determinista sobre la malla infinita: mantiene las coincidencias exactas
- * en el foco central y deriva suavemente por la secuencia semántica sin saltos bruscos.
+ * Índice determinista en espiral cuadrada sobre la malla infinita:
+ * ubica la mejor coincidencia en (0, 0) y recorre cada anillo alrededor sin
+ * repetir ni espejar fotos mientras existan UF disponibles en la cadena semántica.
  */
 export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
   if (poolLength <= 1) return 0;
-  const sc = Math.max(1, Math.min(poolLength, Number(seedCount) || 1));
-  if (row === 0 && col === 0) return 0;
+  const r = Math.trunc(Number(row) || 0);
+  const c = Math.trunc(Number(col) || 0);
+  if (r === 0 && c === 0) return 0;
 
-  const ringDist = Math.hypot(col, row * 1.15);
-  const innerRadius = Math.min(2.6, Math.max(1.1, Math.sqrt(sc) * 0.85));
+  const k = Math.max(Math.abs(r), Math.abs(c));
+  const ringStart = (2 * k - 1) * (2 * k - 1);
+  let offset = 0;
 
-  if (ringDist <= innerRadius) {
-    return Math.abs(row * 3 + col * 5) % sc;
+  if (c === k && r > -k) {
+    offset = r + k - 1;
+  } else if (r === k && c < k) {
+    offset = 2 * k + (k - 1 - c);
+  } else if (c === -k && r < k) {
+    offset = 4 * k + (k - 1 - r);
+  } else {
+    offset = 6 * k + (c + k - 1);
   }
 
-  const angle = Math.atan2(row, col);
-  const branchMax = Math.min(2, Math.floor((poolLength - 1) / 3));
-  const branchOffset = (Math.sin(angle * 2) * 0.5 + 0.5) * branchMax;
-  const pos = Math.floor(sc + (ringDist - innerRadius) * 0.92 + branchOffset);
+  const spiralPos = ringStart + offset;
+  if (spiralPos < poolLength) return spiralPos;
 
   const period = (poolLength - 1) * 2;
-  const m = ((pos % period) + period) % period;
+  const m = spiralPos % period;
   return m < poolLength ? m : period - m;
 }
 
