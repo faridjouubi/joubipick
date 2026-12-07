@@ -4,7 +4,9 @@
 import {
   startVoiceKeywordCapture,
   isVoiceSearchSupported,
-  extractContentKeywordsFromSpeech
+  extractContentKeywordsFromSpeech,
+  isNonContentWord,
+  isHashOrGarbageToken
 } from '../services/speechSearch.js';
 
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
@@ -1263,6 +1265,7 @@ export class ModalManager {
           .trim()
           .toLowerCase();
         if (!term || perItemSeen.has(term)) continue;
+        if (isNonContentWord(term) || isHashOrGarbageToken(term)) continue;
         perItemSeen.add(term);
         termCounts.set(term, (termCounts.get(term) || 0) + 1);
       }
@@ -1275,9 +1278,16 @@ export class ModalManager {
       }
     }
 
+    // Orden estricto: primero palabras alfabéticas A–Z (sin artículos ni conectores) y al final los números
     const sortedTerms = Array.from(termCounts.entries())
       .map(([term, count]) => ({ term, count }))
-      .sort((a, b) => a.term.localeCompare(b.term, 'es', { sensitivity: 'base' }));
+      .sort((a, b) => {
+        const aNum = /^\d+$/.test(a.term);
+        const bNum = /^\d+$/.test(b.term);
+        if (aNum !== bNum) return aNum ? 1 : -1;
+        if (aNum && bNum) return Number(a.term) - Number(b.term);
+        return a.term.localeCompare(b.term, 'es', { sensitivity: 'base' });
+      });
 
     const activeSelected = Array.from(this.state.selectedTerms);
     const matchedCount = seenIds.size || sourceItems.length;

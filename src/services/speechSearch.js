@@ -31,9 +31,22 @@ const SPANISH_NON_CONTENT_WORDS = new Set([
   'ser', 'es', 'son', 'era', 'eran', 'fue', 'fueron', 'sea', 'sido',
   'haber', 'he', 'ha', 'han', 'habia', 'hacer', 'hace', 'hacen', 'puede',
   'pueden', 'puedo', 'porfavor', 'favor', 'hola', 'imagen', 'imagenes', 'foto', 'fotos',
-  // English common connectors/articles if bilingual speech occurs
-  'the', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'from', 'by', 'is', 'are', 'show', 'find', 'search'
+  // Metadatos temporales/archivo sin valor descriptivo + conectores en inglés
+  'am', 'pm', 'at', 'by', 'on', 'in', 'to', 'of', 'the', 'an', 'and', 'or', 'for', 'with',
+  'from', 'is', 'are', 'show', 'find', 'search', 'screenshot', 'scaled', 'edited', 'whatsapp', 'copy', 'copia'
 ]);
+
+export function isNonContentWord(term) {
+  return SPANISH_NON_CONTENT_WORDS.has(String(term || '').toLowerCase().trim());
+}
+
+export function isHashOrGarbageToken(term) {
+  const s = String(term || '').toLowerCase().trim();
+  if (!s || s.length < 2) return true;
+  if (/^[0-9a-f]{8,}$/.test(s) && !/^\d{4}$/.test(s)) return true; // hashes hexadecimales o IDs largos
+  if (s.length >= 10 && /\d/.test(s) && /[a-z]/.test(s)) return true; // códigos mixtos largos (wa0058..., 101611...)
+  return false;
+}
 
 function normalizeToken(raw) {
   return String(raw || '')
@@ -56,7 +69,7 @@ export function extractContentKeywordsFromSpeech(transcript = '') {
   const result = [];
   for (const w of words) {
     if (w.length < 2) continue;
-    if (SPANISH_NON_CONTENT_WORDS.has(w)) continue;
+    if (isNonContentWord(w) || isHashOrGarbageToken(w)) continue;
     if (!/^[a-z0-9]+$/.test(w)) continue;
     if (!result.includes(w)) result.push(w);
   }

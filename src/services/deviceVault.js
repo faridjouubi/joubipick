@@ -4,6 +4,8 @@
  * - En Android nativo (Capacitor APK): preparado para crear /Pictures/Galeria JoubiPick automáticamente como WhatsApp/Instagram.
  */
 
+import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
+
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
 const ALT_NATIVE_FOLDER_NAME = 'JoubiPick';
 const DB_NAME = 'joubipick_galeria_v1';
@@ -504,13 +506,15 @@ export function parseMediaFilenameMetadata(filename = '') {
   }
 
   const descriptiveTokens = [];
-  if (namingPattern === 'descriptive_or_unknown') {
-    for (const part of baseName.split(/[\s_-]+/)) {
-      const atom = normalizeAtomicTermLocal(part);
-      if (!atom || atom.length < 2) continue;
-      if (FILENAME_NOISE_RE.test(atom) || /^\d{4,}$/.test(atom)) continue;
-      if (!descriptiveTokens.includes(atom)) descriptiveTokens.push(atom);
-    }
+  const cleanedForTokens = baseName
+    .replace(/(?:IMG|VID|PXL|DSC|MVIMG)[_-]\d{4}\d{2}\d{2}(?:[_-](?:WA)?\d+)?/gi, ' ')
+    .replace(/Screenshot[_-]\d{4}[_-]\d{2}[_-]\d{2}/gi, ' ');
+  for (const part of cleanedForTokens.split(/[\s_.-]+/)) {
+    const atom = normalizeAtomicTermLocal(part);
+    if (!atom || atom.length < 2) continue;
+    if (FILENAME_NOISE_RE.test(atom) || /^\d+$/.test(atom)) continue;
+    if (isNonContentWord(atom) || isHashOrGarbageToken(atom)) continue;
+    if (!descriptiveTokens.includes(atom)) descriptiveTokens.push(atom);
   }
 
   return {
@@ -698,17 +702,28 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     clamp01Local(0.35 * nitidez + 0.25 * rangoDinamico + 0.20 * resolucion + 0.20 * limpieza).toFixed(2)
   );
 
-  // 5. Atributos cromáticos, contraste centro-fondo y armonía tonal (POND+ / etiquetas visuales)
+  // 5. Atributos cromáticos, contraste centro-fondo, textura y escena observables desde píxeles
   let rSum = 0;
   let gSum = 0;
   let bSum = 0;
   let satSum = 0;
   let redCount = 0;
-  let blueCount = 0;
+  let orangeCount = 0;
   let yellowCount = 0;
   let greenCount = 0;
+  let cyanCount = 0;
+  let blueCount = 0;
+  let purpleCount = 0;
+  let pinkCount = 0;
+  let whitePaperCount = 0;
+  let darkInkCount = 0;
   let warmCount = 0;
   let coolCount = 0;
+  let topBrightCount = 0;
+  let topBlueCount = 0;
+  let topCount = 0;
+  const topLimit = Math.floor(totalPx * 0.30);
+
   for (let i = 0; i < totalPx; i += 2) {
     const o = i * 4;
     const r = rgba[o];
@@ -719,13 +734,28 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     bSum += b;
     const mx = Math.max(r, g, b);
     const mn = Math.min(r, g, b);
-    satSum += mx > 0 ? (mx - mn) / mx : 0;
+    const sat = mx > 0 ? (mx - mn) / mx : 0;
+    satSum += sat;
     if (r > b + 18) warmCount++;
     else if (b > r + 15) coolCount++;
+
+    if (mn > 224 && mx - mn < 22) whitePaperCount++;
+    else if (mx < 55 && mx - mn < 22) darkInkCount++;
+
+    if (i < topLimit) {
+      topCount++;
+      if ((r + g + b) / 3 > 170) topBrightCount++;
+      if (b > r + 15 && b >= g) topBlueCount++;
+    }
+
     if (r > g + 35 && r > b + 35) redCount++;
-    else if (b > r + 25 && b > g + 15) blueCount++;
+    else if (r > 165 && g > 85 && g < 155 && b < 85) orangeCount++;
     else if (r > 150 && g > 130 && b < 110) yellowCount++;
-    else if (g > r + 20 && g > b + 20) greenCount++;
+    else if (g > r + 18 && g > b + 18) greenCount++;
+    else if (g > 115 && b > 125 && r < 110 && Math.abs(g - b) < 48) cyanCount++;
+    else if (b > r + 25 && b > g + 15) blueCount++;
+    else if (r > 110 && b > 115 && g < Math.min(r, b) - 22) purpleCount++;
+    else if (r > 175 && b > 130 && g < 150 && r > g + 25) pinkCount++;
   }
   const sampled = Math.max(1, Math.ceil(totalPx / 2));
   const avgR = rSum / sampled;
@@ -733,6 +763,10 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   const avgSat = satSum / sampled;
   const warmRatio = warmCount / sampled;
   const coolRatio = coolCount / sampled;
+  const whitePaperRatio = whitePaperCount / sampled;
+  const darkRatio = darkInkCount / sampled;
+  const topSkyRatio = topCount > 0 ? topBrightCount / topCount : 0;
+  const topSkyBlueRatio = topCount > 0 ? topBlueCount / topCount : 0;
 
   // Contraste focal sujeto-fondo y balance tonal cálido/frío
   const focalSubjectScore = clamp01Local(
@@ -742,17 +776,75 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   const highlightClipPenalty = Math.max(0, brightClipRatio - 0.08) * 1.1;
 
   const visualTags = [];
-  visualTags.push(natH >= natW ? 'vertical' : 'horizontal');
-  visualTags.push(meanY < 85 ? 'oscuro' : meanY > 175 ? 'claro' : 'neutro');
-  visualTags.push(avgR > avgB + 14 ? 'calido' : avgB > avgR + 14 ? 'frio' : 'beige');
-  if (redCount / sampled > 0.03) visualTags.push('rojo');
-  if (blueCount / sampled > 0.03) visualTags.push('azul');
-  if (yellowCount / sampled > 0.04) visualTags.push('amarillo');
-  if (greenCount / sampled > 0.04) visualTags.push('verde');
-  visualTags.push(nitidez >= 0.6 ? 'nitida' : 'difusa');
-  visualTags.push(rangoDinamico >= 0.6 ? 'contraste' : 'suave');
-  if (focalSubjectScore >= 0.6) visualTags.push('composicion');
-  if (warmRatio > 0.14 && coolRatio > 0.12) visualTags.push('armonia');
+  const addVis = (t) => {
+    if (t && !visualTags.includes(t)) visualTags.push(t);
+  };
+
+  // Orientación y formato
+  const ratioWH = natW / natH;
+  if (Math.abs(ratioWH - 1) <= 0.12) addVis('cuadrado');
+  else if (ratioWH >= 1.65) { addVis('panoramico'); addVis('horizontal'); }
+  else addVis(natH > natW ? 'vertical' : 'horizontal');
+
+  // Luminancia y atmósfera lumínica
+  if (meanY < 78) {
+    addVis('oscuro'); addVis('nocturno'); addVis('penumbra'); addVis('sombras');
+  } else if (meanY > 178) {
+    addVis('claro'); addVis('luminoso'); addVis('iluminado');
+  } else {
+    addVis('neutro'); addVis('equilibrado');
+  }
+  if (avgR > avgB + 14) { addVis('calido'); addVis('dorado'); }
+  else if (avgB > avgR + 14) { addVis('frio'); addVis('tenue'); }
+  else { addVis('beige'); addVis('tonal'); }
+
+  // Paleta cromática real
+  if (avgSat < 0.14) { addVis('gris'); addVis('monocromo'); }
+  else if (avgSat > 0.42) { addVis('vibrante'); addVis('saturado'); }
+  else addVis('pastel');
+
+  if (whitePaperRatio > 0.25) addVis('blanco');
+  if (darkRatio > 0.22) addVis('negro');
+  if (redCount / sampled > 0.03) addVis('rojo');
+  if (orangeCount / sampled > 0.03) { addVis('naranja'); addVis('terroso'); }
+  if (yellowCount / sampled > 0.04) addVis('amarillo');
+  if (greenCount / sampled > 0.04) { addVis('verde'); addVis('natural'); }
+  if (cyanCount / sampled > 0.03) { addVis('turquesa'); addVis('cian'); }
+  if (blueCount / sampled > 0.03) { addVis('azul'); addVis('celeste'); }
+  if (purpleCount / sampled > 0.03) { addVis('morado'); addVis('violeta'); }
+  if (pinkCount / sampled > 0.03) addVis('rosa');
+
+  // Calidad óptica y textura superficial
+  if (nitidez >= 0.6) { addVis('nitida'); addVis('definida'); addVis('detalle'); }
+  else { addVis('difusa'); addVis('suave'); }
+  if (rangoDinamico >= 0.6) { addVis('contraste'); addVis('dramatico'); }
+  else addVis('mate');
+  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); addVis('superficie'); }
+  if (mp >= 2.0) addVis('fotografia');
+
+  // Escena / estructura observable (documento gráfico vs exterior vs retrato/foco)
+  if (whitePaperRatio > 0.42 && detailRatio > 0.12) {
+    addVis('documento'); addVis('texto'); addVis('grafico'); addVis('diseno'); addVis('pantalla'); addVis('digital');
+  } else {
+    addVis('fotografia');
+    if (topSkyRatio > 0.28 && (topSkyBlueRatio > 0.10 || greenCount / sampled > 0.06)) {
+      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente');
+      if (greenCount / sampled > 0.06) addVis('vegetacion');
+      if (orangeCount / sampled > 0.03 || warmRatio > 0.25) addVis('tierra');
+    } else if (meanY >= 80 && meanY <= 175 && warmRatio > 0.18) {
+      addVis('interior'); addVis('ambiente'); addVis('escena');
+    }
+  }
+
+  if (focalSubjectScore >= 0.58) {
+    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio');
+    if (centerMeanLap > outerMeanLap * 1.32) {
+      addVis('retrato'); addVis('profundidad'); addVis('desenfoque');
+    }
+  } else {
+    addVis('encuadre'); addVis('estructura'); addVis('geometria');
+  }
+  if (warmRatio > 0.14 && coolRatio > 0.12) addVis('armonia');
 
   return {
     tecnica,
@@ -765,7 +857,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.2',
+      calibrationVersion: 'v3.3',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

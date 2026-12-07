@@ -8,7 +8,7 @@ import '@fontsource/plus-jakarta-sans/700.css';
 import { IDU } from './domain/idu.js';
 import { SEED_DATA } from './domain/seed.js';
 import { SearchFilters, buildSemanticAssociativeSequence, pickSemanticTileIndex } from './domain/filters.js';
-import { extractContentKeywordsFromSpeech } from './services/speechSearch.js';
+import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -1313,13 +1313,14 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => it.isUserUpload && it.technicalBreakdown?.calibrationVersion !== 'v3.2' && (it.thumbnailUrl || it.mediaUrl)
+    (it) => it.isUserUpload && it.technicalBreakdown?.calibrationVersion !== 'v3.3' && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
   );
 
   let changed = false;
+  let processed = 0;
   for (const item of needTech) {
     const src = item.thumbnailUrl || item.mediaUrl;
     const prevBd = item.technicalBreakdown || {};
@@ -1347,8 +1348,19 @@ async function reevaluateLegacyItems() {
     for (const t of item.tags || []) {
       const atom = normalizeAtomicTermLocal(typeof t === 'string' ? t : t?.termino);
       const w = typeof t === 'object' && t?.peso ? t.peso : 0.78;
-      if (atom && !/^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|\d{6,})$/i.test(atom) && !cleanedTags.some((r) => r.termino === atom)) {
+      if (
+        atom &&
+        !isNonContentWord(atom) &&
+        !isHashOrGarbageToken(atom) &&
+        !/^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|\d+)$/i.test(atom) &&
+        !cleanedTags.some((r) => r.termino === atom)
+      ) {
         cleanedTags.push({ termino: atom, peso: w });
+      }
+    }
+    for (const mt of metaInfo.descriptiveTokens || []) {
+      if (mt && !cleanedTags.some((r) => r.termino === mt)) {
+        cleanedTags.push({ termino: mt, peso: 0.85 });
       }
     }
     for (const vt of techRes.visualTags || []) {
@@ -1359,9 +1371,13 @@ async function reevaluateLegacyItems() {
     }
     for (const gt of geoTerms) {
       const atom = normalizeAtomicTermLocal(gt);
-      if (atom && !cleanedTags.some((r) => r.termino === atom)) {
+      if (atom && !isHashOrGarbageToken(atom) && !cleanedTags.some((r) => r.termino === atom)) {
         cleanedTags.push({ termino: atom, peso: 0.78 });
       }
+    }
+    processed++;
+    if (processed % 15 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
     }
 
     const atomicTagsByDimension = classifyAtomicTagsByDimension(cleanedTags, geoTerms, techRes.visualTags);
