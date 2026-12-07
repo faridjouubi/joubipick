@@ -1,0 +1,55 @@
+{
+  "dimensions": {
+    "weights": {
+      "social": 0.15,
+      "tecnica": 0.25,
+      "artistica": 0.25,
+      "comercial": 0.15,
+      "cultural": 0.20
+    },
+    "controlPenaltyLambda": 2.0,
+    "controlBlockThreshold": 0.50,
+    "minTechnicalForGrowth": 0.35,
+    "antiCheatOmegaCap": 0.50
+  },
+  "valuation": {
+    "jpkBase": 500,
+    "jpkToUsdt": 0.05,
+    "omegaGamma": 1.5,
+    "excellenceMinOmega": 0.50,
+    "excellencePower": 1.4,
+    "singularity": {
+      "clusterSmoothK": 3,
+      "densityScale": 1000,
+      "rarityExponent": 0.28,
+      "growthWeight": 3.1,
+      "lackDecay": 0.25,
+      "maxGrowthMultiplier": 25
+    },
+    "dilution": {
+      "floor": 0.25,
+      "halfUniverse": 450000,
+      "universeExponent": 0.65
+    },
+    "market": {
+      "userWeight": 0.35,
+      "userHalf": 50000
+    },
+    "licensePhi": {
+      "contemplativa": 0.005,
+      "parcial": 0.10,
+      "total": 1.0
+    }
+  },
+  "commission": {
+    "minimumFeeUsd": 0.01,
+    "maxFeeShare": 0.5,
+    "brackets": [
+      { "upToUsd": 5, "rate": 0.15 },
+      { "upToUsd": 25, "rate": 0.10 },
+      { "upToUsd": 100, "rate": 0.07 },
+      { "upToUsd": 1000, "rate": 0.05 },
+      { "upToUsd": null, "rate": 0.03 }
+    ]
+  }
+}

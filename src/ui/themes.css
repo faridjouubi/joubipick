@@ -1,0 +1,46 @@
+:root {
+  /* Paleta Google Material Design 3 / Google One */
+  --md-bg-canvas: #F8F9FA;
+  --md-bg-frame-outer: #F1F3F4;
+  --md-surface: #FFFFFF;
+  --md-surface-variant: #F1F3F4;
+  --md-surface-glass: rgba(255, 255, 255, 0.96);
+
+  --md-outline: #DADCE0;
+  --md-outline-subtle: #E8EAED;
+
+  --md-text-primary: #202124;
+  --md-text-secondary: #5F6368;
+  --md-icon-gray: #3C4043;
+
+  --md-primary: #0B57D0;
+  --md-primary-hover: #0842A0;
+  --md-primary-container: #D3E3FD;
+  --md-on-primary-container: #041E49;
+
+  /* Cuatricolor de marca JoubiPick */
+  --brand-blue: #1A73E8;
+  --brand-red: #EA4335;
+  --brand-yellow: #FBBC05;
+  --brand-green: #34A853;
+
+  /* Tonos funcionales MD3 para 5 POND + OPOND */
+  --md-tint-blue: #E8F0FE;
+  --md-tint-amber: #FEF7E0;
+  --md-tint-green: #E6F4EA;
+  --md-tint-red: #FCE8E6;
+  --md-tint-peach: #FFF0E1;
+
+  --md-danger: #D93025;
+  --md-success: #1E8E3E;
+  --md-warning: #E37400;
+
+  --md-shadow-sm: 0 1px 3px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.08);
+  --md-shadow-md: 0 4px 14px rgba(60, 64, 67, 0.14), 0 2px 6px rgba(60, 64, 67, 0.08);
+  --md-shadow-lg: 0 10px 30px rgba(60, 64, 67, 0.16);
+
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 9999px;
+}

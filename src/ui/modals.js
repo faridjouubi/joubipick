@@ -1,0 +1,1427 @@
+/**
+ * Gestor Unificado de Capas Flotantes Material Design 3 (v3.1)
+ */
+const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
+const PROFILE_LABELS = {
+  PI: 'JoubiPick Inicial (PI)',
+  PE: 'JoubiPick Especial (PE)',
+  PP: 'JoubiPick Plus (PP)'
+};
+
+export class ModalManager {
+  constructor({
+    floatingLayer,
+    btnMenu,
+    btnEntry,
+    btnPick,
+    btnProfile,
+    onSearchText,
+    onSelectGeo,
+    onOpenMap,
+    onApplyTags,
+    onResetFilters,
+    onFilterMyGallery,
+    onSelectLicense,
+    onInspectCenter,
+    onUploadClick,
+    onCameraClick,
+    onToggleSavedCp,
+    isSavedInCp,
+    onShareIdu,
+    onShareCp,
+    onProfileChange,
+    onShowToast,
+    onApproveConsent,
+    onExportVaultBackup,
+    onClearUserBatch,
+    onSaveCameraConfig,
+    onLinkDirectory,
+    onSyncLinkedDirectory
+  }) {
+    this.floatingLayer = floatingLayer;
+    this.btnMenu = btnMenu;
+    this.btnEntry = btnEntry;
+    this.btnPick = btnPick;
+    this.btnProfile = btnProfile;
+
+    this.onSearchText = onSearchText;
+    this.onSelectGeo = onSelectGeo;
+    this.onOpenMap = onOpenMap;
+    this.onApplyTags = onApplyTags;
+    this.onResetFilters = onResetFilters;
+    this.onFilterMyGallery = onFilterMyGallery;
+    this.onSelectLicense = onSelectLicense;
+    this.onInspectCenter = onInspectCenter;
+    this.onUploadClick = onUploadClick;
+    this.onCameraClick = onCameraClick;
+    this.onToggleSavedCp = onToggleSavedCp;
+    this.isSavedInCp = isSavedInCp;
+    this.onShareIdu = onShareIdu;
+    this.onShareCp = onShareCp;
+    this.onProfileChange = onProfileChange;
+    this.onShowToast = onShowToast;
+    this.onApproveConsent = onApproveConsent;
+    this.onExportVaultBackup = onExportVaultBackup;
+    this.onClearUserBatch = onClearUserBatch;
+    this.onSaveCameraConfig = onSaveCameraConfig;
+    this.onLinkDirectory = onLinkDirectory;
+    this.onSyncLinkedDirectory = onSyncLinkedDirectory;
+
+    this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'notif' | 'account' | 'share' | 'auth' | 'vault'
+    this.expandedBoxId = null;
+    this.authDetailsOpen = false;
+    this.vaultCameraOpen = false;
+    this.currentCardItem = null;
+    this.sharePayload = null;
+    this.userProfile = 'PI';
+    this.state = {
+      allItems: [],
+      activeItems: [],
+      activeUniqueCount: 0,
+      selectedTerms: new Set(),
+      textQuery: '',
+      selectedGeo: '',
+      gpCount: 0,
+      userUploadCount: 0,
+      consent: null,
+      vaultInfo: null,
+      cameraConfig: null,
+      geoStatus: null,
+      linkedDirStatus: null,
+      dirPickerSupported: false,
+      serverConnected: false
+    };
+
+    this.floatingLayer?.addEventListener('click', (e) => {
+      if (e.target === this.floatingLayer || e.target.classList.contains('floating-stack')) {
+        this.close();
+      }
+    });
+  }
+
+  isOpen() {
+    return this.activeOverlay !== null;
+  }
+
+  setState(patch) {
+    this.state = { ...this.state, ...patch };
+  }
+
+  syncBarStates() {
+    this.btnMenu?.classList.toggle('is-open', this.activeOverlay === 'menu');
+    this.btnEntry?.classList.toggle('is-open', this.activeOverlay === 'entrada');
+    this.btnPick?.classList.toggle('is-open', this.activeOverlay === 'pick');
+    if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
+  }
+
+  close() {
+    this.activeOverlay = null;
+    this.expandedBoxId = null;
+    this.currentCardItem = null;
+    this.floatingLayer.classList.remove('is-active');
+    this.floatingLayer.innerHTML = '';
+    this.syncBarStates();
+  }
+
+  open(mode, defaultExpanded = null, item = null) {
+    if (this.activeOverlay === mode && mode !== '6d') {
+      this.close();
+      return;
+    }
+    this.activeOverlay = mode;
+    this.expandedBoxId = defaultExpanded;
+    if (item) this.currentCardItem = item;
+    this.floatingLayer.classList.add('is-active');
+    this.syncBarStates();
+    this.render();
+  }
+
+  openEntryModal() {
+    this.open('entrada');
+  }
+
+  openPickModal(items = [], initialItem = null) {
+    if (items.length) this.state.activeItems = items;
+    if (initialItem) this.open('6d', null, initialItem);
+    else this.open('pick');
+  }
+
+  hasAccess(requiredList, minProfile) {
+    if (minProfile) return PROFILE_RANK[this.userProfile] >= PROFILE_RANK[minProfile];
+    return !requiredList || requiredList.includes(this.userProfile);
+  }
+
+  openShareModal(payload) {
+    this.sharePayload = payload;
+    this.activeOverlay = 'share';
+    this.floatingLayer.classList.add('is-active');
+    this.syncBarStates();
+    this.render();
+  }
+
+  render() {
+    this.floatingLayer.innerHTML = '';
+    if (this.activeOverlay === 'menu') this.renderMenuOverlay();
+    else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
+    else if (this.activeOverlay === 'pick') this.renderPickOverlay();
+    else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
+    else if (this.activeOverlay === 'account') this.renderAccountOverlay();
+    else if (this.activeOverlay === 'share') this.renderShareOverlay();
+    else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
+    else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
+    else if (this.activeOverlay === '6d') this.render6DOverlay();
+  }
+
+  renderVaultOverlay() {
+    const userItems = this.state.allItems.filter((it) => Boolean(it.isUserUpload));
+    const cfg = this.state.cameraConfig || {
+      directToVault: true,
+      autoAnalyze6D: true,
+      watchNativeFolders: true,
+      defaultTags: 'camara, real'
+    };
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="auth-card">
+        <div class="auth-badge">📁 Galeria JoubiPick · ${userItems.length} UF analizada(s)</div>
+        <div class="auth-title">Tu Galería y Relación con la Cámara</div>
+        <div class="auth-lead">
+          Mueve imágenes desde otras carpetas o captura con tu cámara. Cada foto en <strong>Galeria JoubiPick</strong>
+          queda evaluada con su <strong>IDU</strong> y ficha <strong>6D</strong> lista para coincidir con las palabras de búsqueda en entrada.
+        </div>
+
+        <div class="vault-grid-actions">
+          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn">➕ Mover de carpetas</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn">📷 Usar cámara</button>
+        </div>
+
+        <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
+          <span>${this.state.linkedDirStatus?.linked ? `🔄 Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? '🔗 Vincular carpeta fija (auto al entrar)' : '🔄 Sincronizar lote (omite duplicados)')}</span>
+          <span style="color:var(--md-primary);font-weight:700;">›</span>
+        </button>
+
+        <button type="button" class="sub-fn-btn" id="vault-geo-btn">
+          <span>📍 ${this.state.geoStatus?.status === 'granted' ? 'Ubicación GPS relativa activa' : (this.state.geoStatus?.status === 'insecure_http' ? 'GPS requiere HTTPS/APK · Fijar ubicación en mapa' : 'Activar ubicación GPS / mapa')}</span>
+          <span style="color:var(--md-primary);font-weight:700;">›</span>
+        </button>
+
+        <button type="button" class="sub-fn-btn" id="vault-toggle-camcfg">
+          <span>⚙️ Configurar relación Cámara ↔ JoubiPick</span>
+          <span style="color:var(--md-primary);font-weight:700;">${this.vaultCameraOpen ? '▴' : '▾'}</span>
+        </button>
+
+        ${this.vaultCameraOpen ? `
+          <div class="vault-cfg-box">
+            <label class="auth-check-row" style="padding:7px 9px;">
+              <input type="checkbox" id="chk-cam-direct" ${cfg.directToVault !== false ? 'checked' : ''} />
+              <span><strong>Guardar capturas directo en Galeria JoubiPick:</strong> cada foto tomada se incorpora sin pasos extra.</span>
+            </label>
+            <label class="auth-check-row" style="padding:7px 9px;">
+              <input type="checkbox" id="chk-cam-6d" ${cfg.autoAnalyze6D !== false ? 'checked' : ''} />
+              <span><strong>Análisis automático IDU + 5 POND + OPOND:</strong> disponible al instante incluso sin cobertura.</span>
+            </label>
+            <label class="auth-check-row" style="padding:7px 9px;">
+              <input type="checkbox" id="chk-cam-native" ${cfg.watchNativeFolders !== false ? 'checked' : ''} />
+              <span><strong>Sincronizar carpeta cámara nativa (APK Android):</strong> preparado para captura automática en segundo plano.</span>
+            </label>
+            <button type="button" class="g1-pill-btn" id="btn-save-camcfg" style="align-self:flex-end;">Guardar configuración</button>
+          </div>
+        ` : ''}
+
+        <div class="vault-list" id="vault-items-list">
+          ${userItems.length === 0 ? `
+            <div style="font-size:0.75rem;color:var(--md-text-secondary);padding:10px;text-align:center;background:#F8F9FA;border-radius:12px;">
+              Aún no has movido imágenes propias a <strong>Galeria JoubiPick</strong>.<br/>Usa los botones de arriba para cargar o tomar fotos.
+            </div>
+          ` : userItems.map((it) => {
+            const totalTerms = Math.max((it.tags || []).length, Number(it.atomicTagsCount || 0));
+            return `
+              <div class="vault-item-row">
+                <img class="vault-item-thumb" src="${it.thumbnailUrl || it.mediaUrl || ''}" alt="${it.title || 'UF'}" />
+                <div class="vault-item-meta">
+                  <div class="vault-item-title">${it.title || it.id}</div>
+                  <div class="vault-item-sub">IDU: ${it.id} · Ω ${Number(it.omega ?? 0).toFixed(2)} · VF $${Number(it.vfUsd ?? 0).toFixed(2)}</div>
+                  <div class="vault-item-sub">${totalTerms} términos analizados</div>
+                </div>
+                <div class="vault-item-btns">
+                  <button type="button" class="vault-mini-btn" data-vault-6d="${it.id}">Ver 6D</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar respaldo</button>
+          <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('vault-add-folder-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onUploadClick?.();
+    });
+    document.getElementById('vault-camera-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onCameraClick?.();
+    });
+    document.getElementById('vault-link-dir-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (this.state.linkedDirStatus?.linked) {
+        await this.onSyncLinkedDirectory?.();
+        this.render();
+      } else if (this.state.dirPickerSupported) {
+        await this.onLinkDirectory?.();
+        this.render();
+      } else {
+        this.close();
+        this.onUploadClick?.();
+      }
+    });
+    document.getElementById('vault-geo-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenMap?.();
+    });
+    document.getElementById('vault-toggle-camcfg')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.vaultCameraOpen = !this.vaultCameraOpen;
+      this.render();
+    });
+    document.getElementById('btn-save-camcfg')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onSaveCameraConfig?.({
+        directToVault: Boolean(document.getElementById('chk-cam-direct')?.checked),
+        autoAnalyze6D: Boolean(document.getElementById('chk-cam-6d')?.checked),
+        watchNativeFolders: Boolean(document.getElementById('chk-cam-native')?.checked)
+      });
+      this.render();
+    });
+
+    stack.querySelectorAll('[data-vault-6d]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.vault6d);
+        if (found) this.open('6d', null, found);
+      });
+    });
+
+    document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onExportVaultBackup?.();
+    });
+    document.getElementById('vault-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderAuthOverlay() {
+    const consent = this.state.consent || {};
+    const vaultMode = this.state.vaultInfo?.mode === 'capacitor-android'
+      ? 'Carpeta nativa Android (/Pictures/Galeria JoubiPick)'
+      : 'Bóveda offline persistente del dispositivo + respaldo servidor';
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="auth-card">
+        <div class="auth-badge">📁 Galeria JoubiPick · Autorizaciones</div>
+        <div class="auth-title">Activa tu Galería y Respaldo en la Nube</div>
+        <div class="auth-lead">
+          Al aprobar estas autorizaciones disfrutas todas las potencialidades de <strong>JoubiPick</strong>:
+          creación de la bóveda/carpeta <strong>Galeria JoubiPick</strong> en tu dispositivo, una carpeta en tu nube
+          para compartir y el registro de las miniaturas con sus <strong>IDU</strong> asociados para integrar la
+          <strong>Galería Fotográfica Universal (GFU)</strong> y operar aun fuera de cobertura.
+        </div>
+
+        <div class="auth-checks">
+          <label class="auth-check-row">
+            <input type="checkbox" id="chk-auth-vault" ${consent.localVault !== false ? 'checked' : ''} />
+            <span><strong>Carpeta / Bóveda Galeria JoubiPick:</strong> almacenar miniaturas e IDU localmente en el dispositivo (${vaultMode}).</span>
+          </label>
+          <label class="auth-check-row">
+            <input type="checkbox" id="chk-auth-cloud" ${consent.cloudBackupSync !== false ? 'checked' : ''} />
+            <span><strong>Carpeta en nube y respaldo GFU:</strong> respaldar miniaturas e IDU para compartir y mantener tus datos disponibles sin señal.</span>
+          </label>
+          <label class="auth-check-row">
+            <input type="checkbox" id="chk-auth-geo" ${consent.locationGeo !== false ? 'checked' : ''} />
+            <span><strong>Ubicación relativa (GPS y metadatos EXIF):</strong> leer posición macro del dispositivo y de las capturas para el Atlas Fotográfico y <code>POND#</code> (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK; usa EXIF o selector territorial en HTTP' : 'siempre manteniendo <code>geoExact: null</code>'}).</span>
+          </label>
+          <label class="auth-check-row">
+            <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
+            <span><strong>Consentimiento legal y mayoría de edad:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos y aceptar la privacidad por diseño (<code>geoExact: null</code>).</span>
+          </label>
+        </div>
+
+        <button type="button" class="sub-fn-btn" id="btn-auth-toggle-details">
+          <span>${this.authDetailsOpen ? 'Ocultar detalles legales e internacionales' : 'Ver detalles de autorización y normativas internacionales'}</span>
+          <span style="color:var(--md-primary);font-weight:700;">${this.authDetailsOpen ? '▴' : '▾'}</span>
+        </button>
+
+        ${this.authDetailsOpen ? `
+          <div class="auth-legal-panel">
+            <div class="auth-legal-item">
+              <strong>1. Protección de Datos y Privacidad por Diseño:</strong> Alineado con el <strong>RGPD / GDPR</strong> (Reglamento UE 2016/679, Arts. 6, 7, 17, 20 y 25), el <strong>Convenio 108+</strong> del Consejo de Europa, directrices <strong>OCDE</strong> y <strong>CCPA/CPRA</strong>. Tu consentimiento es granular y revocable; puedes exportar tus datos o solicitar anonimización (<code>retirado_anonimizado</code>), y tu ubicación exacta residencial permanece aislada (<code>geoExact: null</code>).
+            </div>
+            <div class="auth-legal-item">
+              <strong>2. Propiedad Intelectual y Autoría:</strong> Regido por el <strong>Convenio de Berna</strong> y el <strong>Tratado de la OMPI sobre Derecho de Autor (WCT)</strong>. Tú conservas la titularidad original de cada fotografía; cada imagen recibe un identificador único <strong>IDU</strong> trazable para proteger autoría y licenciamiento.
+            </div>
+            <div class="auth-legal-item">
+              <strong>3. Tolerancia Cero y Preservación Probatoria (&amp;):</strong> Conforme al <strong>Protocolo Facultativo de la Convención sobre los Derechos del Niño (ONU)</strong> y el <strong>Convenio de Budapest sobre Ciberdelincuencia</strong>, cualquier contenido ilícito grave se bloquea de inmediato en <code>cuarentena_judicial</code> con registro inmutable de auditoría.
+            </div>
+            <div class="auth-legal-item">
+              <strong>4. Nota técnica dispositivo / nube:</strong> En navegador móvil (PWA), Android protege el almacenamiento externo y guarda la bóveda dentro de la app con respaldo exportable y servidor local; la creación automática de la carpeta física visible (como WhatsApp/Instagram en <code>/Pictures/Galeria JoubiPick</code>) se activa al instalar el APK nativo Android (Capacitor) y la carpeta en Google Drive (<code>drive.file</code>) en entorno HTTPS.
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="auth-actions">
+          <button type="button" class="sub-fn-btn primary-md" id="btn-auth-approve">
+            ✓ Aprobar autorizaciones y activar Galeria JoubiPick
+          </button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;">📷 Cargar mis fotos ahora</button>
+            <button type="button" class="sub-fn-btn" id="btn-auth-later" style="width:auto;">Cerrar</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+
+    stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('btn-auth-toggle-details')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.authDetailsOpen = !this.authDetailsOpen;
+      this.render();
+    });
+
+    const collectAndApprove = async (triggerUpload = false) => {
+      const localVault = Boolean(document.getElementById('chk-auth-vault')?.checked);
+      const cloudBackupSync = Boolean(document.getElementById('chk-auth-cloud')?.checked);
+      const locationGeo = Boolean(document.getElementById('chk-auth-geo')?.checked);
+      const adultLegalConsentConfirmed = Boolean(document.getElementById('chk-auth-legal')?.checked);
+      if (!localVault || !adultLegalConsentConfirmed) {
+        this.onShowToast?.('Marca la bóveda Galeria JoubiPick y el consentimiento legal para continuar');
+        return;
+      }
+      await this.onApproveConsent?.({
+        accepted: true,
+        localVault,
+        cloudBackupSync,
+        locationGeo,
+        adultLegalConsentConfirmed
+      });
+      this.close();
+      if (triggerUpload) this.onUploadClick?.();
+    };
+
+    document.getElementById('btn-auth-approve')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      collectAndApprove(false);
+    });
+
+    document.getElementById('btn-auth-upload')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      collectAndApprove(true);
+    });
+
+    document.getElementById('btn-auth-later')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  async copyText(text) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    const tmp = document.createElement('textarea');
+    tmp.value = text;
+    tmp.style.position = 'fixed';
+    tmp.style.opacity = '0';
+    document.body.appendChild(tmp);
+    tmp.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    document.body.removeChild(tmp);
+    return ok;
+  }
+
+  isLocalOrPortUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const h = u.hostname.toLowerCase();
+      const isPrivateHost =
+        h === 'localhost' ||
+        h.startsWith('127.') ||
+        h.startsWith('10.') ||
+        h.startsWith('192.168.') ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+      return u.protocol !== 'https:' || Boolean(u.port) || isPrivateHost;
+    } catch {
+      return false;
+    }
+  }
+
+  escAttr(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  renderShareOverlay() {
+    const p = this.sharePayload;
+    if (!p) return;
+
+    const currentUrl = typeof p.buildShareUrl === 'function' ? p.buildShareUrl() : p.shareUrl;
+    const savedDomain = (() => {
+      try {
+        return localStorage.getItem('joubipick_public_share_url') || '';
+      } catch {
+        return '';
+      }
+    })();
+    const needsPublicDomain = this.isLocalOrPortUrl(currentUrl);
+
+    const fullText = `${p.text}\n\n${currentUrl}`.trim();
+    const encUrl = encodeURIComponent(currentUrl);
+    const encText = encodeURIComponent(p.text);
+    const encFull = encodeURIComponent(fullText);
+    const encSubj = encodeURIComponent(p.title);
+
+    const targets = [
+      { id: 'wa', label: 'WhatsApp', badge: 'WA', bg: '#25D366', href: `https://wa.me/?text=${encFull}` },
+      { id: 'tg', label: 'Telegram', badge: 'TG', bg: '#229ED9', href: `https://t.me/share/url?url=${encUrl}&text=${encText}` },
+      { id: 'ig', label: 'Instagram', badge: 'IG', bg: '#E1306C', instagram: true },
+      { id: 'mail', label: 'Correo', badge: '@', bg: '#EA4335', href: `mailto:?subject=${encSubj}&body=${encFull}` },
+      { id: 'fb', label: 'Facebook', badge: 'f', bg: '#1877F2', href: `https://www.facebook.com/sharer/sharer.php?u=${encUrl}` },
+      { id: 'x', label: 'X / Twitter', badge: 'X', bg: '#202124', href: `https://twitter.com/intent/tweet?text=${encText}&url=${encUrl}` }
+    ];
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="share-card">
+        <div class="share-head">
+          <div>
+            <div class="share-title">${this.escAttr(p.title)}</div>
+            <div class="share-sub">${this.escAttr(p.subtitle || 'Comparte este enlace directo de JoubiPick')}</div>
+          </div>
+          <button type="button" class="g1-link-btn" id="share-back-btn">${p.returnToItem ? 'Volver' : 'Cerrar'}</button>
+        </div>
+
+        <div class="share-url-row">
+          <input type="text" readonly class="share-url-input" id="share-url-field" value="${this.escAttr(currentUrl)}" />
+          <button type="button" class="g1-pill-btn" id="share-copy-btn">Copiar</button>
+        </div>
+
+        ${needsPublicDomain ? `
+          <div class="share-lan-notice">
+            <div class="share-lan-text">
+              <strong>Modo prueba LAN:</strong> WhatsApp recorta enlaces <code>http://IP:puerto</code> (solo marca la IP en verde). Para enlace directo de un toque, usa un dominio o túnel <strong>HTTPS</strong>.
+            </div>
+            <div class="share-domain-row">
+              <input type="url" class="share-domain-input" id="share-domain-input" placeholder="https://tu-dominio-o-tunel.com" value="${this.escAttr(savedDomain)}" />
+              <button type="button" class="g1-pill-btn" id="share-domain-save">Aplicar</button>
+            </div>
+          </div>
+        ` : savedDomain ? `
+          <div class="share-domain-active">
+            <span>Dominio público activo: <strong>${this.escAttr(savedDomain)}</strong></span>
+            <button type="button" class="g1-link-btn" id="share-domain-clear">Usar local</button>
+          </div>
+        ` : ''}
+
+        <div class="share-apps-grid">
+          ${targets.map((t) => `
+            <button type="button" class="share-app-btn" data-share-id="${t.id}">
+              <span class="share-app-badge" style="background:${t.bg};">${t.badge}</span>
+              <span>${t.label}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        <button type="button" class="sub-fn-btn tonal-md" id="share-native-btn">
+          Más apps del dispositivo (SMS, AirDrop, Nearby…)
+        </button>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('share-back-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (p.returnToItem) this.open('6d', null, p.returnToItem);
+      else this.close();
+    });
+
+    document.getElementById('share-url-field')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.target.select();
+    });
+
+    document.getElementById('share-copy-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.copyText(currentUrl);
+      this.onShowToast?.('Enlace copiado al portapapeles');
+    });
+
+    document.getElementById('share-domain-input')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    document.getElementById('share-domain-save')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const raw = document.getElementById('share-domain-input')?.value.trim() || '';
+      if (!raw) {
+        localStorage.removeItem('joubipick_public_share_url');
+        this.render();
+        return;
+      }
+      try {
+        const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+        const cleanPath = parsed.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '');
+        const normalized = `${parsed.origin}${cleanPath}`;
+        localStorage.setItem('joubipick_public_share_url', normalized);
+        this.onShowToast?.(`Enlace público actualizado: ${normalized}`);
+        this.render();
+      } catch {
+        this.onShowToast?.('Ingresa un dominio HTTPS válido (ej. https://app.joubipick.com)');
+      }
+    });
+
+    document.getElementById('share-domain-clear')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      localStorage.removeItem('joubipick_public_share_url');
+      this.onShowToast?.('Restaurado enlace local del servidor');
+      this.render();
+    });
+
+    stack.querySelectorAll('.share-app-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const t = targets.find((x) => x.id === btn.dataset.shareId);
+        if (!t) return;
+        if (t.instagram) {
+          await this.copyText(fullText);
+          this.onShowToast?.('Enlace copiado: pégalo en tu historia, bio o mensaje de Instagram');
+          window.open('https://www.instagram.com/', '_blank', 'noopener');
+          return;
+        }
+        window.open(t.href, '_blank', 'noopener');
+        this.onShowToast?.(`Abriendo ${t.label}…`);
+      });
+    });
+
+    document.getElementById('share-native-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: p.title, text: p.text, url: currentUrl });
+          this.onShowToast?.('Compartido correctamente');
+          return;
+        } catch {
+          return;
+        }
+      }
+      await this.copyText(currentUrl);
+      this.onShowToast?.('Enlace copiado (tu navegador de PC no abre menú nativo)');
+    });
+  }
+
+  renderAccountOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+
+    const gpCount = this.state.gpCount || 0;
+    const usedMb = gpCount * 4.2;
+    const pct = Math.min(100, Math.round((usedMb / 2048) * 100));
+    const planText = PROFILE_LABELS[this.userProfile] || 'JoubiPick Inicial (PI)';
+
+    stack.innerHTML = `
+      <div class="g1-greeting">Hola, perfil ${this.userProfile}</div>
+
+      <div class="g1-hero-card">
+        <div class="g1-hero-top">
+          <div>
+            <div class="g1-hero-label">Plan actual</div>
+            <div class="g1-hero-title">${planText.replace('Plus', '<span class="accent-plus">Plus</span>')}</div>
+          </div>
+          <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">Actualizar</button>
+        </div>
+        <div class="g1-hero-sub">
+          Acceso ${this.userProfile === 'PI' ? 'anónimo universal' : 'verificado'} · Saldo JPK activo · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
+        </div>
+      </div>
+
+      <div class="g1-section-title">Administra tu selección y almacenamiento</div>
+
+      <div class="g1-cards-grid">
+        <div class="g1-mini-card">
+          <div class="g1-mini-title">Galeria JoubiPick</div>
+          <div class="g1-ring">${this.state.userUploadCount || 0} UF</div>
+          <div class="g1-mini-sub">Carpeta y cámara</div>
+          <button type="button" class="g1-link-btn" id="g1-view-vault">Abrir</button>
+        </div>
+
+        <div class="g1-mini-card">
+          <div class="g1-mini-title">Almacenamiento</div>
+          <div class="g1-ring">${pct}% uso</div>
+          <div class="g1-mini-sub">${gpCount} UF en GP / CP</div>
+          <button type="button" class="g1-link-btn" id="g1-view-gp">Ver</button>
+        </div>
+
+        <div class="g1-mini-card">
+          <div class="g1-mini-title">Copia de seguridad</div>
+          <div class="g1-mini-metric" style="font-size:0.84rem;">${this.state.consent?.accepted ? 'Autorizada' : 'Pendiente'}</div>
+          <div class="g1-mini-sub">Galeria JoubiPick · ${this.state.userUploadCount || 0} UF tuyas</div>
+          <button type="button" class="g1-link-btn" id="g1-backup-btn">Autorizar / Exportar</button>
+        </div>
+
+        <div class="g1-mini-card">
+          <div class="g1-mini-title">Lote de prueba</div>
+          <div class="g1-mini-metric">${this.state.userUploadCount > 0 ? `${this.state.userUploadCount} propias` : `${this.state.activeUniqueCount || this.state.activeItems.length} demo`}</div>
+          <div class="g1-mini-sub">${this.state.userUploadCount > 0 ? 'Semillas reemplazadas' : 'Fotos de ejemplo'}</div>
+          <button type="button" class="g1-link-btn" id="g1-clean-btn">${this.state.userUploadCount > 0 ? 'Limpiar lote' : 'Restablecer'}</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('g1-upgrade-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('menu', 'config');
+    });
+    document.getElementById('g1-benefits-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('menu', 'mercado');
+    });
+    document.getElementById('g1-view-vault')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('vault');
+    });
+    document.getElementById('g1-view-gp')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onFilterMyGallery?.();
+      this.close();
+    });
+    document.getElementById('g1-backup-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.consent?.accepted) {
+        this.onExportVaultBackup?.();
+      } else {
+        this.open('auth');
+      }
+    });
+    document.getElementById('g1-clean-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.state.userUploadCount > 0) {
+        this.onClearUserBatch?.();
+      } else {
+        this.onResetFilters?.();
+      }
+      this.close();
+    });
+  }
+
+  renderMenuOverlay() {
+    const MENU_GROUPS = [
+      {
+        id: 'principal',
+        label: 'Principal · Almacenamiento y GP',
+        theme: 'theme-cyan',
+        profiles: ['PI', 'PE', 'PP'],
+        functions: [
+          { label: `📁 Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
+          { label: 'Resumen de cuenta y almacenamiento', act: 'openAccount' },
+          { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
+          { label: `Mi Galería Personal (GP) y CP (${this.state.gpCount})`, act: 'filterMyGallery', minProfile: 'PI' },
+          { label: 'Exportar respaldo offline (.json)', act: 'exportVault', minProfile: 'PI' },
+          { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PI' },
+          ...(this.state.userUploadCount > 0 ? [{ label: 'Limpiar mis fotos de prueba (volver a demo)', act: 'clearBatch' }] : []),
+          { label: 'Colecciones colectivas (CC)', act: 'toast', msg: 'Colecciones colectivas (CC) disponibles en red', minProfile: 'PI' }
+        ]
+      },
+      {
+        id: 'atlas',
+        label: 'Administrar selección (UFI / GFU)',
+        theme: 'theme-cyan',
+        profiles: ['PI', 'PE', 'PP'],
+        functions: [
+          { label: 'Explorar UFI / GFU completo', act: 'reset' },
+          { label: 'Subir UF / AD desde dispositivo 📷', act: 'upload' },
+          { label: 'Filtrar por ubicación macro', act: 'openEntradaGeo' }
+        ]
+      },
+      {
+        id: 'dimensiones',
+        label: 'Ponderaciones (5 POND + OPOND)',
+        theme: 'theme-gold',
+        profiles: ['PI', 'PE', 'PP'],
+        functions: [
+          { label: 'Inspeccionar UF central (5 POND + OPOND)', act: 'inspectCenter' },
+          { label: '* POND* Social · / POND/ Técnica · + POND+ Artística', act: 'info6d' },
+          { label: '$ POND$ Comercial · # POND# Cultural · & OPOND', act: 'info6d' }
+        ]
+      },
+      {
+        id: 'mercado',
+        label: 'Beneficios y mercado (JPK / VF)',
+        theme: 'theme-green',
+        profiles: ['PI', 'PE', 'PP'],
+        functions: [
+          { label: 'Cotizar UF central desde servidor', act: 'inspectCenter' },
+          { label: 'Crear / patrocinar CP o CC', act: 'toast', msg: 'Creador de CP y CC disponible en PE/PP', minProfile: 'PE' },
+          { label: 'Certificados de autenticidad UF / IDU', act: 'toast', msg: 'IDU verificado por servidor soberano', minProfile: 'PP' }
+        ]
+      },
+      {
+        id: 'ai',
+        label: 'Joubi AI · Taxonomía atómica',
+        theme: 'theme-cyan',
+        profiles: ['PI', 'PE', 'PP'],
+        functions: [
+          { label: 'Clasificación automática (hasta 180 etiquetas)', act: 'upload' },
+          { label: 'Búsqueda asociativa por afinidad (CJT)', act: 'openPick' }
+        ]
+      },
+      {
+        id: 'config',
+        label: 'Configuración y perfil',
+        theme: 'theme-red',
+        profiles: ['PI', 'PE', 'PP'],
+        isConfig: true
+      }
+    ];
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-left';
+
+    MENU_GROUPS.forEach((group) => {
+      const unlocked = this.hasAccess(group.profiles);
+      const isExpanded = this.expandedBoxId === group.id;
+
+      const box = document.createElement('div');
+      box.className = `float-box ${group.theme} ${isExpanded ? 'is-expanded' : ''} ${unlocked ? '' : 'is-locked'}`;
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'float-box-head';
+      head.innerHTML = `
+        <span class="md-head-dot"></span>
+        <span class="float-box-label">${group.label}</span>
+        ${unlocked ? '' : '<span class="float-box-meta">🔒</span>'}
+      `;
+      head.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.expandedBoxId = isExpanded ? null : group.id;
+        this.render();
+      });
+      box.appendChild(head);
+
+      if (isExpanded) {
+        const body = document.createElement('div');
+        body.className = 'float-box-body';
+
+        if (group.isConfig) {
+          const title = document.createElement('div');
+          title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:2px;';
+          title.textContent = 'Perfil activo en sesión:';
+          body.appendChild(title);
+
+          const row = document.createElement('div');
+          row.className = 'tag-cloud';
+          ['PI', 'PE', 'PP'].forEach((p) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'pick-chip' + (this.userProfile === p ? ' active' : '');
+            chip.textContent =
+              p === 'PI' ? 'PI (usuario inicial)' : p === 'PE' ? 'PE (usuario especial)' : 'PP (usuario profesional)';
+            chip.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.userProfile = p;
+              this.syncBarStates();
+              this.onProfileChange?.(p);
+              this.onShowToast?.(`Perfil cambiado a ${chip.textContent}`);
+              this.render();
+            });
+            row.appendChild(chip);
+          });
+          body.appendChild(row);
+
+          const stats = document.createElement('div');
+          stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
+          stats.textContent = `${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · Servidor: ${this.state.serverConnected ? 'Conectado (v3.1)' : 'Modo semilla local'}`;
+          body.appendChild(stats);
+        } else {
+          group.functions.forEach((fn) => {
+            const fnAllowed = this.hasAccess(null, fn.minProfile);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'sub-fn-btn';
+            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : '<span>🔒</span>'}`;
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (!fnAllowed) {
+                this.onShowToast?.(`Requiere perfil ${fn.minProfile}`);
+                return;
+              }
+              if (fn.act === 'openAccount') {
+                this.open('account');
+              } else if (fn.act === 'openVault') {
+                this.open('vault');
+              } else if (fn.act === 'openAuth') {
+                this.open('auth');
+              } else if (fn.act === 'exportVault') {
+                this.onExportVaultBackup?.();
+              } else if (fn.act === 'clearBatch') {
+                this.onClearUserBatch?.();
+                this.close();
+              } else if (fn.act === 'reset') {
+                this.onResetFilters?.();
+                this.close();
+              } else if (fn.act === 'upload') {
+                this.close();
+                this.onUploadClick?.();
+              } else if (fn.act === 'openEntradaGeo') {
+                this.close();
+                this.onOpenMap?.();
+              } else if (fn.act === 'openPick') {
+                this.open('pick');
+              } else if (fn.act === 'filterMyGallery') {
+                this.onFilterMyGallery?.();
+                this.close();
+              } else if (fn.act === 'shareCp') {
+                this.onShareCp?.();
+              } else if (fn.act === 'inspectCenter') {
+                this.onInspectCenter?.();
+              } else if (fn.act === 'info6d') {
+                this.onShowToast?.('Toca cualquier UF del lienzo para abrir sus 5 POND + OPOND');
+              } else if (fn.act === 'toast') {
+                this.onShowToast?.(fn.msg);
+              }
+            });
+            body.appendChild(btn);
+          });
+        }
+        box.appendChild(body);
+      }
+
+      stack.appendChild(box);
+    });
+
+    const footer = document.createElement('div');
+    footer.className = 'md-footer-links';
+    footer.innerHTML = `
+      <button type="button" data-msg="Ayuda y comentarios disponibles en JoubiPick">Ayuda</button>
+      <button type="button" data-msg="Privacidad por diseño: geoExact siempre protegido">Política de Privacidad</button>
+      <button type="button" data-msg="Condiciones del protocolo soberano JoubiPick">Condiciones</button>
+    `;
+    footer.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onShowToast?.(b.dataset.msg);
+      });
+    });
+    stack.appendChild(footer);
+
+    this.floatingLayer.appendChild(stack);
+  }
+
+  renderEntradaOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-top-left';
+
+    const entryGroups = [
+      { id: 'texto', label: 'Texto' },
+      { id: 'audio', label: 'Audio' },
+      { id: 'imagen', label: 'Imagen / UF' },
+      { id: 'geo', label: 'Ubicación (Mapa)' }
+    ];
+
+    entryGroups.forEach((grp) => {
+      const isExpanded = this.expandedBoxId === grp.id;
+      const box = document.createElement('div');
+      box.className = `float-box theme-cyan ${isExpanded ? 'is-expanded' : ''}`;
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'float-box-head';
+      head.innerHTML = `
+        <span class="md-head-dot"></span>
+        <span class="float-box-label">${grp.label}</span>
+        ${grp.id === 'texto' && this.state.textQuery ? `<span class="float-box-meta">"${this.state.textQuery}"</span>` : ''}
+        ${grp.id === 'geo' && this.state.selectedGeo ? `<span class="float-box-meta">${this.state.selectedGeo}</span>` : ''}
+      `;
+      head.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (grp.id === 'geo') {
+          this.close();
+          this.onOpenMap?.();
+          return;
+        }
+        this.expandedBoxId = isExpanded ? null : grp.id;
+        this.render();
+        if (this.expandedBoxId === 'texto') {
+          setTimeout(() => document.getElementById('entry-search-input')?.focus(), 40);
+        }
+      });
+      box.appendChild(head);
+
+      if (isExpanded) {
+        const body = document.createElement('div');
+        body.className = 'float-box-body';
+
+        if (grp.id === 'texto') {
+          body.innerHTML = `
+            <input id="entry-search-input" class="entry-input" type="text" placeholder="Buscar palabra (ej. camioneta, lago, flores)..." value="${this.state.textQuery}" />
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">Filtrar UFI</button>
+              <button type="button" class="sub-fn-btn" id="btn-entry-clear" style="width:auto;">Limpiar</button>
+            </div>
+          `;
+          box.appendChild(body);
+          setTimeout(() => {
+            const inp = document.getElementById('entry-search-input');
+            inp?.addEventListener('click', (ev) => ev.stopPropagation());
+            inp?.addEventListener('keydown', (ev) => {
+              if (ev.key === 'Enter') {
+                this.onSearchText?.(inp.value.trim());
+                this.close();
+              }
+            });
+            document.getElementById('btn-entry-search')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.onSearchText?.((inp?.value || '').trim());
+              this.close();
+            });
+            document.getElementById('btn-entry-clear')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.onSearchText?.('');
+              this.render();
+            });
+          }, 0);
+        } else if (grp.id === 'audio') {
+          body.innerHTML = `
+            <div style="font-size:0.74rem;color:var(--md-text-secondary);">Búsqueda rápida por término:</div>
+            <div class="tag-cloud" id="audio-samples"></div>
+          `;
+          box.appendChild(body);
+          setTimeout(() => {
+            const wrap = document.getElementById('audio-samples');
+            ['camioneta', 'arquitectura', 'bosque', 'flores'].forEach((word) => {
+              const chip = document.createElement('button');
+              chip.type = 'button';
+              chip.className = 'cyan-chip';
+              chip.textContent = `🎙 ${word}`;
+              chip.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.onSearchText?.(word);
+                this.close();
+              });
+              wrap?.appendChild(chip);
+            });
+          }, 0);
+        } else if (grp.id === 'imagen') {
+          const btnVault = document.createElement('button');
+          btnVault.type = 'button';
+          btnVault.className = 'sub-fn-btn primary-md';
+          btnVault.textContent = `📁 Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`;
+          btnVault.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.open('vault');
+          });
+          body.appendChild(btnVault);
+
+          const btnUp = document.createElement('button');
+          btnUp.type = 'button';
+          btnUp.className = 'sub-fn-btn tonal-md';
+          btnUp.textContent = '➕ Mover fotos de otras carpetas';
+          btnUp.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.close();
+            this.onUploadClick?.();
+          });
+          body.appendChild(btnUp);
+
+          const btnCam = document.createElement('button');
+          btnCam.type = 'button';
+          btnCam.className = 'sub-fn-btn';
+          btnCam.textContent = '📷 Tomar foto con cámara';
+          btnCam.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.close();
+            this.onCameraClick?.();
+          });
+          body.appendChild(btnCam);
+          box.appendChild(body);
+        } else if (grp.id === 'geo') {
+          const geos = Array.from(
+            new Set(this.state.allItems.map((it) => it.geografia?.macro?.ciudad).filter(Boolean))
+          );
+          const cloud = document.createElement('div');
+          cloud.className = 'tag-cloud';
+
+          const allBtn = document.createElement('button');
+          allBtn.type = 'button';
+          allBtn.className = 'cyan-chip' + (!this.state.selectedGeo ? ' active' : '');
+          allBtn.textContent = 'Todas';
+          allBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.onSelectGeo?.('');
+            this.close();
+          });
+          cloud.appendChild(allBtn);
+
+          geos.forEach((city) => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'cyan-chip' + (this.state.selectedGeo === city ? ' active' : '');
+            chip.textContent = city;
+            chip.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.onSelectGeo?.(city);
+              this.close();
+            });
+            cloud.appendChild(chip);
+          });
+          body.appendChild(cloud);
+          box.appendChild(body);
+        }
+      }
+
+      stack.appendChild(box);
+    });
+
+    this.floatingLayer.appendChild(stack);
+  }
+
+  renderPickOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-bottom-left';
+
+    const allTerms = Array.from(
+      new Set(
+        this.state.allItems.flatMap((it) => (it.tags || []).map((t) => (typeof t === 'string' ? t : t.termino)))
+      )
+    ).filter(Boolean);
+
+    const groups = [
+      {
+        id: 'vehiculos',
+        label: 'Vehículos y transporte',
+        tags: ['camioneta', 'chevrolet', 'c10', 'deportivo', 'superdeportivo', 'militar', 'offroad', 'clasico', 'carretera', 'velocidad']
+      },
+      {
+        id: 'entorno',
+        label: 'Naturaleza y paisaje',
+        tags: ['naturaleza', 'montana', 'cordillera', 'bosque', 'lago', 'amanecer', 'niebla', 'tierra', 'arena']
+      },
+      {
+        id: 'arquitectura',
+        label: 'Arquitectura, arte y cultura',
+        tags: ['arquitectura', 'rascacielos', 'castillo', 'patrimonio', 'historia', 'arte', 'flores', 'bodegon', 'pintura', 'cultural']
+      },
+      {
+        id: 'otros',
+        label: 'Otros términos y CJT',
+        tags: allTerms
+      }
+    ];
+
+    const used = new Set();
+    groups.forEach((cat) => {
+      const catTags = cat.id === 'otros'
+        ? cat.tags.filter((t) => !used.has(t)).slice(0, 14)
+        : cat.tags.filter((t) => allTerms.includes(t));
+      catTags.forEach((t) => used.add(t));
+      if (catTags.length === 0) return;
+
+      const isExpanded = this.expandedBoxId === cat.id;
+      const activeCount = catTags.filter((t) => this.state.selectedTerms.has(t)).length;
+
+      const box = document.createElement('div');
+      box.className = `float-box theme-gold ${isExpanded ? 'is-expanded' : ''}`;
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'float-box-head';
+      head.innerHTML = `
+        <span class="md-head-dot"></span>
+        <span class="float-box-label">${cat.label}</span>
+        ${activeCount > 0 ? `<span class="float-box-meta">${activeCount}</span>` : ''}
+      `;
+      head.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.expandedBoxId = isExpanded ? null : cat.id;
+        this.render();
+      });
+      box.appendChild(head);
+
+      if (isExpanded) {
+        const body = document.createElement('div');
+        body.className = 'float-box-body';
+        const cloud = document.createElement('div');
+        cloud.className = 'tag-cloud';
+
+        catTags.forEach((tag) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'pick-chip' + (this.state.selectedTerms.has(tag) ? ' active' : '');
+          chip.textContent = tag;
+          chip.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (this.state.selectedTerms.has(tag)) this.state.selectedTerms.delete(tag);
+            else this.state.selectedTerms.add(tag);
+            this.onApplyTags?.(Array.from(this.state.selectedTerms));
+            this.render();
+          });
+          cloud.appendChild(chip);
+        });
+
+        body.appendChild(cloud);
+        box.appendChild(body);
+      }
+
+      stack.appendChild(box);
+    });
+
+    if (this.state.selectedTerms.size > 0) {
+      const actionBox = document.createElement('div');
+      actionBox.className = 'float-box theme-gold is-expanded';
+      actionBox.innerHTML = `
+        <div class="float-box-body" style="display:flex;flex-direction:row;gap:6px;">
+          <button type="button" class="sub-fn-btn primary-md" id="btn-pick-confirm" style="flex:1;">Ver UFI (${this.state.activeUniqueCount || this.state.activeItems.length})</button>
+          <button type="button" class="sub-fn-btn" id="btn-pick-reset" style="width:auto;">Limpiar</button>
+        </div>
+      `;
+      stack.appendChild(actionBox);
+      setTimeout(() => {
+        document.getElementById('btn-pick-confirm')?.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.close();
+        });
+        document.getElementById('btn-pick-reset')?.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.state.selectedTerms.clear();
+          this.onApplyTags?.([]);
+          this.render();
+        });
+      }, 0);
+    }
+
+    this.floatingLayer.appendChild(stack);
+  }
+
+  renderNotifOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-right';
+
+    const box = document.createElement('div');
+    box.className = 'float-box theme-green is-expanded';
+    box.innerHTML = `
+      <div class="float-box-head">
+        <span class="md-head-dot"></span>
+        <span class="float-box-label">Accesos rápidos JoubiPick</span>
+      </div>
+      <div class="float-box-body">
+        <div style="font-size:0.74rem;color:var(--md-text-secondary);">
+          ${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${this.state.gpCount} en tu GP / CP
+        </div>
+        <button type="button" class="sub-fn-btn" id="notif-account"><span>Plan y almacenamiento</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-upload"><span>Subir UF / AD al servidor 📷</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-gp"><span>Ver mi Galería Personal (GP)</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-share-cp"><span>Compartir enlace de mi GP / CP</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-reset"><span>Restablecer UFI completo</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+      </div>
+    `;
+    stack.appendChild(box);
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('notif-account')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('account');
+    });
+    document.getElementById('notif-upload')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onUploadClick?.();
+    });
+    document.getElementById('notif-gp')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onFilterMyGallery?.();
+      this.close();
+    });
+    document.getElementById('notif-share-cp')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareCp?.();
+    });
+    document.getElementById('notif-reset')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onResetFilters?.();
+      this.close();
+    });
+  }
+
+  render6DOverlay() {
+    const item = this.currentCardItem;
+    if (!item) return;
+    const dims = item.dimensions || {};
+    const opondVal = Number(dims.control ?? dims.opond ?? dims.otra ?? 0);
+    const macro = item.geografia?.macro || {};
+    const geoText = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean).join(', ') || 'Ubicación relativa pendiente';
+    const geoSourceMap = {
+      exif_imagen: 'EXIF de imagen',
+      gps_dispositivo: 'GPS del dispositivo',
+      mapa_usuario: 'Selector territorial',
+      zona_dispositivo: 'Zona del dispositivo'
+    };
+    const geoSourceLabel = geoSourceMap[macro.source] || 'Macro territorial';
+    const lic = item.licenses || {};
+    const tb = item.technicalBreakdown || null;
+    const orderedTags = [...(item.tags || [])]
+      .map((t) => (typeof t === 'string' ? { termino: t, peso: 0.8 } : t))
+      .filter((t) => Boolean(t?.termino))
+      .sort((a, b) => Number(b.peso ?? 0) - Number(a.peso ?? 0));
+    const totalTagsCount = Math.max(orderedTags.length, Number(item.atomicTagsCount || 0));
+    const topTags = orderedTags.slice(0, 8).map((t) => t.termino);
+    const saved = Boolean(this.isSavedInCp?.(item.id));
+    const isAvailable = item.available !== false;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="float-box theme-cyan is-expanded theme-card">
+        <div class="float-box-head" style="padding:10px 14px;">
+          <span class="md-head-dot"></span>
+          <span class="float-box-label" style="font-weight:700;">${item.title}</span>
+          <span class="float-box-meta">IDU: ${item.id}</span>
+        </div>
+        <div class="float-box-body" style="flex-direction:row;gap:6px;padding:8px 12px;">
+          <button type="button" class="sub-fn-btn ${saved ? 'tonal-md' : 'primary-md'}" id="btn-save-cp" style="flex:1;justify-content:center;">
+            ${saved ? '★ En tu GP / CP' : '☆ Guardar en GP / CP'}
+          </button>
+          <button type="button" class="sub-fn-btn" id="btn-share-idu" style="width:auto;padding:9px 14px;justify-content:center;">
+            Compartir UF
+          </button>
+        </div>
+      </div>
+
+      <div class="dim-card-pdf social">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">*</span><span>1. POND* · Social</span></div>
+          <span class="dim-score-badge">POND*: ${Number(dims.social ?? 0).toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">Palabras más representativas (sujetos, contexto):</div>
+        <div class="dim-tags-text dim-tags-single-line">${topTags.join(', ') || 'Sin etiquetas'}</div>
+        <div class="dim-tags-subnote">${totalTagsCount} términos analizados en ficha IDU de búsqueda</div>
+      </div>
+
+      <div class="dim-card-pdf standard">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">/</span><span>2. POND/ · Técnica</span></div>
+          <span class="dim-score-badge">POND/: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">
+          AD · Proporción: ${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'} (${Math.round(item.baseW || 185)}×${Math.round(item.baseH || 140)}).
+          ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> (${tb.megapixels} MP) · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
+        </div>
+      </div>
+
+      <div class="dim-card-pdf standard">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">+</span><span>3. POND+ · Artística</span></div>
+          <span class="dim-score-badge">POND+: ${Number(dims.artistica ?? 0).toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">Composición, estética y expresividad de autor.</div>
+      </div>
+
+      <div class="dim-card-pdf standard">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">$</span><span>4. POND$ · Comercial</span></div>
+          <span class="dim-score-badge">POND$: ${Number(dims.comercial ?? 0).toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">Demanda de licenciamiento y potencial en el mercado.</div>
+      </div>
+
+      <div class="dim-card-pdf standard">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">#</span><span>5. POND# · Cultural</span></div>
+          <span class="dim-score-badge">POND#: ${Number(dims.cultural ?? 0).toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">Ubicación relativa (${geoSourceLabel} · geoExact protegido):</div>
+        <div class="dim-tags-text">${geoText}</div>
+        ${Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng)) ? `<div class="dim-tags-subnote">Zona macro Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}</div>` : ''}
+      </div>
+
+      <div class="dim-card-pdf control">
+        <div class="dim-head-pdf">
+          <div class="dim-title-group"><span class="symbol-red">&amp;</span><span>6. OPOND · Penalización</span></div>
+          <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)} UVF</span>
+        </div>
+        <div class="dim-desc-pdf">Ponderación negativa, inapropiada, ilícita (0.00 = legítimo).</div>
+      </div>
+
+      <div class="metrics-row-pdf">
+        <div class="metric-box-pdf">Ω (UVF): ${Number(item.omega ?? 0).toFixed(2)}</div>
+        <div class="metric-box-pdf">Clúster Kc: ${item.clusterKc ?? 1}</div>
+        <div class="metric-box-pdf">JPK: ${Number(item.jpk ?? 0).toFixed(2)}</div>
+        <div class="metric-box-pdf">VF: $${Number(item.vfUsd ?? item.priceUSDT ?? 0).toFixed(2)}</div>
+      </div>
+
+      ${isAvailable ? `
+        <div class="lic-row-pdf">
+          <button type="button" class="lic-btn-pdf" data-type="total">
+            <span class="lic-type-pdf">Total</span>
+            <span class="lic-price-pdf">$${Number(lic.total?.priceUsd ?? item.vfUsd ?? 0).toFixed(2)}</span>
+          </button>
+          <button type="button" class="lic-btn-pdf" data-type="parcial">
+            <span class="lic-type-pdf">Parcial</span>
+            <span class="lic-price-pdf">$${Number(lic.parcial?.priceUsd ?? 0).toFixed(2)}</span>
+          </button>
+          <button type="button" class="lic-btn-pdf" data-type="contemplativa">
+            <span class="lic-type-pdf">Contemplativa</span>
+            <span class="lic-price-pdf">$${Number(lic.contemplativa?.priceUsd ?? 0).toFixed(2)}</span>
+          </button>
+        </div>
+      ` : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
+    `;
+
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('btn-save-cp')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onToggleSavedCp?.(item.id);
+      this.render();
+    });
+
+    document.getElementById('btn-share-idu')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareIdu?.(item);
+    });
+
+    stack.querySelectorAll('.lic-btn-pdf').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onSelectLicense?.(item, btn.dataset.type);
+      });
+    });
+  }
+}

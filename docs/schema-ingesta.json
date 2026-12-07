@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JoubiPick_Ingest_Payload_v1_1",
+  "type": "object",
+  "required": ["observacion", "dimensiones_propuestas", "geografia"],
+  "additionalProperties": false,
+  "properties": {
+    "observacion": {
+      "type": "object",
+      "required": ["descripcion_literal", "sujetos_principales", "entorno_y_fondo", "detalles_perifericos", "atributos_tecnicos"],
+      "additionalProperties": false,
+      "properties": {
+        "descripcion_literal": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Descripción fáctica estricta de elementos observables empíricamente."
+        },
+        "sujetos_principales": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/weighted_atomic_tag" },
+          "description": "Elementos focales primarios con peso 0.8 - 1.0."
+        },
+        "entorno_y_fondo": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/weighted_atomic_tag" },
+          "description": "Contexto, iluminación y fondo con peso 0.5 - 0.7."
+        },
+        "detalles_perifericos": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/weighted_atomic_tag" },
+          "description": "Detalles menores o periféricos con peso 0.2 - 0.4."
+        },
+        "atributos_tecnicos": {
+          "type": "object",
+          "required": ["tipo_plano", "iluminacion", "contraste", "paleta_dominante"],
+          "additionalProperties": false,
+          "properties": {
+            "tipo_plano": {
+              "type": "string",
+              "enum": ["detalle", "primer_plano", "medio", "americano", "general", "panoramico"]
+            },
+            "iluminacion": {
+              "type": "string",
+              "enum": ["natural", "artificial", "difusa", "directa", "contraluz", "nocturna"]
+            },
+            "contraste": {
+              "type": "string",
+              "enum": ["bajo", "medio", "alto"]
+            },
+            "paleta_dominante": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z]+$" },
+              "maxItems": 5
+            }
+          }
+        }
+      }
+    },
+    "dimensiones_propuestas": {
+      "type": "object",
+      "required": ["social", "tecnica", "artistica", "comercial", "cultural", "opond"],
+      "additionalProperties": false,
+      "properties": {
+        "social": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "tecnica": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "artistica": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "comercial": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "cultural": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "opond": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Penalización OPOND: 0.0 = sin riesgo; valores altos = contenido negativo, inapropiado o ilícito."
+        }
+      }
+    },
+    "geografia": {
+      "type": "object",
+      "required": ["macro", "es_espacio_publico"],
+      "additionalProperties": false,
+      "properties": {
+        "macro": {
+          "type": "object",
+          "properties": {
+            "pais": { "type": ["string", "null"] },
+            "region": { "type": ["string", "null"] },
+            "ciudad": { "type": ["string", "null"] },
+            "sector": { "type": ["string", "null"] }
+          }
+        },
+        "es_espacio_publico": {
+          "type": "boolean",
+          "description": "Falso si la toma ocurrió en una vivienda, patio o espacio privado para activar ofuscación forzada."
+        },
+        "coordenadas_exif": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "consentimiento_precision": {
+          "type": "boolean",
+          "description": "Requiere true explícito para exponer GPS en espacios públicos."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "weighted_atomic_tag": {
+      "type": "object",
+      "required": ["termino", "peso"],
+      "additionalProperties": false,
+      "properties": {
+        "termino": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$",
+          "description": "Palabra simple atómica, sin espacios, sin guiones bajos, en singular."
+        },
+        "peso": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Ponderación canónica de relevancia en el grafo."
+        }
+      }
+    }
+  }
+}

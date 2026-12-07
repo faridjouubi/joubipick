@@ -1,0 +1,1423 @@
+import '@fontsource/outfit/400.css';
+import '@fontsource/outfit/600.css';
+import '@fontsource/plus-jakarta-sans/400.css';
+import '@fontsource/plus-jakarta-sans/500.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
+
+import { IDU } from './domain/idu.js';
+import { SEED_DATA } from './domain/seed.js';
+import { SearchFilters } from './domain/filters.js';
+import { ApiService } from './services/api.js';
+import {
+  VAULT_FOLDER_NAME,
+  ensureVaultFolder,
+  getConsent,
+  saveConsent,
+  saveVaultItem,
+  getAllVaultItems,
+  clearVaultItems,
+  exportVaultBackup,
+  getCameraConfig,
+  saveCameraConfig,
+  analyzeOfflineIdu,
+  measureTechnicalQuality,
+  isDirectoryPickerSupported,
+  linkDeviceDirectory,
+  getLinkedDirectoryStatus,
+  readNewFilesFromLinkedDirectory
+} from './services/deviceVault.js';
+import {
+  resolveRelativeLocation,
+  extractGeoAtomicTerms,
+  getGeolocationStatus,
+  requestDeviceLocationAuthorization
+} from './services/geoRelative.js';
+import { Canvas } from './ui/canvas.js';
+import { ModalManager } from './ui/modals.js';
+import { MapExplorer } from './ui/map.js';
+
+const GP_STORAGE_KEY = 'joubipick_gp_cp_ids_v1';
+const SESSION_STORAGE_KEY = 'joubipick_last_session_v1';
+const ATLAS_FAB_POS_KEY = 'joubipick_atlas_fab_pos_v1';
+
+const api = new ApiService();
+const activeFilters = new SearchFilters();
+
+const screenEl = document.getElementById('screen');
+const splashEl = document.getElementById('splash-screen');
+const viewportEl = document.getElementById('canvas-container');
+const atlasFabEl = document.getElementById('atlas-fab');
+const mapLayerEl = document.getElementById('map-layer');
+const floatingLayerEl = document.getElementById('floating-layer');
+const toastEl = document.getElementById('toast-pill');
+const filePickerEl = document.getElementById('local-file-picker');
+const cameraPickerEl = document.getElementById('camera-file-picker');
+
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), 3000);
+}
+
+function loadSavedCpIds() {
+  try {
+    const raw = localStorage.getItem(GP_STORAGE_KEY);
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function persistSavedCpIds(set) {
+  try {
+    localStorage.setItem(GP_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // Almacenamiento local no disponible
+  }
+}
+
+function loadLastSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+let saveSessionTimer = null;
+function scheduleSaveSession() {
+  clearTimeout(saveSessionTimer);
+  saveSessionTimer = setTimeout(saveSessionNow, 150);
+}
+
+function saveSessionNow() {
+  try {
+    const payload = {
+      camera: canvas?.targetCamera || { x: 0, y: 0, zoom: 1.0 },
+      textQuery,
+      selectedGeo,
+      selectedLocation,
+      selectedTerms,
+      onlyMyGallery,
+      userProfile: modals?.userProfile || 'PI',
+      updatedAt: Date.now()
+    };
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Almacenamiento local no disponible
+  }
+}
+
+const savedCpIds = loadSavedCpIds();
+const lastSession = loadLastSession();
+
+let baseCatalog = [];
+let tiledDeskItems = [];
+let atlasCollections = [];
+let atlasEvents = [];
+let pendingEventParticipation = null;
+let selectedTerms = Array.isArray(lastSession?.selectedTerms) ? lastSession.selectedTerms : [];
+let textQuery = typeof lastSession?.textQuery === 'string' ? lastSession.textQuery : '';
+let selectedLocation = lastSession?.selectedLocation || null;
+let selectedGeo = selectedLocation?.label || (typeof lastSession?.selectedGeo === 'string' ? lastSession.selectedGeo : '');
+let onlyMyGallery = Boolean(lastSession?.onlyMyGallery);
+let sharedCpSpec = null;
+let serverConnected = false;
+let currentConsent = null;
+let currentVaultInfo = null;
+let currentCameraConfig = null;
+let currentGeoStatus = null;
+let currentLinkedDirStatus = null;
+let lastMatchedPool = null;
+
+/** Lee parámetros o rutas compartidas (?idu=..., /idu/..., ?cp=..., /cp/...) */
+function parseSharedRoute() {
+  try {
+    const url = new URL(window.location.href);
+    const iduParam = url.searchParams.get('idu');
+    const cpParam = url.searchParams.get('cp');
+    if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null };
+    if (cpParam) return { idu: null, cp: decodeURIComponent(cpParam).trim() };
+
+    const parts = url.pathname.split('/').filter(Boolean);
+    const iduIdx = parts.findIndex((p) => p.toLowerCase() === 'idu');
+    if (iduIdx !== -1 && parts[iduIdx + 1]) {
+      return { idu: decodeURIComponent(parts[iduIdx + 1]).trim(), cp: null };
+    }
+    const cpIdx = parts.findIndex((p) => p.toLowerCase() === 'cp');
+    if (cpIdx !== -1 && parts[cpIdx + 1]) {
+      return { idu: null, cp: decodeURIComponent(parts[cpIdx + 1]).trim() };
+    }
+  } catch {
+    // URL inválida
+  }
+  return { idu: null, cp: null };
+}
+
+const PUBLIC_SHARE_URL_KEY = 'joubipick_public_share_url';
+
+function normalizeOriginUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  try {
+    const withProto = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+    const u = new URL(withProto);
+    const cleanPath = u.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '');
+    return `${u.origin}${cleanPath}`;
+  } catch {
+    return '';
+  }
+}
+
+function getCleanAppPathname() {
+  try {
+    const rawPath = window.location.pathname || '/';
+    const cutIdx = rawPath.search(/\/(idu|cp)(\/|$)/i);
+    const basePath = cutIdx >= 0 ? rawPath.slice(0, cutIdx + 1) : rawPath;
+    if (basePath.endsWith('/index.html')) return basePath.slice(0, -'index.html'.length) || './';
+    return basePath.endsWith('/') ? basePath : `${basePath}/`;
+  } catch {
+    return './';
+  }
+}
+
+function getPublicShareOrigin() {
+  try {
+    const saved = normalizeOriginUrl(localStorage.getItem(PUBLIC_SHARE_URL_KEY));
+    if (saved) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  const envOrigin = normalizeOriginUrl(import.meta?.env?.VITE_PUBLIC_SHARE_URL);
+  if (envOrigin) return envOrigin;
+  const basePath = getCleanAppPathname().replace(/\/+$/, '');
+  return `${window.location.origin}${basePath}`;
+}
+
+function buildCleanShareLabel(item) {
+  const rawTitle = String(item?.title || '').trim();
+  if (rawTitle && !/^\d{10,}$/.test(rawTitle)) return rawTitle;
+  const topTags = Array.isArray(item?.tags)
+    ? item.tags.filter((t) => t && !String(t).startsWith('lugar:') && !String(t).startsWith('zona:')).slice(0, 3)
+    : [];
+  if (topTags.length > 0) return topTags.join(', ');
+  return rawTitle || item?.id || 'Fotografía UF';
+}
+
+function makeShareUrlForPayload(payload) {
+  const base = getPublicShareOrigin().replace(/\/+$/, '');
+  if (payload?.iduId) return `${base}/?idu=${encodeURIComponent(payload.iduId)}`;
+  if (payload?.cpList) return `${base}/?cp=${encodeURIComponent(payload.cpList)}`;
+  return `${base}/`;
+}
+
+function findTileNearCenter(iduId) {
+  const target = String(iduId || '').trim().toLowerCase();
+  if (!target) return null;
+  const matches = tiledDeskItems.filter(
+    (it) => String(it.id || '').toLowerCase() === target || String(it.iduId || '').toLowerCase() === target
+  );
+  if (matches.length === 0) return null;
+  return matches.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+}
+
+function makeSvgPlaceholderThumb(title) {
+  const safe = String(title || 'UF Local').slice(0, 22).replace(/[<>&"']/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="280" height="210" viewBox="0 0 280 210"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#E8F0FE"/><stop offset="100%" stop-color="#D2E3FC"/></linearGradient></defs><rect width="280" height="210" fill="url(#g)"/><circle cx="140" cy="88" r="24" fill="#FFFFFF"/><path d="M132 82h16l2 3h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-20a2 2 0 0 1-2-2V87a2 2 0 0 1 2-2h4l2-3z" fill="#0B57D0"/><circle cx="140" cy="93" r="4" fill="#FFFFFF"/><text x="140" y="138" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#041E49">${safe}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** Genera una miniatura compacta (<= 300px, ~15-25 KB) para móvil y servidor sin blob: efímeros. */
+function createCompactThumbnailDataUrl(file, fallbackTitle) {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 300;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
+        const techEval = measureTechnicalQuality(img, { fileSizeBytes: file.size || 0 });
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d');
+        octx.drawImage(img, 0, 0, w, h);
+        const dataUrl = off.toDataURL('image/jpeg', 0.74);
+        const ratio = w / h;
+        const baseW = ratio >= 1 ? Math.min(205, Math.round(145 * ratio)) : Math.max(120, Math.round(170 * ratio));
+        const baseH = Math.round(baseW / ratio);
+        URL.revokeObjectURL(objectUrl);
+        resolve({
+          dataUrl,
+          aspect: Number(ratio.toFixed(2)),
+          baseW,
+          baseH,
+          tecnica: techEval.tecnica,
+          visualTags: techEval.visualTags || [],
+          technicalBreakdown: techEval.technicalBreakdown
+        });
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve({ dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.25, visualTags: [], technicalBreakdown: null });
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.20, visualTags: [], technicalBreakdown: null });
+    };
+    img.src = objectUrl;
+  });
+}
+
+function getActiveBasePool() {
+  const visual = baseCatalog.filter((it) => {
+    const u = String(it.thumbnailUrl || it.mediaUrl || '');
+    return Boolean(u) && !u.startsWith('blob:');
+  });
+  const userVisual = visual.filter((it) => Boolean(it.isUserUpload));
+  return userVisual.length > 0 ? userVisual : (visual.length > 0 ? visual : baseCatalog);
+}
+
+/**
+ * Distribuye un subconjunto de UF en una malla densa omnidireccional sin vacíos.
+ */
+function buildDeskGridFromPool(pool) {
+  if (!Array.isArray(pool) || pool.length === 0) return [];
+
+  const STEP_X = 112;
+  const STEP_Y = 82;
+  const grid = [];
+
+  for (let row = -6; row <= 6; row++) {
+    for (let col = -6; col <= 6; col++) {
+      const rawIdx = row * 11 + col;
+      const idx = ((rawIdx % pool.length) + pool.length) % pool.length;
+      const src = pool[idx];
+      const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
+      const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;
+      const jitterRot = (((((col * 7 + row * 11) % 19) + 19) % 19) - 9) * 0.007;
+
+      grid.push({
+        ...src,
+        tileKey: `${src.id}_${row}_${col}`,
+        x: col * STEP_X + (row % 2 !== 0 ? STEP_X * 0.5 : 0) + jitterX,
+        y: row * STEP_Y + jitterY,
+        rot: (src.rot || 0) + jitterRot
+      });
+    }
+  }
+  grid._sourcePool = pool;
+  return grid;
+}
+
+function buildDeskGrid(catalog) {
+  const visual = catalog.filter((it) => {
+    const u = String(it.thumbnailUrl || it.mediaUrl || '');
+    return Boolean(u) && !u.startsWith('blob:');
+  });
+  const userVisual = visual.filter((it) => Boolean(it.isUserUpload));
+  const pool = userVisual.length > 0 ? userVisual : (visual.length > 0 ? visual : catalog);
+  return buildDeskGridFromPool(pool);
+}
+
+function normalizeStr(val) {
+  return String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function matchesBaseCriteria(idu) {
+  if (!activeFilters.matches(idu)) return false;
+  if (onlyMyGallery && !savedCpIds.has(idu.id)) return false;
+  if (sharedCpSpec) {
+    const idMatch = sharedCpSpec.ids.has(String(idu.id).toLowerCase());
+    const colMatch = sharedCpSpec.key && (
+      String(idu.collectionId || '').toLowerCase() === sharedCpSpec.key ||
+      String(idu.setId || '').toLowerCase() === sharedCpSpec.key
+    );
+    if (!idMatch && !colMatch) return false;
+  }
+
+  if (textQuery) {
+    const q = normalizeStr(textQuery);
+    const inTitle = normalizeStr(idu.title).includes(q);
+    const inTags = (idu.tags || []).some((t) =>
+      normalizeStr(typeof t === 'string' ? t : t.termino).includes(q)
+    );
+    if (!inTitle && !inTags) return false;
+  }
+
+  if (selectedTerms.length > 0) {
+    const itemTerms = new Set(
+      (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino))
+    );
+    if (!selectedTerms.some((term) => itemTerms.has(normalizeStr(term)))) return false;
+  }
+  return true;
+}
+
+function matchesLocationLevel(idu, loc, level) {
+  const m = idu.geografia?.macro || {};
+  const sector = normalizeStr(m.sector);
+  const city = normalizeStr(m.ciudad);
+  const region = normalizeStr(m.region);
+  const country = normalizeStr(m.pais);
+  const haystack = normalizeStr(
+    `${idu.title || ''} ${(idu.tags || []).map((t) => (typeof t === 'string' ? t : t.termino)).join(' ')} ${sector} ${city} ${region} ${country}`
+  );
+
+  if (level === 'specific') {
+    const specificTerms = [loc.street, loc.sector, loc.name].filter(Boolean);
+    if (specificTerms.length === 0) return false;
+    return specificTerms.some((term) => haystack.includes(term));
+  }
+  if (level === 'city') {
+    return Boolean(loc.city) && (city === loc.city || haystack.includes(loc.city));
+  }
+  if (level === 'region') {
+    return Boolean(loc.region) && (region === loc.region || haystack.includes(loc.region));
+  }
+  if (level === 'country') {
+    return Boolean(loc.country) && (country === loc.country || haystack.includes(loc.country));
+  }
+  return false;
+}
+
+function getFilterResult() {
+  const activePool = getActiveBasePool();
+  const baseMatched = activePool.filter(matchesBaseCriteria);
+  const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
+
+  if (selectedLocation) {
+    const levels = [
+      { key: 'specific', label: selectedLocation.street || selectedLocation.sector || selectedLocation.name },
+      { key: 'city', label: selectedLocation.city },
+      { key: 'region', label: selectedLocation.region },
+      { key: 'country', label: selectedLocation.country }
+    ];
+
+    for (const lvl of levels) {
+      if (!lvl.label) continue;
+      const hits = baseMatched.filter((idu) => matchesLocationLevel(idu, selectedLocation, lvl.key));
+      if (hits.length > 0) {
+        lastMatchedPool = hits;
+        return {
+          items: buildDeskGridFromPool(hits),
+          matchedCount: hits.length,
+          broadenedLabel: lvl.key !== 'specific' && (selectedLocation.street || selectedLocation.sector) ? lvl.label : null
+        };
+      }
+    }
+
+    const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
+    return { items: buildDeskGridFromPool(fallback), matchedCount: 0, broadenedLabel: null };
+  }
+
+  if (selectedGeo) {
+    const geoNorm = normalizeStr(selectedGeo);
+    const hits = baseMatched.filter((idu) => {
+      const m = idu.geografia?.macro || {};
+      return normalizeStr(`${m.sector || ''} ${m.ciudad || ''} ${m.region || ''} ${m.pais || ''}`).includes(geoNorm);
+    });
+    if (hits.length > 0) {
+      lastMatchedPool = hits;
+      return { items: buildDeskGridFromPool(hits), matchedCount: hits.length, broadenedLabel: null };
+    }
+    const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
+    return { items: buildDeskGridFromPool(fallback), matchedCount: 0, broadenedLabel: null };
+  }
+
+  if (onlyMyGallery && baseMatched.length === 0) {
+    onlyMyGallery = false;
+    return { items: buildDeskGridFromPool(activePool), matchedCount: activePool.length, broadenedLabel: null };
+  }
+
+  if (baseMatched.length > 0) {
+    lastMatchedPool = baseMatched;
+    return {
+      items: buildDeskGridFromPool(baseMatched),
+      matchedCount: baseMatched.length,
+      broadenedLabel: null
+    };
+  }
+
+  const fallback = hasSearchOrFilter && lastMatchedPool?.length ? lastMatchedPool : activePool;
+  return {
+    items: buildDeskGridFromPool(fallback),
+    matchedCount: 0,
+    broadenedLabel: null
+  };
+}
+
+function getFilteredItems() {
+  return getFilterResult().items;
+}
+
+const modals = new ModalManager({
+  floatingLayer: floatingLayerEl,
+  btnMenu: document.getElementById('btn-bottom-menu'),
+  btnEntry: document.getElementById('btn-top-entry'),
+  btnPick: document.getElementById('btn-bottom-pick'),
+  btnProfile: document.getElementById('btn-top-profile'),
+  onSearchText: (query) => {
+    textQuery = query.toLowerCase();
+    const res = getFilterResult();
+    refreshCanvas();
+    saveSessionNow();
+    if (textQuery && res.matchedCount === 0) {
+      showToast(`Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
+    } else if (textQuery) {
+      showToast(`${res.matchedCount} UF coinciden con "${query}"`);
+    }
+    if (mapExplorer.isOpen()) {
+      mapExplorer.updateSummary({ textQuery, matchCount: res.matchedCount });
+    }
+  },
+  onSelectGeo: (city) => {
+    selectedLocation = null;
+    selectedGeo = city;
+    refreshCanvas();
+    saveSessionNow();
+    if (city) showToast(`Ubicación macro: ${city}`);
+  },
+  onOpenMap: () => {
+    mapExplorer.open({
+      mode: 'search',
+      allItems: baseCatalog,
+      savedIds: savedCpIds,
+      atlasCollections,
+      atlasEvents,
+      userProfile: modals.userProfile,
+      textQuery,
+      selectedLocation,
+      matchCount: getFilterResult().matchedCount
+    });
+    syncAtlasFabVisibility();
+  },
+  onApplyTags: (terms) => {
+    selectedTerms = terms.map((t) => t.toLowerCase());
+    refreshCanvas();
+    saveSessionNow();
+  },
+  onResetFilters: () => {
+    mapExplorer.close();
+    selectedTerms = [];
+    textQuery = '';
+    selectedGeo = '';
+    selectedLocation = null;
+    onlyMyGallery = false;
+    sharedCpSpec = null;
+    if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
+      window.history.replaceState({}, '', getCleanAppPathname());
+    }
+    modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
+    canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+    refreshCanvas();
+    saveSessionNow();
+    showToast('UFI completo restablecido');
+  },
+  onFilterMyGallery: () => {
+    sharedCpSpec = null;
+    onlyMyGallery = !onlyMyGallery;
+    refreshCanvas();
+    saveSessionNow();
+    if (onlyMyGallery) showToast(`Mostrando tu GP / CP (${savedCpIds.size} guardadas)`);
+  },
+  onInspectCenter: () => {
+    const center = canvas.getCenterFocalItem();
+    if (center) modals.open('6d', null, center);
+  },
+  onUploadClick: () => {
+    if (!currentConsent?.accepted) {
+      modals.open('auth');
+      showToast('Aprueba las autorizaciones de Galeria JoubiPick para cargar tus fotos');
+      return;
+    }
+    filePickerEl?.click();
+  },
+  onCameraClick: async () => {
+    if (!currentConsent?.accepted) {
+      modals.open('auth');
+      showToast('Aprueba las autorizaciones de Galeria JoubiPick para usar la cámara');
+      return;
+    }
+    if (currentConsent.locationGeo !== false && currentGeoStatus?.isSecureContext) {
+      requestDeviceLocationAuthorization().then((res) => {
+        currentGeoStatus = { status: res.status, isSecureContext: true };
+        modals.setState({ geoStatus: currentGeoStatus });
+      });
+    }
+    cameraPickerEl?.click();
+  },
+  onSaveCameraConfig: async (cfg) => {
+    currentCameraConfig = await saveCameraConfig(cfg);
+    modals.setState({ cameraConfig: currentCameraConfig });
+    showToast('Relación Cámara ↔ Galeria JoubiPick guardada');
+  },
+  onLinkDirectory: async () => {
+    if (!currentConsent?.accepted) {
+      modals.open('auth');
+      return;
+    }
+    const res = await linkDeviceDirectory();
+    if (!res.supported) {
+      showToast(res.reason || 'Selector de carpeta fija requiere HTTPS o APK nativo');
+      return;
+    }
+    if (res.handle) {
+      currentLinkedDirStatus = await getLinkedDirectoryStatus();
+      modals.setState({ linkedDirStatus: currentLinkedDirStatus });
+      const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+      const scan = await readNewFilesFromLinkedDirectory(existingSigs, { interactive: true });
+      if (scan.files.length > 0) {
+        await ingestDeviceFiles(scan.files, { fromCamera: false });
+      } else {
+        showToast(`Carpeta "${res.name}" vinculada y sincronizada`);
+      }
+    }
+  },
+  onSyncLinkedDirectory: async () => {
+    const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+    const scan = await readNewFilesFromLinkedDirectory(existingSigs, { interactive: true });
+    currentLinkedDirStatus = await getLinkedDirectoryStatus();
+    modals.setState({ linkedDirStatus: currentLinkedDirStatus });
+    if (scan.files.length > 0) {
+      await ingestDeviceFiles(scan.files, { fromCamera: false });
+    } else {
+      showToast(`Carpeta "${scan.name || VAULT_FOLDER_NAME}" al día (sin imágenes nuevas)`);
+    }
+  },
+  onApproveConsent: async (consentPayload) => {
+    currentConsent = await saveConsent(consentPayload);
+    currentVaultInfo = await ensureVaultFolder();
+    let geoMsg = '';
+    if (consentPayload.locationGeo) {
+      const geoRes = await requestDeviceLocationAuthorization();
+      currentGeoStatus = await getGeolocationStatus();
+      if (geoRes.status === 'granted') {
+        geoMsg = ' · GPS relativo activo';
+        reevaluateLegacyItems();
+      } else if (geoRes.status === 'insecure_http') {
+        geoMsg = ' · GPS navegador requiere HTTPS/APK (usando EXIF / mapa / zona)';
+      }
+    }
+    modals.setState({ consent: currentConsent, vaultInfo: currentVaultInfo, geoStatus: currentGeoStatus });
+    showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}`);
+  },
+  onExportVaultBackup: async () => {
+    const count = await exportVaultBackup();
+    showToast(`Respaldo ${VAULT_FOLDER_NAME} exportado (${count} UF offline)`);
+  },
+  onClearUserBatch: async () => {
+    await clearVaultItems();
+    if (serverConnected) await api.clearUserGallery();
+    baseCatalog = baseCatalog.filter((it) => !it.isUserUpload);
+    if (baseCatalog.length === 0) {
+      baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+    }
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+    canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
+    refreshCanvas();
+    saveSessionNow();
+    showToast('Lote de prueba limpiado · fotos de demostración restauradas');
+  },
+  onToggleSavedCp: (iduId) => {
+    if (savedCpIds.has(iduId)) {
+      savedCpIds.delete(iduId);
+      showToast('Retirada de tu GP / CP');
+    } else {
+      savedCpIds.add(iduId);
+      showToast('UF guardada en tu GP / CP local');
+    }
+    persistSavedCpIds(savedCpIds);
+    modals.setState({ gpCount: savedCpIds.size });
+  },
+  isSavedInCp: (iduId) => savedCpIds.has(iduId),
+  onShareIdu: (item) => {
+    if (!item?.id) return;
+    const label = buildCleanShareLabel(item);
+    const shareUrl = makeShareUrlForPayload({ iduId: item.id });
+    modals.openShareModal({
+      kind: 'idu',
+      iduId: item.id,
+      title: `Compartir UF · ${label}`,
+      subtitle: `IDU: ${item.id} · Se abrirá centrada en el foco`,
+      text: `Mira esta fotografía (${label}) en JoubiPick:`,
+      shareUrl,
+      buildShareUrl: () => makeShareUrlForPayload({ iduId: item.id }),
+      returnToItem: item
+    });
+  },
+  onShareCp: () => {
+    if (savedCpIds.size === 0) {
+      showToast('Guarda al menos 1 UF en tu GP / CP para compartirla');
+      return;
+    }
+    const list = Array.from(savedCpIds).join(',');
+    const shareUrl = makeShareUrlForPayload({ cpList: list });
+    modals.openShareModal({
+      kind: 'cp',
+      cpList: list,
+      title: 'Compartir mi Colección Personal (CP)',
+      subtitle: `${savedCpIds.size} UF seleccionadas en tu GP / CP`,
+      text: `Explora mi colección fotográfica (${savedCpIds.size} UF) en JoubiPick:`,
+      shareUrl,
+      buildShareUrl: () => makeShareUrlForPayload({ cpList: list }),
+      returnToItem: null
+    });
+  },
+  onProfileChange: () => saveSessionNow(),
+  onShowToast: showToast,
+  onSelectLicense: async (item, licenseType) => {
+    if (!serverConnected) {
+      showToast('Enciende el servidor (npm run server) para cotizar y liquidar licencias reales');
+      return;
+    }
+    const quote = await api.quoteLicense(item.id, licenseType);
+    if (!quote.success) {
+      showToast(quote.error || 'No se pudo cotizar la licencia');
+      return;
+    }
+    const payment = await api.confirmPayment(item.id, licenseType, 'USDT');
+    if (payment.success && payment.receipt) {
+      modals.close();
+      showToast(
+        `Licencia ${licenseType} confirmada · $${Number(payment.receipt.chargedAmountUsd).toFixed(2)} USDT (${payment.receipt.receiptId.slice(0, 12)})`
+      );
+    } else {
+      showToast(payment.error || 'Error al confirmar la operación');
+    }
+  }
+});
+
+if (lastSession?.userProfile && ['PI', 'PE', 'PP'].includes(lastSession.userProfile)) {
+  modals.userProfile = lastSession.userProfile;
+  modals.syncBarStates();
+}
+if (selectedTerms.length > 0) {
+  modals.setState({ selectedTerms: new Set(selectedTerms) });
+}
+
+const mapExplorer = new MapExplorer(mapLayerEl, {
+  onPreviewLocation: (loc) => {
+    selectedLocation = loc;
+    selectedGeo = loc?.label || '';
+    const res = getFilterResult();
+    mapExplorer.updateSummary({
+      textQuery,
+      selectedLocation,
+      matchCount: res.matchedCount
+    });
+  },
+  onApplyLocation: (loc) => {
+    selectedLocation = loc;
+    selectedGeo = loc?.label || '';
+    const res = getFilterResult();
+    refreshCanvas();
+    saveSessionNow();
+    syncAtlasFabVisibility();
+
+    if (res.matchedCount > 0) {
+      const first = [...res.items].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+      if (first) canvas.focusOn(first);
+      if (res.broadenedLabel) {
+        showToast(`Ampliado a ${res.broadenedLabel} (${res.matchedCount} UF)${textQuery ? ` + "${textQuery}"` : ''}`);
+      } else {
+        showToast(`${res.matchedCount} UF en ${selectedGeo}${textQuery ? ` + "${textQuery}"` : ''}`);
+      }
+    } else if (loc) {
+      showToast(`Sin UF en ${loc.label}${textQuery ? ` para "${textQuery}"` : ''}; mostrando UFI cercano`);
+    }
+  },
+  onSelectIdu: (item) => {
+    modals.open('6d', null, item);
+    syncAtlasFabVisibility();
+  },
+  onOpenCollectionOrEvent: (tags, label) => {
+    selectedTerms = (tags || []).map((t) => String(t).toLowerCase());
+    selectedLocation = null;
+    selectedGeo = '';
+    textQuery = '';
+    onlyMyGallery = false;
+    modals.setState({ selectedTerms: new Set(selectedTerms), textQuery: '', selectedGeo: '' });
+    refreshCanvas();
+    const first = [...getFilteredItems()].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+    if (first) canvas.focusOn(first);
+    syncAtlasFabVisibility();
+    showToast(`Explorando: ${label}`);
+  },
+  onParticipateEvent: (evt) => {
+    pendingEventParticipation = evt;
+    syncAtlasFabVisibility();
+    showToast(`Selecciona una foto para participar en "${evt.title}"`);
+    filePickerEl?.click();
+  },
+  onCreateEvent: async (payload) => {
+    if (!serverConnected) {
+      const localEvt = {
+        id: `evt-local-${Date.now().toString(36)}`,
+        kind: payload.kind || 'Evento',
+        organizerRole: payload.organizerRole,
+        title: payload.title,
+        description: 'Convocatoria instalada en el Atlas Fotográfico.',
+        reward: 'Participación abierta en Atlas',
+        tags: payload.tags?.length ? payload.tags : ['atlas'],
+        macro: { ciudad: payload.ciudad, pais: payload.pais, lat: payload.lat, lng: payload.lng }
+      };
+      showToast('Evento instalado en el Atlas (modo local)');
+      return localEvt;
+    }
+    const res = await api.createAtlasEvent(payload);
+    if (res.success && res.event) {
+      showToast(`Publicado en el Atlas: ${res.event.title}`);
+      return res.event;
+    }
+    showToast(res.error || 'No se pudo publicar el evento');
+    return null;
+  },
+  onClose: () => {
+    refreshCanvas();
+    syncAtlasFabVisibility();
+  },
+  onClearText: () => {
+    textQuery = '';
+    refreshCanvas();
+    saveSessionNow();
+    mapExplorer.updateSummary({ textQuery: '', matchCount: getFilterResult().matchedCount });
+  },
+  onClearLocation: () => {
+    selectedLocation = null;
+    selectedGeo = '';
+    refreshCanvas();
+    saveSessionNow();
+    mapExplorer.updateSummary({ selectedLocation: null, matchCount: getFilterResult().matchedCount });
+  },
+  onShowToast: showToast
+});
+
+function syncAtlasFabVisibility() {
+  if (!atlasFabEl) return;
+  const hide = modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
+  atlasFabEl.classList.toggle('is-hidden', hide);
+}
+
+function openAtlasMode() {
+  modals.close();
+  mapExplorer.open({
+    mode: 'atlas',
+    allItems: baseCatalog,
+    savedIds: savedCpIds,
+    atlasCollections,
+    atlasEvents,
+    userProfile: modals.userProfile,
+    textQuery,
+    selectedLocation,
+    matchCount: getFilterResult().matchedCount
+  });
+  syncAtlasFabVisibility();
+}
+
+function initDraggableAtlasFab() {
+  if (!atlasFabEl || !viewportEl) return;
+
+  const clampPosition = (left, top) => {
+    const pad = 8;
+    const maxL = Math.max(pad, viewportEl.clientWidth - atlasFabEl.offsetWidth - pad);
+    const maxT = Math.max(pad, viewportEl.clientHeight - atlasFabEl.offsetHeight - pad);
+    return {
+      left: Math.min(maxL, Math.max(pad, left)),
+      top: Math.min(maxT, Math.max(pad, top))
+    };
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(ATLAS_FAB_POS_KEY) || 'null');
+    if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+      const clamped = clampPosition(saved.left, saved.top);
+      atlasFabEl.style.left = `${clamped.left}px`;
+      atlasFabEl.style.top = `${clamped.top}px`;
+    }
+  } catch {}
+
+  let dragging = false;
+  let moved = false;
+  let startPtr = { x: 0, y: 0 };
+  let startOffset = { left: 12, top: 12 };
+
+  atlasFabEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    dragging = true;
+    moved = false;
+    startPtr = { x: e.clientX, y: e.clientY };
+    startOffset = { left: atlasFabEl.offsetLeft, top: atlasFabEl.offsetTop };
+    atlasFabEl.setPointerCapture?.(e.pointerId);
+  });
+
+  atlasFabEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startPtr.x;
+    const dy = e.clientY - startPtr.y;
+    if (Math.hypot(dx, dy) > 6) moved = true;
+    if (!moved) return;
+
+    const clamped = clampPosition(startOffset.left + dx, startOffset.top + dy);
+    atlasFabEl.style.left = `${clamped.left}px`;
+    atlasFabEl.style.top = `${clamped.top}px`;
+  });
+
+  const finishDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try { atlasFabEl.releasePointerCapture?.(e.pointerId); } catch {}
+    if (moved) {
+      try {
+        localStorage.setItem(ATLAS_FAB_POS_KEY, JSON.stringify({
+          left: atlasFabEl.offsetLeft,
+          top: atlasFabEl.offsetTop
+        }));
+      } catch {}
+    } else {
+      openAtlasMode();
+    }
+  };
+
+  atlasFabEl.addEventListener('pointerup', finishDrag);
+  atlasFabEl.addEventListener('pointercancel', finishDrag);
+
+  window.addEventListener('resize', () => {
+    const clamped = clampPosition(atlasFabEl.offsetLeft, atlasFabEl.offsetTop);
+    atlasFabEl.style.left = `${clamped.left}px`;
+    atlasFabEl.style.top = `${clamped.top}px`;
+  });
+}
+
+initDraggableAtlasFab();
+
+const canvas = new Canvas(
+  viewportEl,
+  (clickedItem) => modals.open('6d', null, clickedItem),
+  {
+    isInteractionBlocked: () => modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done'),
+    onCameraChange: () => scheduleSaveSession()
+  }
+);
+
+function refreshCanvas() {
+  const filtered = getFilteredItems();
+  const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
+  const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+  canvas.setItems(filtered);
+  modals.setState({
+    allItems: baseCatalog,
+    activeItems: filtered,
+    activeUniqueCount,
+    textQuery,
+    selectedGeo,
+    gpCount: savedCpIds.size,
+    userUploadCount,
+    consent: currentConsent,
+    vaultInfo: currentVaultInfo,
+    cameraConfig: currentCameraConfig,
+    geoStatus: currentGeoStatus,
+    linkedDirStatus: currentLinkedDirStatus,
+    dirPickerSupported: isDirectoryPickerSupported(),
+    serverConnected
+  });
+  syncAtlasFabVisibility();
+}
+
+function resetHomeView() {
+  mapExplorer.close();
+  modals.close();
+  selectedTerms = [];
+  textQuery = '';
+  selectedGeo = '';
+  selectedLocation = null;
+  onlyMyGallery = false;
+  sharedCpSpec = null;
+  if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
+    window.history.replaceState({}, '', getCleanAppPathname());
+  }
+  modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
+  canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+  refreshCanvas();
+  saveSessionNow();
+}
+
+function runOpeningSequence() {
+  if (!screenEl) return;
+  if (!splashEl) {
+    screenEl.classList.remove('is-splashing');
+    syncAtlasFabVisibility();
+    return;
+  }
+  screenEl.classList.add('is-splashing');
+  let finished = false;
+  const reveal = () => {
+    if (finished) return;
+    finished = true;
+    screenEl.classList.remove('is-splashing');
+    splashEl.classList.add('is-fading');
+    setTimeout(() => {
+      splashEl.classList.add('is-done');
+      syncAtlasFabVisibility();
+    }, 430);
+  };
+
+  splashEl.addEventListener('click', reveal, { once: true });
+  setTimeout(reveal, 380);
+}
+
+// Navegación superior e inferior Material Design 3
+document.getElementById('btn-top-back')?.addEventListener('click', () => {
+  if (mapExplorer.isOpen()) mapExplorer.close();
+  else if (modals.isOpen()) modals.close();
+  else modals.open('menu');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-brand-home')?.addEventListener('click', resetHomeView);
+document.getElementById('btn-top-entry')?.addEventListener('click', () => {
+  mapExplorer.close();
+  modals.open('entrada');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-top-fwd')?.addEventListener('click', () => {
+  mapExplorer.close();
+  modals.open('notif');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-top-profile')?.addEventListener('click', () => {
+  mapExplorer.close();
+  modals.open('account');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-bottom-menu')?.addEventListener('click', () => {
+  mapExplorer.close();
+  modals.open('menu');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
+  mapExplorer.close();
+  modals.open('pick');
+  syncAtlasFabVisibility();
+});
+document.getElementById('btn-bottom-home')?.addEventListener('click', resetHomeView);
+
+// Subida desde carpetas o captura directa desde cámara -> análisis IDU/6D y bóveda Galeria JoubiPick
+async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
+  if (!files.length) return;
+  const cfg = currentCameraConfig || (await getCameraConfig());
+  const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+  const newFiles = files.filter((file) => {
+    const sig = `${file.name}::${file.size}`;
+    return !existingSigs.has(sig);
+  });
+  if (newFiles.length === 0) {
+    showToast(`Todas las fotos elegidas ya están analizadas en ${VAULT_FOLDER_NAME}`);
+    return;
+  }
+
+  for (const file of newFiles) {
+    const sourceSignature = `${file.name}::${file.size}`;
+    existingSigs.add(sourceSignature);
+    const title = file.name.replace(/\.[^.]+$/, '') || (fromCamera ? 'Captura Cámara' : 'UF Local');
+    const [thumbMeta, resolvedGeo] = await Promise.all([
+      createCompactThumbnailDataUrl(file, title),
+      resolveRelativeLocation({
+        file,
+        selectedLocation,
+        locationAuthorized: currentConsent?.locationGeo !== false,
+        allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext)
+      })
+    ]);
+    const compactThumbUrl = thumbMeta.dataUrl;
+    const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
+
+    const rawTags = title
+      .toLowerCase()
+      .split(/[\s_-]+/)
+      .filter((w) => w.length >= 2 && !/^\d{10,}$/.test(w))
+      .map((termino) => ({ termino, peso: 0.88 }));
+
+    if (Array.isArray(thumbMeta.visualTags)) {
+      thumbMeta.visualTags.forEach((termino, idx) => {
+        if (!rawTags.some((r) => r.termino === termino)) {
+          rawTags.push({ termino, peso: idx < 3 ? 0.86 : 0.72 });
+        }
+      });
+    }
+
+    geoTerms.forEach((termino) => {
+      if (!rawTags.some((r) => r.termino === termino)) {
+        rawTags.push({ termino, peso: 0.78 });
+      }
+    });
+
+    if (fromCamera && !rawTags.some((r) => r.termino === 'camara')) {
+      rawTags.push({ termino: 'camara', peso: 0.7 });
+    }
+    if (pendingEventParticipation?.tags?.length) {
+      pendingEventParticipation.tags.forEach((t) => {
+        if (!rawTags.some((r) => r.termino === t)) rawTags.push({ termino: t, peso: 0.92 });
+      });
+    }
+    if (rawTags.length === 0) rawTags.push({ termino: 'fotografia', peso: 0.8 });
+
+    const evtGeo = pendingEventParticipation?.macro
+      ? { macro: { ciudad: pendingEventParticipation.macro.ciudad, pais: pendingEventParticipation.macro.pais, source: 'mapa_usuario' }, es_espacio_publico: true }
+      : resolvedGeo;
+
+    const atomicTagsByDimension = {
+      social: rawTags.filter((t) => !['vertical', 'horizontal', 'nitida', 'difusa'].includes(t.termino)).map((t) => t.termino),
+      tecnica: (thumbMeta.visualTags || []).filter((t) => ['vertical', 'horizontal', 'luz', 'contraste', 'suave', 'nitida', 'difusa'].includes(t)),
+      artistica: (thumbMeta.visualTags || []).filter((t) => ['calido', 'frio', 'oscuro', 'claro', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'neutro'].includes(t)),
+      comercial: rawTags.slice(0, 4).map((t) => t.termino),
+      cultural: geoTerms
+    };
+
+    let newItem;
+    if (serverConnected) {
+      const res = await api.evaluateIngest({
+        title,
+        thumbnailUrl: compactThumbUrl,
+        aspect: thumbMeta.aspect,
+        baseW: thumbMeta.baseW,
+        baseH: thumbMeta.baseH,
+        sourceSignature,
+        technicalBreakdown: thumbMeta.technicalBreakdown,
+        adultLegalConsentConfirmed: currentConsent?.adultLegalConsentConfirmed !== false,
+        authorRole: modals.userProfile,
+        geografia: evtGeo,
+        atomicTagsByDimension,
+        dimensions: { social: 0.7, tecnica: thumbMeta.tecnica ?? 0.5, artistica: 0.65, comercial: 0.55, cultural: Math.min(1, Math.max(0.45, geoTerms.length / 6)), opond: 0.0 },
+        tags: rawTags
+      });
+      if (res.success && res.item) {
+        newItem = new IDU({
+          ...res.item,
+          thumbnailUrl: compactThumbUrl,
+          mediaUrl: compactThumbUrl,
+          aspect: thumbMeta.aspect,
+          baseW: thumbMeta.baseW,
+          baseH: thumbMeta.baseH,
+          sourceSignature,
+          technicalBreakdown: thumbMeta.technicalBreakdown,
+          isUserUpload: true
+        });
+      }
+    }
+
+    if (!newItem) {
+      const offlineEval = analyzeOfflineIdu({
+        title,
+        thumbnailUrl: compactThumbUrl,
+        aspect: thumbMeta.aspect,
+        baseW: thumbMeta.baseW,
+        baseH: thumbMeta.baseH,
+        technicalBreakdown: thumbMeta.technicalBreakdown,
+        geografia: evtGeo,
+        authorRole: modals.userProfile,
+        tags: rawTags
+      });
+      offlineEval.sourceSignature = sourceSignature;
+      newItem = new IDU(offlineEval);
+    }
+
+    await saveVaultItem(newItem);
+    savedCpIds.add(newItem.id);
+    persistSavedCpIds(savedCpIds);
+    baseCatalog.unshift(newItem);
+  }
+
+  tiledDeskItems = buildDeskGrid(baseCatalog);
+  refreshCanvas();
+  const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
+  if (focusTarget) canvas.focusOn(focusTarget);
+  saveSessionNow();
+  const totalUserCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+  if (pendingEventParticipation) {
+    showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
+    pendingEventParticipation = null;
+  } else if (totalUserCount === 1) {
+    showToast('1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias');
+  } else {
+    showToast(`${newFiles.length} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)`);
+  }
+}
+
+filePickerEl?.addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files || []);
+  await ingestDeviceFiles(files, { fromCamera: false });
+  filePickerEl.value = '';
+});
+
+cameraPickerEl?.addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files || []);
+  await ingestDeviceFiles(files, { fromCamera: true });
+  cameraPickerEl.value = '';
+});
+
+window.addEventListener('beforeunload', saveSessionNow);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveSessionNow();
+});
+
+async function reevaluateLegacyItems() {
+  const needTech = baseCatalog.filter(
+    (it) => it.isUserUpload && !it.technicalBreakdown && (it.thumbnailUrl || it.mediaUrl)
+  );
+  const needGeo = baseCatalog.filter(
+    (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
+  );
+
+  let changed = false;
+  for (const item of needTech) {
+    const src = item.thumbnailUrl || item.mediaUrl;
+    const techRes = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          resolve(measureTechnicalQuality(img, { isThumbnailOnly: true }));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    if (!techRes) continue;
+
+    if (serverConnected) {
+      const srv = await api.updateIduTechnical(item.id, techRes.tecnica, techRes.technicalBreakdown);
+      if (srv.success && srv.item) {
+        const idx = baseCatalog.findIndex((x) => x.id === item.id);
+        if (idx !== -1) {
+          baseCatalog[idx] = new IDU({
+            ...srv.item,
+            thumbnailUrl: item.thumbnailUrl,
+            mediaUrl: item.mediaUrl,
+            technicalBreakdown: techRes.technicalBreakdown,
+            isUserUpload: true
+          });
+          await saveVaultItem(baseCatalog[idx]);
+          changed = true;
+          continue;
+        }
+      }
+    }
+    const idx = baseCatalog.findIndex((x) => x.id === item.id);
+    if (idx !== -1) {
+      const recalculated = analyzeOfflineIdu({
+        ...item,
+        dimensions: { ...(item.dimensions || {}), tecnica: techRes.tecnica },
+        technicalBreakdown: techRes.technicalBreakdown
+      });
+      baseCatalog[idx] = new IDU(recalculated);
+      await saveVaultItem(baseCatalog[idx]);
+      changed = true;
+    }
+  }
+
+  if (needGeo.length > 0) {
+    const resolvedGeo = await resolveRelativeLocation({
+      selectedLocation,
+      locationAuthorized: currentConsent?.locationGeo !== false,
+      allowPrompt: false
+    });
+    const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
+    for (const item of needGeo) {
+      if (serverConnected) {
+        const srv = await api.updateIduRelativeGeo(item.id, resolvedGeo, geoTerms);
+        if (srv.success && srv.item) {
+          const idx = baseCatalog.findIndex((x) => x.id === item.id);
+          if (idx !== -1) {
+            baseCatalog[idx] = new IDU({
+              ...srv.item,
+              thumbnailUrl: item.thumbnailUrl,
+              mediaUrl: item.mediaUrl,
+              technicalBreakdown: item.technicalBreakdown || srv.item.technicalBreakdown,
+              isUserUpload: true
+            });
+            await saveVaultItem(baseCatalog[idx]);
+            changed = true;
+            continue;
+          }
+        }
+      }
+      const idx = baseCatalog.findIndex((x) => x.id === item.id);
+      if (idx !== -1) {
+        const existingTags = Array.isArray(baseCatalog[idx].tags) ? baseCatalog[idx].tags : [];
+        const extra = geoTerms
+          .filter((t) => !existingTags.some((e) => (typeof e === 'string' ? e : e.termino) === t))
+          .map((termino) => ({ termino, peso: 0.72 }));
+        baseCatalog[idx] = new IDU({
+          ...baseCatalog[idx],
+          geografia: resolvedGeo,
+          tags: [...existingTags, ...extra],
+          atomicTagsCount: Math.max(Number(baseCatalog[idx].atomicTagsCount || 0), existingTags.length + extra.length),
+          isUserUpload: true
+        });
+        await saveVaultItem(baseCatalog[idx]);
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+    refreshCanvas();
+  }
+}
+
+async function bootstrap() {
+  runOpeningSequence();
+
+  const [consentData, vaultInfo, camCfg, geoSt, linkedDirStatus, vaultItems, serverItems, atlasData] = await Promise.all([
+    getConsent(),
+    ensureVaultFolder(),
+    getCameraConfig(),
+    getGeolocationStatus(),
+    getLinkedDirectoryStatus(),
+    getAllVaultItems(),
+    api.getFeed(),
+    api.getAtlas()
+  ]);
+  currentConsent = consentData;
+  currentVaultInfo = vaultInfo;
+  currentCameraConfig = camCfg;
+  currentGeoStatus = geoSt;
+  currentLinkedDirStatus = linkedDirStatus;
+
+  let mergedRaw = [];
+  if (Array.isArray(serverItems) && serverItems.length > 0) {
+    serverConnected = true;
+    mergedRaw = serverItems.map((raw) => {
+      const cleanThumb = String(raw.thumbnailUrl || '').startsWith('blob:') ? '' : raw.thumbnailUrl;
+      return { ...raw, thumbnailUrl: cleanThumb };
+    });
+  } else {
+    serverConnected = false;
+    mergedRaw = [...SEED_DATA];
+  }
+
+  // Fusionar ítems guardados en bóveda offline Galeria JoubiPick (respaldo fuera de cobertura)
+  const existingIds = new Set(mergedRaw.map((r) => String(r.iduId || r.id || '')));
+  for (const vItem of vaultItems) {
+    const vid = String(vItem.iduId || vItem.id || '');
+    if (vid && !existingIds.has(vid)) {
+      mergedRaw.unshift({ ...vItem, isUserUpload: true });
+      existingIds.add(vid);
+    }
+  }
+
+  baseCatalog = mergedRaw.map((raw) => new IDU(raw));
+
+  // Todo archivo en Galeria JoubiPick integra automáticamente la GP (y GFU/UFI según visibilidad)
+  let gpUpdated = false;
+  for (const it of baseCatalog) {
+    if (it.isUserUpload && !savedCpIds.has(it.id)) {
+      savedCpIds.add(it.id);
+      gpUpdated = true;
+    }
+  }
+  if (gpUpdated) persistSavedCpIds(savedCpIds);
+
+  if (atlasData) {
+    atlasCollections = atlasData.collections || [];
+    atlasEvents = atlasData.events || [];
+  }
+
+  tiledDeskItems = buildDeskGrid(baseCatalog);
+
+  const sharedRoute = parseSharedRoute();
+  if (sharedRoute.idu) {
+    selectedTerms = [];
+    textQuery = '';
+    selectedGeo = '';
+    onlyMyGallery = false;
+    sharedCpSpec = null;
+    modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
+    refreshCanvas();
+
+    const targetTile = findTileNearCenter(sharedRoute.idu);
+    if (targetTile) {
+      canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
+      setTimeout(() => showToast(`UF centrada: ${targetTile.title || targetTile.id}`), 850);
+    } else {
+      setTimeout(() => showToast(`No se encontró la UF "${sharedRoute.idu}"`), 850);
+    }
+  } else if (sharedRoute.cp) {
+    const rawTokens = sharedRoute.cp.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    sharedCpSpec = { ids: new Set(rawTokens), key: rawTokens.length === 1 ? rawTokens[0] : '' };
+    selectedTerms = [];
+    textQuery = '';
+    selectedGeo = '';
+    onlyMyGallery = false;
+    refreshCanvas();
+    const filtered = getFilteredItems();
+    const firstTile = [...filtered].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+    if (firstTile) {
+      canvas.setCameraImmediate({ x: -firstTile.x, y: -firstTile.y, zoom: 1.0 });
+    }
+    setTimeout(() => showToast('Colección compartida (CP) abierta'), 850);
+  } else {
+    if (lastSession?.camera) {
+      canvas.setCameraImmediate(lastSession.camera);
+    }
+    const bootRes = getFilterResult();
+    if (textQuery && bootRes.matchedCount === 0) {
+      textQuery = '';
+      saveSessionNow();
+    }
+    refreshCanvas();
+    const resumedLabel = textQuery || selectedGeo || (selectedTerms.length ? selectedTerms.join(', ') : '');
+    if (resumedLabel && bootRes.matchedCount > 0) {
+      setTimeout(() => showToast(`Última búsqueda: "${resumedLabel}" (${bootRes.matchedCount} UF)`), 850);
+    }
+  }
+
+  if (!serverConnected) {
+    setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
+  }
+
+  // Solicitar autorizaciones en el primer ingreso o si falta confirmar permiso de ubicación
+  if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp) {
+    setTimeout(() => {
+      if (!modals.isOpen() && !mapExplorer.isOpen()) {
+        modals.open('auth');
+        syncAtlasFabVisibility();
+      }
+    }, 900);
+  }
+
+  reevaluateLegacyItems();
+
+  // Auto-sincronizar carpeta vinculada al entrar si el navegador ya concedió permiso
+  if (currentLinkedDirStatus?.linked && currentLinkedDirStatus.permission === 'granted') {
+    const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+    readNewFilesFromLinkedDirectory(existingSigs, { interactive: false }).then((scan) => {
+      if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
+    });
+  }
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    if (import.meta.env.DEV) {
+      navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
+    } else {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  });
+}
+
+bootstrap();

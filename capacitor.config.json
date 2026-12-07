@@ -1,0 +1,9 @@
+{
+  "appId": "com.joubipick.app",
+  "appName": "JoubiPick",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}

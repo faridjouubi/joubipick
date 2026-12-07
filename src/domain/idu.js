@@ -1,0 +1,129 @@
+/**
+ * Modelo de IDU alineado al esquema maestro JoubiPick v1.0.0
+ */
+export const MAX_ATOMIC_TAGS_PER_IDU = 180;
+export const CONTROL_STATES = Object.freeze([
+  'verificado',
+  'retirado_anonimizado',
+  'cuarentena_judicial'
+]);
+
+export const DIMENSIONAL_THRESHOLDS_K = Object.freeze({
+  social: 42,
+  tecnica: 30,
+  artistica: 24,
+  comercial: 22,
+  cultural: 20
+});
+
+export class IDU {
+  /**
+   * @param {Object} data
+   */
+  constructor(data = {}) {
+    this.id = data.iduId || data.id || '';
+    this.iduId = this.id;
+    this.collectionId = data.collectionId || null;
+    this.setId = data.setId || null;
+    this.ruleSetVersion = data.ruleSetVersion || 'v1.0.0';
+    this.authorId = data.authorId || 'did:joubi:anonymous';
+    this.authorRole = data.authorRole || 'PI';
+    this.isUserUpload = Boolean(data.isUserUpload);
+    this.sourceSignature = data.sourceSignature || null;
+
+    const rawControlState =
+      data.publicData?.control?.state ||
+      data.control?.state ||
+      data.controlState ||
+      'verificado';
+    this.controlState = CONTROL_STATES.includes(rawControlState) ? rawControlState : 'verificado';
+    this.control = { symbol: '&', state: this.controlState };
+
+    const binaryAllowed = this.controlState === 'verificado';
+    this.mediaUrl = binaryAllowed ? (data.mediaUrl || '') : null;
+    this.thumbnailUrl = binaryAllowed ? (data.thumbnailUrl || data.mediaUrl || '') : null;
+    this.title = this.controlState === 'retirado_anonimizado'
+      ? 'IDU Retirado (Anonimizado)'
+      : (data.title || data.sourceMetadata?.originalFilename || data.observacion?.descripcion_literal?.slice(0, 40) || 'IDU Fotográfico');
+
+    const srcScores = data.publicData?.scores || data.dimensions || data.dimensiones || {};
+    // 5 POND positivas + OPOND (penalización). `control` es el nombre interno de OPOND.
+    this.dimensions = {
+      social: srcScores.social ?? 0,
+      tecnica: srcScores.tecnica ?? 0.5,
+      artistica: srcScores.artistica ?? 0.5,
+      comercial: srcScores.comercial ?? 0,
+      cultural: srcScores.cultural ?? 0,
+      control: srcScores.control ?? srcScores.opond ?? srcScores.otra ?? (binaryAllowed ? 0 : 1)
+    };
+
+    // Etiquetas atómicas ponderadas con tope maxAtomicTagsPerIdu (180)
+    this.tags = this.extractWeightedTags(data).slice(0, MAX_ATOMIC_TAGS_PER_IDU);
+    this.atomicTagsCount = Math.min(
+      MAX_ATOMIC_TAGS_PER_IDU,
+      data.publicData?.atomicTagsCount ?? data.atomicTagsCount ?? this.tags.length
+    );
+
+    // Singularidad independiente del estado de control (&)
+    this.belongsToAnySet = typeof data.publicData?.belongsToAnySet === 'boolean'
+      ? data.publicData.belongsToAnySet
+      : Boolean(data.belongsToAnySet);
+    this.highSingularityByUnsetStatus = !this.belongsToAnySet;
+
+    // Privacidad geográfica: geoExact siempre null en cliente
+    this.geografia = data.geografia || {
+      macro: data.publicData?.geoMacro || {},
+      es_espacio_publico: true
+    };
+    this.reservedData = { geoExact: null };
+    this.diffusionSettings = data.diffusionSettings || { visibilityScope: 'global_out_of_locality' };
+
+    this.omega = data.omega ?? 0.5;
+    this.technicalCapApplied = Boolean(data.technicalCapApplied);
+    this.technicalBreakdown = data.technicalBreakdown || null;
+    this.jpk = data.jpk ?? null;
+    this.vfUsd = data.vfUsd ?? null;
+    this.baseVfUsd = data.baseVfUsd ?? null;
+    this.licenses = data.licenses || null;
+    this.priceUSDT = data.priceUSDT || this.vfUsd || 2.0;
+    this.available = binaryAllowed && data.available !== false;
+    this.license = data.license || 'Standard CC-BY-NC';
+    this.x = data.x || 0;
+    this.y = data.y || 0;
+    this.baseW = data.baseW || data.w || 185;
+    this.baseH = data.baseH || data.h || 140;
+    this.aspect = data.aspect || (this.baseW / this.baseH);
+    this.rot = data.rot ?? 0;
+    this.originalidad = data.originalidad ?? 0.5;
+    this.clusterKc = data.clusterKc ?? 1;
+  }
+
+  extractWeightedTags(data) {
+    if (Array.isArray(data.tags)) {
+      return data.tags
+        .map(t => (typeof t === 'string' ? { termino: t, peso: 0.8 } : t))
+        .slice(0, MAX_ATOMIC_TAGS_PER_IDU);
+    }
+    const byDim = data.publicData?.atomicTagsByDimension;
+    if (byDim && typeof byDim === 'object') {
+      const seen = new Set();
+      const out = [];
+      for (const list of Object.values(byDim)) {
+        if (!Array.isArray(list)) continue;
+        for (const term of list) {
+          if (seen.has(term)) continue;
+          seen.add(term);
+          out.push({ termino: term, peso: 0.85 });
+          if (out.length >= MAX_ATOMIC_TAGS_PER_IDU) return out;
+        }
+      }
+      return out;
+    }
+    const obs = data.observacion || {};
+    return [
+      ...(obs.sujetos_principales || []),
+      ...(obs.entorno_y_fondo || []),
+      ...(obs.detalles_perifericos || [])
+    ].slice(0, MAX_ATOMIC_TAGS_PER_IDU);
+  }
+}
