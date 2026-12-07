@@ -77,6 +77,7 @@ export class ModalManager {
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
+    this.pickScrollTop = 0;
     this.currentCardItem = null;
     this.sharePayload = null;
     this.voiceState = {
@@ -144,6 +145,7 @@ export class ModalManager {
 
   close() {
     this.stopVoiceCapture();
+    this.pickScrollTop = 0;
     this.activeOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
@@ -1241,119 +1243,127 @@ export class ModalManager {
 
   renderPickOverlay() {
     const stack = document.createElement('div');
-    stack.className = 'floating-stack align-bottom-left';
+    stack.className = 'floating-stack align-bottom-pick';
 
-    const allTerms = Array.from(
-      new Set(
-        this.state.allItems.flatMap((it) => (it.tags || []).map((t) => (typeof t === 'string' ? t : t.termino)))
-      )
-    ).filter(Boolean);
+    const sourceItems = Array.isArray(this.state.matchedItems) && this.state.matchedItems.length > 0
+      ? this.state.matchedItems
+      : this.state.allItems;
 
-    const groups = [
-      {
-        id: 'vehiculos',
-        label: 'Vehículos y transporte',
-        tags: ['camioneta', 'chevrolet', 'c10', 'deportivo', 'superdeportivo', 'militar', 'offroad', 'clasico', 'carretera', 'velocidad']
-      },
-      {
-        id: 'entorno',
-        label: 'Naturaleza y paisaje',
-        tags: ['naturaleza', 'montana', 'cordillera', 'bosque', 'lago', 'amanecer', 'niebla', 'tierra', 'arena']
-      },
-      {
-        id: 'arquitectura',
-        label: 'Arquitectura, arte y cultura',
-        tags: ['arquitectura', 'rascacielos', 'castillo', 'patrimonio', 'historia', 'arte', 'flores', 'bodegon', 'pintura', 'cultural']
-      },
-      {
-        id: 'otros',
-        label: 'Otros términos y CJT',
-        tags: allTerms
+    // Extraer TODAS las etiquetas presentes en las imágenes del mosaico actual y ordenar A–Z
+    const termCounts = new Map();
+    const seenIds = new Set();
+    for (const it of sourceItems) {
+      const uid = it?.id || it?.iduId;
+      if (uid && seenIds.has(uid)) continue;
+      if (uid) seenIds.add(uid);
+
+      const perItemSeen = new Set();
+      for (const raw of it?.tags || []) {
+        const term = String(typeof raw === 'string' ? raw : raw?.termino || '')
+          .trim()
+          .toLowerCase();
+        if (!term || perItemSeen.has(term)) continue;
+        perItemSeen.add(term);
+        termCounts.set(term, (termCounts.get(term) || 0) + 1);
       }
-    ];
-
-    const used = new Set();
-    groups.forEach((cat) => {
-      const catTags = cat.id === 'otros'
-        ? cat.tags.filter((t) => !used.has(t)).slice(0, 14)
-        : cat.tags.filter((t) => allTerms.includes(t));
-      catTags.forEach((t) => used.add(t));
-      if (catTags.length === 0) return;
-
-      const isExpanded = this.expandedBoxId === cat.id;
-      const activeCount = catTags.filter((t) => this.state.selectedTerms.has(t)).length;
-
-      const box = document.createElement('div');
-      box.className = `float-box theme-gold ${isExpanded ? 'is-expanded' : ''}`;
-
-      const head = document.createElement('button');
-      head.type = 'button';
-      head.className = 'float-box-head';
-      head.innerHTML = `
-        <span class="md-head-dot"></span>
-        <span class="float-box-label">${cat.label}</span>
-        ${activeCount > 0 ? `<span class="float-box-meta">${activeCount}</span>` : ''}
-      `;
-      head.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.expandedBoxId = isExpanded ? null : cat.id;
-        this.render();
-      });
-      box.appendChild(head);
-
-      if (isExpanded) {
-        const body = document.createElement('div');
-        body.className = 'float-box-body';
-        const cloud = document.createElement('div');
-        cloud.className = 'tag-cloud';
-
-        catTags.forEach((tag) => {
-          const chip = document.createElement('button');
-          chip.type = 'button';
-          chip.className = 'pick-chip' + (this.state.selectedTerms.has(tag) ? ' active' : '');
-          chip.textContent = tag;
-          chip.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            if (this.state.selectedTerms.has(tag)) this.state.selectedTerms.delete(tag);
-            else this.state.selectedTerms.add(tag);
-            this.onApplyTags?.(Array.from(this.state.selectedTerms));
-            this.render();
-          });
-          cloud.appendChild(chip);
-        });
-
-        body.appendChild(cloud);
-        box.appendChild(body);
-      }
-
-      stack.appendChild(box);
-    });
-
-    if (this.state.selectedTerms.size > 0) {
-      const actionBox = document.createElement('div');
-      actionBox.className = 'float-box theme-gold is-expanded';
-      actionBox.innerHTML = `
-        <div class="float-box-body" style="display:flex;flex-direction:row;gap:6px;">
-          <button type="button" class="sub-fn-btn primary-md" id="btn-pick-confirm" style="flex:1;">Ver UFI (${this.state.activeUniqueCount || this.state.activeItems.length})</button>
-          <button type="button" class="sub-fn-btn" id="btn-pick-reset" style="width:auto;">Limpiar</button>
-        </div>
-      `;
-      stack.appendChild(actionBox);
-      setTimeout(() => {
-        document.getElementById('btn-pick-confirm')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          this.close();
-        });
-        document.getElementById('btn-pick-reset')?.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          this.state.selectedTerms.clear();
-          this.onApplyTags?.([]);
-          this.render();
-        });
-      }, 0);
     }
 
+    for (const sel of this.state.selectedTerms) {
+      const cleanSel = String(sel || '').trim().toLowerCase();
+      if (cleanSel && !termCounts.has(cleanSel)) {
+        termCounts.set(cleanSel, 0);
+      }
+    }
+
+    const sortedTerms = Array.from(termCounts.entries())
+      .map(([term, count]) => ({ term, count }))
+      .sort((a, b) => a.term.localeCompare(b.term, 'es', { sensitivity: 'base' }));
+
+    const activeSelected = Array.from(this.state.selectedTerms);
+    const matchedCount = seenIds.size || sourceItems.length;
+
+    const card = document.createElement('div');
+    card.className = 'pick-dropdown-card';
+    card.addEventListener('click', (e) => e.stopPropagation());
+
+    card.innerHTML = `
+      <div class="pick-dropdown-head">
+        <div class="pick-head-info">
+          <span class="pick-head-title">${sortedTerms.length} etiquetas · A–Z</span>
+          <span class="pick-head-sub">${matchedCount} UF en foco${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
+        </div>
+        <div class="pick-head-actions">
+          ${activeSelected.length > 0 ? `<button type="button" class="g1-link-btn" id="btn-pick-reset">Limpiar</button>` : ''}
+          <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
+        </div>
+      </div>
+      ${activeSelected.length > 0 ? `
+        <div class="pick-active-strip" id="pick-active-strip">
+          ${activeSelected.map((t) => `
+            <button type="button" class="pick-chip active" data-pick-toggle="${this.escAttr(t)}">${this.escAttr(t)} ×</button>
+          `).join('')}
+        </div>
+      ` : ''}
+      <div class="pick-terms-scroll" id="pick-terms-scroll"></div>
+    `;
+
+    const scrollEl = card.querySelector('#pick-terms-scroll');
+    if (sortedTerms.length === 0) {
+      scrollEl.innerHTML = `<div class="pick-empty-msg">No hay etiquetas disponibles en la vista actual.</div>`;
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const { term, count } of sortedTerms) {
+        const isActive = this.state.selectedTerms.has(term);
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `pick-term-row${isActive ? ' active' : ''}`;
+        row.innerHTML = `
+          <span class="pick-term-label">${this.escAttr(term)}</span>
+          <span class="pick-term-count">${isActive ? '✓' : count}</span>
+        `;
+        row.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.pickScrollTop = scrollEl.scrollTop;
+          if (this.state.selectedTerms.has(term)) this.state.selectedTerms.delete(term);
+          else this.state.selectedTerms.add(term);
+          this.onApplyTags?.(Array.from(this.state.selectedTerms));
+          this.render();
+        });
+        frag.appendChild(row);
+      }
+      scrollEl.appendChild(frag);
+    }
+
+    stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
+
+    if (scrollEl && this.pickScrollTop > 0) {
+      scrollEl.scrollTop = this.pickScrollTop;
+    }
+
+    card.querySelectorAll('[data-pick-toggle]').forEach((chip) => {
+      chip.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const t = chip.dataset.pickToggle;
+        this.pickScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+        this.state.selectedTerms.delete(t);
+        this.onApplyTags?.(Array.from(this.state.selectedTerms));
+        this.render();
+      });
+    });
+
+    document.getElementById('btn-pick-close')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.close();
+    });
+
+    document.getElementById('btn-pick-reset')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.pickScrollTop = 0;
+      this.state.selectedTerms.clear();
+      this.onApplyTags?.([]);
+      this.render();
+    });
   }
 
   renderNotifOverlay() {

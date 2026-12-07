@@ -339,6 +339,7 @@ function buildDeskGridFromPool(seeds, universePool = null) {
   }
   grid._sourcePool = pool;
   grid._seedCount = seedCount;
+  grid._matchedItems = seeds;
   return grid;
 }
 
@@ -398,7 +399,14 @@ function matchesBaseCriteria(idu) {
     const itemTerms = new Set(
       (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino))
     );
-    if (!selectedTerms.some((term) => itemTerms.has(normalizeStr(term)))) return false;
+    const titleNorm = normalizeStr(idu.title);
+    const m = idu.geografia?.macro || {};
+    const geoNorm = normalizeStr(`${m.pais || ''} ${m.region || ''} ${m.ciudad || ''} ${m.sector || ''}`);
+    const matchesAllPicked = selectedTerms.every((term) => {
+      const n = normalizeStr(term);
+      return itemTerms.has(n) || titleNorm.includes(n) || geoNorm.includes(n);
+    });
+    if (!matchesAllPicked) return false;
   }
   return true;
 }
@@ -438,11 +446,16 @@ function getFilterResult() {
   let baseMatched = localMatched.length > 0 || strictCollection
     ? localMatched
     : fullUniverse.filter(matchesBaseCriteria);
-  if (textQuery && baseMatched.length > 1) {
-    const queryTokens = getSearchTokens(textQuery);
-    if (queryTokens.length > 1) {
-      baseMatched = [...baseMatched].sort((a, b) => getTextMatchScore(b, queryTokens) - getTextMatchScore(a, queryTokens));
-    }
+
+  const allRankingTokens = Array.from(new Set([
+    ...getSearchTokens(textQuery),
+    ...selectedTerms.map((t) => normalizeStr(t)).filter(Boolean)
+  ]));
+  if (allRankingTokens.length > 0 && baseMatched.length > 1) {
+    baseMatched = [...baseMatched].sort((a, b) => {
+      const diff = getTextMatchScore(b, allRankingTokens) - getTextMatchScore(a, allRankingTokens);
+      return diff !== 0 ? diff : (Number(b.omega) || 0) - (Number(a.omega) || 0);
+    });
   }
   const continuumUniverse = strictCollection ? null : fullUniverse;
   const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
@@ -561,9 +574,17 @@ const modals = new ModalManager({
   },
   onApplyTags: (terms) => {
     selectedTerms = terms.map((t) => t.toLowerCase());
+    const res = getFilterResult();
     refreshCanvas();
     canvas.focusOn({ x: 0, y: 0 });
     saveSessionNow();
+    if (selectedTerms.length > 0) {
+      showToast(
+        res.matchedCount > 0
+          ? `${res.matchedCount} UF coinciden con ${selectedTerms.join(' + ')}`
+          : 'Sin coincidencias exactas para esa combinación'
+      );
+    }
   },
   onResetFilters: () => {
     mapExplorer.close();
@@ -999,13 +1020,17 @@ const canvas = new Canvas(
 );
 
 function refreshCanvas() {
-  const filtered = getFilteredItems();
+  const filterRes = getFilterResult();
+  const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
+  const matchedItems = Array.isArray(filtered._matchedItems) ? filtered._matchedItems : [];
   const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
   canvas.setItems(filtered);
   modals.setState({
     allItems: baseCatalog,
     activeItems: filtered,
+    matchedItems,
+    matchedCount: filterRes.matchedCount,
     activeUniqueCount,
     textQuery,
     selectedGeo,
