@@ -1,0 +1,162 @@
+/**
+ * Servicio de reconocimiento de voz y extracción atómica de términos útiles:
+ * conserva sustantivos, verbos descriptivos, adjetivos y lugares;
+ * descarta artículos, conectores, preposiciones, pronombres y verbos muletilla.
+ */
+
+const SPANISH_NON_CONTENT_WORDS = new Set([
+  // Artículos y contracciones
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'lo', 'al', 'del',
+  // Preposiciones y conectores
+  'a', 'ante', 'bajo', 'cabe', 'con', 'contra', 'de', 'desde', 'durante', 'en',
+  'entre', 'hacia', 'hasta', 'junto', 'mediante', 'para', 'por', 'segun', 'sin', 'sobre',
+  'tras', 'versus', 'via', 'y', 'e', 'o', 'u', 'ni', 'que', 'como', 'cuando',
+  'donde', 'mientras', 'porque', 'pero', 'sino', 'aunque', 'pues', 'luego',
+  'entonces', 'ademas', 'tambien', 'tampoco', 'asi', 'si', 'no', 'ya', 'aun',
+  'todavia', 'muy', 'mas', 'menos', 'tan', 'tanto', 'tanta', 'tantos', 'tantas',
+  // Pronombres y determinantes
+  'yo', 'tu', 'vos', 'usted', 'ustedes', 'ella', 'ellos', 'ellas', 'nosotros',
+  'nosotras', 'me', 'te', 'se', 'nos', 'os', 'le', 'les', 'mi', 'mis', 'su', 'sus',
+  'nuestro', 'nuestra', 'nuestros', 'nuestras', 'este', 'esta', 'estos', 'estas',
+  'esto', 'ese', 'esa', 'esos', 'esas', 'eso', 'aquel', 'aquella', 'aquellos',
+  'aquellas', 'aquello', 'cual', 'cuales', 'quien', 'quienes', 'cuyo', 'cuya',
+  'algo', 'alguien', 'nada', 'nadie', 'todo', 'toda', 'todos', 'todas',
+  'otro', 'otra', 'otros', 'otras', 'mismo', 'misma', 'mismos', 'mismas',
+  'cada', 'algun', 'alguna', 'algunos', 'algunas', 'ningun', 'ninguna',
+  // Verbos/frases auxiliares o de comando (no describen la imagen)
+  'quiero', 'queria', 'quisiera', 'busca', 'buscar', 'buscame', 'busco',
+  'encuentra', 'encontrar', 'muestra', 'muestrame', 'mostrar', 'ver', 'mira',
+  'dame', 'pon', 'ponme', 'poner', 'abre', 'abrir', 'agrega', 'agregar',
+  'hay', 'tiene', 'tienen', 'tengo', 'esta', 'estan', 'estaba', 'estaban',
+  'ser', 'es', 'son', 'era', 'eran', 'fue', 'fueron', 'sea', 'sido',
+  'haber', 'he', 'ha', 'han', 'habia', 'hacer', 'hace', 'hacen', 'puede',
+  'pueden', 'puedo', 'porfavor', 'favor', 'hola', 'imagen', 'imagenes', 'foto', 'fotos',
+  // English common connectors/articles if bilingual speech occurs
+  'the', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for', 'with', 'from', 'by', 'is', 'are', 'show', 'find', 'search'
+]);
+
+function normalizeToken(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Extrae únicamente sustantivos, verbos descriptivos, adjetivos y términos útiles
+ * en formato atómico (a-z0-9, sin tildes ni conectores/artículos).
+ */
+export function extractContentKeywordsFromSpeech(transcript = '') {
+  const words = String(transcript || '')
+    .split(/[\s,.;:!?¿¡"'()\[\]/\\-]+/)
+    .map(normalizeToken)
+    .filter(Boolean);
+
+  const result = [];
+  for (const w of words) {
+    if (w.length < 2) continue;
+    if (SPANISH_NON_CONTENT_WORDS.has(w)) continue;
+    if (!/^[a-z0-9]+$/.test(w)) continue;
+    if (!result.includes(w)) result.push(w);
+  }
+  return result;
+}
+
+export function getSpeechRecognitionCtor() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+export function isVoiceSearchSupported() {
+  return Boolean(getSpeechRecognitionCtor());
+}
+
+/**
+ * Inicia el enlace con el micrófono y el servicio de reconocimiento de voz del dispositivo.
+ */
+export async function startVoiceKeywordCapture({
+  lang = 'es-ES',
+  onInterim,
+  onResult,
+  onError,
+  onEnd
+} = {}) {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) {
+    onError?.('Este navegador no incluye reconocimiento de voz nativo; usa Chrome o la app Android.');
+    onEnd?.();
+    return null;
+  }
+
+  // Solicitar explícitamente permiso de micrófono cuando esté disponible en navegador/WebView
+  if (navigator?.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+    } catch (err) {
+      const msg = err?.name === 'NotAllowedError'
+        ? 'Permiso de micrófono denegado. Autorízalo en el navegador o ajustes de la app.'
+        : 'No se pudo acceder al micrófono del dispositivo.';
+      onError?.(msg);
+      onEnd?.();
+      return null;
+    }
+  }
+
+  const recognition = new Ctor();
+  recognition.lang = lang || (typeof navigator !== 'undefined' ? navigator.language : 'es-ES') || 'es-ES';
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+
+  let delivered = false;
+  recognition.onresult = (event) => {
+    let interimText = '';
+    let finalText = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const chunk = event.results[i][0]?.transcript || '';
+      if (event.results[i].isFinal) finalText += ` ${chunk}`;
+      else interimText += ` ${chunk}`;
+    }
+
+    const combined = (finalText || interimText).trim();
+    if (combined) {
+      const keywords = extractContentKeywordsFromSpeech(combined);
+      onInterim?.(combined, keywords);
+    }
+
+    if (finalText.trim()) {
+      delivered = true;
+      const finalKeywords = extractContentKeywordsFromSpeech(finalText);
+      onResult?.(finalText.trim(), finalKeywords);
+    }
+  };
+
+  recognition.onerror = (event) => {
+    const code = event?.error || '';
+    if (code === 'aborted') return;
+    const msg =
+      code === 'not-allowed' || code === 'service-not-allowed'
+        ? 'Micrófono no autorizado o requiere entorno HTTPS / APK.'
+        : code === 'no-speech'
+          ? 'No se detectó voz; intenta hablar más cerca del micrófono.'
+          : code === 'network'
+            ? 'El servicio de reconocimiento de voz requiere conexión a internet.'
+            : `Error de reconocimiento de voz (${code || 'desconocido'}).`;
+    onError?.(msg);
+  };
+
+  recognition.onend = () => {
+    onEnd?.(delivered);
+  };
+
+  try {
+    recognition.start();
+    return recognition;
+  } catch {
+    onError?.('No se pudo iniciar la escucha de voz.');
+    onEnd?.(false);
+    return null;
+  }
+}

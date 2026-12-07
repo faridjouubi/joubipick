@@ -251,6 +251,29 @@
   box-shadow: 0 0 0 2px rgba(11, 87, 208, 0.15);
 }
 
+.voice-live-box {
+  background: var(--md-surface-variant);
+  border: 1px solid var(--md-outline-subtle);
+  border-radius: 14px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voice-status-line {
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--md-text-secondary);
+}
+
+.sub-fn-btn.is-listening {
+  background: #FCE8E6;
+  color: #B3261E;
+  border-color: #F2B8B5;
+  font-weight: 600;
+}
+
 /* Vista Cuenta / Almacenamiento estilo Google One */
 .g1-greeting {
   width: 96%;

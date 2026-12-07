@@ -1,6 +1,12 @@
 /**
  * Gestor Unificado de Capas Flotantes Material Design 3 (v3.1)
  */
+import {
+  startVoiceKeywordCapture,
+  isVoiceSearchSupported,
+  extractContentKeywordsFromSpeech
+} from '../services/speechSearch.js';
+
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
 const PROFILE_LABELS = {
   PI: 'JoubiPick Inicial (PI)',
@@ -73,6 +79,13 @@ export class ModalManager {
     this.vaultCameraOpen = false;
     this.currentCardItem = null;
     this.sharePayload = null;
+    this.voiceState = {
+      listening: false,
+      transcript: '',
+      interim: '',
+      error: '',
+      recognition: null
+    };
     this.userProfile = 'PI';
     this.state = {
       allItems: [],
@@ -114,7 +127,23 @@ export class ModalManager {
     if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
   }
 
+  stopVoiceCapture() {
+    if (this.voiceState?.recognition) {
+      try {
+        this.voiceState.recognition.abort();
+      } catch {
+        // ignore abort error
+      }
+      this.voiceState.recognition = null;
+    }
+    if (this.voiceState) {
+      this.voiceState.listening = false;
+      this.voiceState.interim = '';
+    }
+  }
+
   close() {
+    this.stopVoiceCapture();
     this.activeOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
@@ -972,6 +1001,9 @@ export class ModalManager {
       `;
       head.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (grp.id !== 'audio' || isExpanded) {
+          this.stopVoiceCapture();
+        }
         if (grp.id === 'geo') {
           this.close();
           this.onOpenMap?.();
@@ -991,7 +1023,7 @@ export class ModalManager {
 
         if (grp.id === 'texto') {
           body.innerHTML = `
-            <input id="entry-search-input" class="entry-input" type="text" placeholder="Buscar palabra (ej. camioneta, lago, flores)..." value="${this.state.textQuery}" />
+            <input id="entry-search-input" class="entry-input" type="text" placeholder="Buscar palabras (ej. camioneta verde bosque)..." value="${this.escAttr(this.state.textQuery)}" />
             <div style="display:flex;gap:6px;">
               <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">Filtrar UFI</button>
               <button type="button" class="sub-fn-btn" id="btn-entry-clear" style="width:auto;">Limpiar</button>
@@ -1019,12 +1051,122 @@ export class ModalManager {
             });
           }, 0);
         } else if (grp.id === 'audio') {
+          const currentTerms = extractContentKeywordsFromSpeech(this.state.textQuery || '');
+          const voiceSupported = isVoiceSearchSupported();
           body.innerHTML = `
-            <div style="font-size:0.74rem;color:var(--md-text-secondary);">Búsqueda rápida por término:</div>
+            <button type="button" class="sub-fn-btn ${this.voiceState.listening ? 'is-listening' : 'primary-md'}" id="btn-voice-mic">
+              <span>${this.voiceState.listening ? '⏹ Detener micrófono (escuchando…)' : '🎙 Activar micrófono y hablar'}</span>
+            </button>
+            <div class="voice-live-box">
+              <div class="voice-status-line" id="voice-status-line">
+                ${this.voiceState.error
+                  ? `<span style="color:var(--md-error);">${this.escAttr(this.voiceState.error)}</span>`
+                  : this.voiceState.listening
+                    ? (this.voiceState.interim ? `Escuchando: "${this.escAttr(this.voiceState.interim)}"` : 'Habla claro… extrae sustantivos, verbos y adjetivos sin conectores.')
+                    : (this.voiceState.transcript
+                      ? `Voz capturada: "${this.escAttr(this.voiceState.transcript)}"`
+                      : (voiceSupported
+                        ? 'Toca el micrófono y di qué buscas (ej. "camioneta verde en el bosque").'
+                        : 'Reconocimiento de voz disponible en Chrome móvil / app Android.'))}
+              </div>
+              ${currentTerms.length > 0 ? `
+                <div style="font-size:0.71rem;color:var(--md-text-secondary);font-weight:600;">Palabras agregadas a entrada:</div>
+                <div class="tag-cloud" id="voice-extracted-terms">
+                  ${currentTerms.map((term) => `
+                    <button type="button" class="cyan-chip active" data-remove-voice-term="${this.escAttr(term)}" title="Toca para quitar">
+                      ${this.escAttr(term)} ×
+                    </button>
+                  `).join('')}
+                </div>
+                <div style="display:flex;gap:6px;margin-top:4px;">
+                  <button type="button" class="sub-fn-btn primary-md" id="btn-voice-apply" style="flex:1;">🔍 Buscar en UFI</button>
+                  <button type="button" class="sub-fn-btn" id="btn-voice-clear" style="width:auto;">Limpiar</button>
+                </div>
+              ` : ''}
+            </div>
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Atajos rápidos:</div>
             <div class="tag-cloud" id="audio-samples"></div>
           `;
           box.appendChild(body);
           setTimeout(() => {
+            document.getElementById('btn-voice-mic')?.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              if (this.voiceState.listening) {
+                this.stopVoiceCapture();
+                this.render();
+                return;
+              }
+              this.voiceState.listening = true;
+              this.voiceState.error = '';
+              this.voiceState.interim = '';
+              this.render();
+
+              const rec = await startVoiceKeywordCapture({
+                lang: 'es-ES',
+                onInterim: (rawText) => {
+                  this.voiceState.interim = rawText;
+                  const stEl = document.getElementById('voice-status-line');
+                  if (stEl) stEl.textContent = `Escuchando: "${rawText}"`;
+                },
+                onResult: (finalText, newKeywords) => {
+                  this.voiceState.transcript = finalText;
+                  this.voiceState.interim = '';
+                  const existing = extractContentKeywordsFromSpeech(this.state.textQuery || '');
+                  const merged = [...existing];
+                  for (const kw of newKeywords) {
+                    if (!merged.includes(kw)) merged.push(kw);
+                  }
+                  const mergedStr = merged.join(' ');
+                  if (mergedStr) {
+                    this.onSearchText?.(mergedStr, { silent: true });
+                    this.onShowToast?.(newKeywords.length > 0
+                      ? `Palabras agregadas: ${newKeywords.join(', ')}`
+                      : 'No se detectaron sustantivos, verbos o adjetivos útiles');
+                  } else {
+                    this.onShowToast?.('Di palabras clave (sustantivos, verbos o adjetivos) sin solo conectores');
+                  }
+                },
+                onError: (errMsg) => {
+                  this.voiceState.error = errMsg;
+                  this.voiceState.listening = false;
+                  this.voiceState.recognition = null;
+                  if (this.activeOverlay === 'entrada') this.render();
+                },
+                onEnd: () => {
+                  this.voiceState.listening = false;
+                  this.voiceState.recognition = null;
+                  if (this.activeOverlay === 'entrada') this.render();
+                }
+              });
+              this.voiceState.recognition = rec;
+            });
+
+            body.querySelectorAll('[data-remove-voice-term]').forEach((chip) => {
+              chip.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const rem = chip.dataset.removeVoiceTerm;
+                const next = extractContentKeywordsFromSpeech(this.state.textQuery || '').filter((t) => t !== rem);
+                this.onSearchText?.(next.join(' '), { silent: true });
+                this.render();
+              });
+            });
+
+            document.getElementById('btn-voice-apply')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.stopVoiceCapture();
+              this.onSearchText?.((this.state.textQuery || '').trim());
+              this.close();
+            });
+
+            document.getElementById('btn-voice-clear')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.voiceState.transcript = '';
+              this.voiceState.interim = '';
+              this.voiceState.error = '';
+              this.onSearchText?.('', { silent: true });
+              this.render();
+            });
+
             const wrap = document.getElementById('audio-samples');
             ['camioneta', 'arquitectura', 'bosque', 'flores'].forEach((word) => {
               const chip = document.createElement('button');
@@ -1033,7 +1175,9 @@ export class ModalManager {
               chip.textContent = `🎙 ${word}`;
               chip.addEventListener('click', (ev) => {
                 ev.stopPropagation();
-                this.onSearchText?.(word);
+                const existing = extractContentKeywordsFromSpeech(this.state.textQuery || '');
+                if (!existing.includes(word)) existing.push(word);
+                this.onSearchText?.(existing.join(' '));
                 this.close();
               });
               wrap?.appendChild(chip);
@@ -1053,7 +1197,7 @@ export class ModalManager {
           const btnUp = document.createElement('button');
           btnUp.type = 'button';
           btnUp.className = 'sub-fn-btn tonal-md';
-          btnUp.textContent = '➕ Mover fotos de otras carpetas';
+          btnUp.textContent = '📁 Seleccionar carpeta';
           btnUp.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.close();

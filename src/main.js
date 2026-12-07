@@ -8,6 +8,7 @@ import '@fontsource/plus-jakarta-sans/700.css';
 import { IDU } from './domain/idu.js';
 import { SEED_DATA } from './domain/seed.js';
 import { SearchFilters, buildSemanticAssociativeSequence, pickSemanticTileIndex } from './domain/filters.js';
+import { extractContentKeywordsFromSpeech } from './services/speechSearch.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -356,6 +357,26 @@ function normalizeStr(val) {
     .trim();
 }
 
+function getSearchTokens(queryStr) {
+  const clean = normalizeStr(queryStr);
+  if (!clean) return [];
+  const extracted = extractContentKeywordsFromSpeech(clean);
+  if (extracted.length > 0) return extracted;
+  return clean.split(/\s+/).filter(Boolean);
+}
+
+function getTextMatchScore(idu, queryTokens) {
+  if (!queryTokens || queryTokens.length === 0) return 0;
+  const tagText = (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino)).join(' ');
+  const m = idu.geografia?.macro || {};
+  const haystack = `${normalizeStr(idu.title)} ${tagText} ${normalizeStr(m.pais)} ${normalizeStr(m.region)} ${normalizeStr(m.ciudad)}`;
+  let hits = 0;
+  for (const tok of queryTokens) {
+    if (haystack.includes(tok)) hits++;
+  }
+  return hits;
+}
+
 function matchesBaseCriteria(idu) {
   if (!activeFilters.matches(idu)) return false;
   if (onlyMyGallery && !savedCpIds.has(idu.id)) return false;
@@ -369,12 +390,8 @@ function matchesBaseCriteria(idu) {
   }
 
   if (textQuery) {
-    const q = normalizeStr(textQuery);
-    const inTitle = normalizeStr(idu.title).includes(q);
-    const inTags = (idu.tags || []).some((t) =>
-      normalizeStr(typeof t === 'string' ? t : t.termino).includes(q)
-    );
-    if (!inTitle && !inTags) return false;
+    const queryTokens = getSearchTokens(textQuery);
+    if (getTextMatchScore(idu, queryTokens) === 0) return false;
   }
 
   if (selectedTerms.length > 0) {
@@ -418,9 +435,15 @@ function getFilterResult() {
   const activePool = getActiveBasePool();
   const strictCollection = Boolean(onlyMyGallery || sharedCpSpec);
   const localMatched = activePool.filter(matchesBaseCriteria);
-  const baseMatched = localMatched.length > 0 || strictCollection
+  let baseMatched = localMatched.length > 0 || strictCollection
     ? localMatched
     : fullUniverse.filter(matchesBaseCriteria);
+  if (textQuery && baseMatched.length > 1) {
+    const queryTokens = getSearchTokens(textQuery);
+    if (queryTokens.length > 1) {
+      baseMatched = [...baseMatched].sort((a, b) => getTextMatchScore(b, queryTokens) - getTextMatchScore(a, queryTokens));
+    }
+  }
   const continuumUniverse = strictCollection ? null : fullUniverse;
   const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
 
@@ -495,18 +518,20 @@ const modals = new ModalManager({
   btnEntry: document.getElementById('btn-top-entry'),
   btnPick: document.getElementById('btn-bottom-pick'),
   btnProfile: document.getElementById('btn-top-profile'),
-  onSearchText: (query) => {
-    textQuery = query.toLowerCase();
+  onSearchText: (query, { silent = false } = {}) => {
+    textQuery = String(query || '').toLowerCase().trim();
     const res = getFilterResult();
     refreshCanvas();
     if (res.matchedCount > 0) {
       canvas.focusOn({ x: 0, y: 0 });
     }
     saveSessionNow();
-    if (textQuery && res.matchedCount === 0) {
-      showToast(`Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
-    } else if (textQuery) {
-      showToast(`${res.matchedCount} UF coinciden con "${query}" · navega para explorar temas relacionados`);
+    if (!silent) {
+      if (textQuery && res.matchedCount === 0) {
+        showToast(`Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
+      } else if (textQuery) {
+        showToast(`${res.matchedCount} UF coinciden con "${query}" · navega para explorar temas relacionados`);
+      }
     }
     if (mapExplorer.isOpen()) {
       mapExplorer.updateSummary({ textQuery, matchCount: res.matchedCount });
