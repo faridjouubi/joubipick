@@ -164,3 +164,22 @@ export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
   const m = ((pos % period) + period) % period;
   return m < poolLength ? m : period - m;
 }
+
+export const MOSAIC_STEP_X = 170;
+export const MOSAIC_STEP_Y = 136;
+
+/**
+ * Calcula las coordenadas dispersas y rotación sutil de una celda `(row, col)`
+ * sobre la malla invisible escalonada del mosaico sin solapamiento excesivo.
+ */
+export function computeLatticeCellPosition(row, col) {
+  const xShift = row % 2 !== 0 ? MOSAIC_STEP_X * 0.5 : 0;
+  const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
+  const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;
+  const jitterRot = (((((col * 7 + row * 11) % 17) + 17) % 17) - 8) * 0.0065;
+  return {
+    x: col * MOSAIC_STEP_X + xShift + jitterX,
+    y: row * MOSAIC_STEP_Y + jitterY,
+    jitterRot
+  };
+}

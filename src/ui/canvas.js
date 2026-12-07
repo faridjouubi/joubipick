@@ -3,10 +3,13 @@
  * Fondo aireado claro (#F8F9FA) con malla sutil, tarjetas redondeadas (16px),
  * elevación suave, efecto lente focal y control de solapamiento en el foco central.
  */
-import { pickSemanticTileIndex } from '../domain/filters.js';
+import {
+  pickSemanticTileIndex,
+  MOSAIC_STEP_X,
+  MOSAIC_STEP_Y,
+  computeLatticeCellPosition
+} from '../domain/filters.js';
 
-const MOSAIC_STEP_X = 112;
-const MOSAIC_STEP_Y = 82;
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
 
@@ -178,7 +181,7 @@ export class Canvas {
     const zoom = Math.max(MIN_ZOOM, cam.zoom || 1.0);
     const cx = (this.width || 390) / 2;
     const cy = (this.height || 844) / 2;
-    const marginWorld = 240;
+    const marginWorld = 280;
 
     const minWX = -cx / zoom - cam.x - marginWorld;
     const maxWX = cx / zoom - cam.x + marginWorld;
@@ -192,25 +195,53 @@ export class Canvas {
 
     const tiles = [];
     for (let row = rowMin; row <= rowMax; row++) {
-      const xShift = row % 2 !== 0 ? MOSAIC_STEP_X * 0.5 : 0;
-      const baseY = row * MOSAIC_STEP_Y;
       for (let col = colMin; col <= colMax; col++) {
         const idx = pickSemanticTileIndex(row, col, this.seedCount, pool.length);
         const src = pool[idx];
-        const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
-        const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;
-        const jitterRot = (((((col * 7 + row * 11) % 19) + 19) % 19) - 9) * 0.007;
+        const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
 
         tiles.push({
           ...src,
           tileKey: `${src.id}_${row}_${col}`,
-          x: col * MOSAIC_STEP_X + xShift + jitterX,
-          y: baseY + jitterY,
+          x,
+          y,
           rot: (src.rot || 0) + jitterRot
         });
       }
     }
     return tiles;
+  }
+
+  /**
+   * Transformación visual compartida (render + tap): aplica zoom de lente en el foco
+   * y una repulsión radial suave para que la tarjeta ampliada no tape a sus vecinas.
+   */
+  getTileScreenTransform(item, camera, cx, cy, maxDist) {
+    const rawSx = cx + (item.x + camera.x) * camera.zoom;
+    const rawSy = cy + (item.y + camera.y) * camera.zoom;
+    const rawDist = Math.hypot(rawSx - cx, rawSy - cy);
+    const normDist = Math.min(1.0, rawDist / (maxDist * 0.72));
+    const focalPower = Math.pow(1 - normDist, 2.1);
+
+    let sx = rawSx;
+    let sy = rawSy;
+    if (rawDist > 1) {
+      const lensZone = Math.min(1, rawDist / (240 * camera.zoom));
+      const push = 42 * Math.sin(lensZone * Math.PI) * (1 - normDist * 0.45) * camera.zoom;
+      sx += ((rawSx - cx) / rawDist) * push;
+      sy += ((rawSy - cy) / rawDist) * push;
+    }
+
+    const scale = (0.94 + 0.52 * focalPower) * camera.zoom;
+    const { baseW, baseH } = this.getCardBaseDimensions(item);
+    return {
+      sx,
+      sy,
+      dist: Math.hypot(sx - cx, sy - cy),
+      normDist,
+      w: baseW * scale,
+      h: baseH * scale
+    };
   }
 
   getCenterFocalItem() {
@@ -336,20 +367,10 @@ export class Canvas {
 
     const tiles = this.getVisibleLatticeTiles(this.camera);
     const sorted = tiles
-      .map((item) => {
-        const sx = cx + (item.x + this.camera.x) * this.camera.zoom;
-        const sy = cy + (item.y + this.camera.y) * this.camera.zoom;
-        return { item, sx, sy, dist: Math.hypot(sx - cx, sy - cy) };
-      })
+      .map((item) => ({ item, ...this.getTileScreenTransform(item, this.camera, cx, cy, maxDist) }))
       .sort((a, b) => a.dist - b.dist);
 
-    for (const { item, sx, sy, dist } of sorted) {
-      const normDist = Math.min(1.0, dist / (maxDist * 0.75));
-      const focalPower = Math.pow(1 - normDist, 2.2);
-      const scale = (1.02 + 0.78 * focalPower) * this.camera.zoom;
-      const { baseW, baseH } = this.getCardBaseDimensions(item);
-      const w = baseW * scale;
-      const h = baseH * scale;
+    for (const { item, sx, sy, w, h } of sorted) {
       if (tapX >= sx - w / 2 && tapX <= sx + w / 2 && tapY >= sy - h / 2 && tapY <= sy + h / 2) {
         this.onItemClick(item);
         return;
@@ -443,15 +464,7 @@ export class Canvas {
 
     const visible = [];
     for (const item of tiles) {
-      const sx = cx + (item.x + camera.x) * camera.zoom;
-      const sy = cy + (item.y + camera.y) * camera.zoom;
-      const dist = Math.hypot(sx - cx, sy - cy);
-      const normDist = Math.min(1.0, dist / (maxDist * 0.75));
-      const focalPower = Math.pow(1 - normDist, 2.2);
-      const scale = (1.02 + 0.78 * focalPower) * camera.zoom;
-      const { baseW, baseH } = this.getCardBaseDimensions(item);
-      const w = baseW * scale;
-      const h = baseH * scale;
+      const { sx, sy, dist, normDist, w, h } = this.getTileScreenTransform(item, camera, cx, cy, maxDist);
       if (sx < -w || sx > width + w || sy < -h || sy > height + h) continue;
       visible.push({ item, sx, sy, dist, normDist, w, h });
     }

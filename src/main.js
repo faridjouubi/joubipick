@@ -7,7 +7,12 @@ import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
 import { SEED_DATA } from './domain/seed.js';
-import { SearchFilters, buildSemanticAssociativeSequence, pickSemanticTileIndex } from './domain/filters.js';
+import {
+  SearchFilters,
+  buildSemanticAssociativeSequence,
+  pickSemanticTileIndex,
+  computeLatticeCellPosition
+} from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
 import { ApiService } from './services/api.js';
 import {
@@ -316,23 +321,19 @@ function buildDeskGridFromPool(seeds, universePool = null) {
     : seeds;
   const seedCount = Math.max(1, Math.min(pool.length, seeds.length));
 
-  const STEP_X = 112;
-  const STEP_Y = 82;
   const grid = [];
 
   for (let row = -6; row <= 6; row++) {
     for (let col = -6; col <= 6; col++) {
       const idx = pickSemanticTileIndex(row, col, seedCount, pool.length);
       const src = pool[idx];
-      const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
-      const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;
-      const jitterRot = (((((col * 7 + row * 11) % 19) + 19) % 19) - 9) * 0.007;
+      const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
 
       grid.push({
         ...src,
         tileKey: `${src.id}_${row}_${col}`,
-        x: col * STEP_X + (row % 2 !== 0 ? STEP_X * 0.5 : 0) + jitterX,
-        y: row * STEP_Y + jitterY,
+        x,
+        y,
         rot: (src.rot || 0) + jitterRot
       });
     }
