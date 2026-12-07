@@ -3,6 +3,8 @@
  * Fondo aireado claro (#F8F9FA) con malla sutil, tarjetas redondeadas (16px),
  * elevación suave, efecto lente focal y control de solapamiento en el foco central.
  */
+import { pickSemanticTileIndex } from '../domain/filters.js';
+
 const MOSAIC_STEP_X = 112;
 const MOSAIC_STEP_Y = 82;
 const MIN_ZOOM = 0.35;
@@ -22,6 +24,7 @@ export class Canvas {
 
     this.items = [];
     this.pool = [];
+    this.seedCount = 1;
     this.imageCache = new Map();
     this.pendingUrls = new Set();
     this.failedUrls = new Set();
@@ -84,6 +87,7 @@ export class Canvas {
       }
       this.pool = unique;
     }
+    this.seedCount = Math.max(1, Math.min(this.pool.length || 1, Number(items?._seedCount) || this.pool.length || 1));
     this.preload(this.pool.length > 0 ? this.pool : this.items);
     this.requestRender();
   }
@@ -191,8 +195,7 @@ export class Canvas {
       const xShift = row % 2 !== 0 ? MOSAIC_STEP_X * 0.5 : 0;
       const baseY = row * MOSAIC_STEP_Y;
       for (let col = colMin; col <= colMax; col++) {
-        const rawIdx = row * 11 + col;
-        const idx = ((rawIdx % pool.length) + pool.length) % pool.length;
+        const idx = pickSemanticTileIndex(row, col, this.seedCount, pool.length);
         const src = pool[idx];
         const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
         const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;

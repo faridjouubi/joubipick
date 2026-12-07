@@ -7,7 +7,7 @@ import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
 import { SEED_DATA } from './domain/seed.js';
-import { SearchFilters } from './domain/filters.js';
+import { SearchFilters, buildSemanticAssociativeSequence, pickSemanticTileIndex } from './domain/filters.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -286,20 +286,34 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
   });
 }
 
-function getActiveBasePool() {
+function getFullVisualUniverse() {
   const visual = baseCatalog.filter((it) => {
     const u = String(it.thumbnailUrl || it.mediaUrl || '');
     return Boolean(u) && !u.startsWith('blob:');
   });
-  const userVisual = visual.filter((it) => Boolean(it.isUserUpload));
-  return userVisual.length > 0 ? userVisual : (visual.length > 0 ? visual : baseCatalog);
+  const userFirst = visual.filter((it) => Boolean(it.isUserUpload));
+  const rest = visual.filter((it) => !it.isUserUpload);
+  const combined = [...userFirst, ...rest];
+  return combined.length > 0 ? combined : baseCatalog;
+}
+
+function getActiveBasePool() {
+  const full = getFullVisualUniverse();
+  const userVisual = full.filter((it) => Boolean(it.isUserUpload));
+  return userVisual.length > 0 ? userVisual : full;
 }
 
 /**
- * Distribuye un subconjunto de UF en una malla densa omnidireccional sin vacíos.
+ * Distribuye un subconjunto de UF en el foco central y encadena el resto del universo
+ * por afinidad semántica compartida para una navegación infinita fluida entre temas.
  */
-function buildDeskGridFromPool(pool) {
-  if (!Array.isArray(pool) || pool.length === 0) return [];
+function buildDeskGridFromPool(seeds, universePool = null) {
+  if (!Array.isArray(seeds) || seeds.length === 0) return [];
+
+  const pool = Array.isArray(universePool) && universePool.length > 0
+    ? buildSemanticAssociativeSequence(seeds, universePool)
+    : seeds;
+  const seedCount = Math.max(1, Math.min(pool.length, seeds.length));
 
   const STEP_X = 112;
   const STEP_Y = 82;
@@ -307,8 +321,7 @@ function buildDeskGridFromPool(pool) {
 
   for (let row = -6; row <= 6; row++) {
     for (let col = -6; col <= 6; col++) {
-      const rawIdx = row * 11 + col;
-      const idx = ((rawIdx % pool.length) + pool.length) % pool.length;
+      const idx = pickSemanticTileIndex(row, col, seedCount, pool.length);
       const src = pool[idx];
       const jitterX = ((((col * 17 + row * 29) % 13) + 13) % 13) - 6;
       const jitterY = ((((col * 23 + row * 19) % 11) + 11) % 11) - 5;
@@ -324,17 +337,15 @@ function buildDeskGridFromPool(pool) {
     }
   }
   grid._sourcePool = pool;
+  grid._seedCount = seedCount;
   return grid;
 }
 
 function buildDeskGrid(catalog) {
-  const visual = catalog.filter((it) => {
-    const u = String(it.thumbnailUrl || it.mediaUrl || '');
-    return Boolean(u) && !u.startsWith('blob:');
-  });
-  const userVisual = visual.filter((it) => Boolean(it.isUserUpload));
-  const pool = userVisual.length > 0 ? userVisual : (visual.length > 0 ? visual : catalog);
-  return buildDeskGridFromPool(pool);
+  const full = getFullVisualUniverse();
+  const userVisual = full.filter((it) => Boolean(it.isUserUpload));
+  const seeds = userVisual.length > 0 ? userVisual : (full.length > 0 ? full : catalog);
+  return buildDeskGridFromPool(seeds, full);
 }
 
 function normalizeStr(val) {
@@ -403,8 +414,14 @@ function matchesLocationLevel(idu, loc, level) {
 }
 
 function getFilterResult() {
+  const fullUniverse = getFullVisualUniverse();
   const activePool = getActiveBasePool();
-  const baseMatched = activePool.filter(matchesBaseCriteria);
+  const strictCollection = Boolean(onlyMyGallery || sharedCpSpec);
+  const localMatched = activePool.filter(matchesBaseCriteria);
+  const baseMatched = localMatched.length > 0 || strictCollection
+    ? localMatched
+    : fullUniverse.filter(matchesBaseCriteria);
+  const continuumUniverse = strictCollection ? null : fullUniverse;
   const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
 
   if (selectedLocation) {
@@ -421,7 +438,7 @@ function getFilterResult() {
       if (hits.length > 0) {
         lastMatchedPool = hits;
         return {
-          items: buildDeskGridFromPool(hits),
+          items: buildDeskGridFromPool(hits, continuumUniverse),
           matchedCount: hits.length,
           broadenedLabel: lvl.key !== 'specific' && (selectedLocation.street || selectedLocation.sector) ? lvl.label : null
         };
@@ -429,7 +446,7 @@ function getFilterResult() {
     }
 
     const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
-    return { items: buildDeskGridFromPool(fallback), matchedCount: 0, broadenedLabel: null };
+    return { items: buildDeskGridFromPool(fallback, continuumUniverse), matchedCount: 0, broadenedLabel: null };
   }
 
   if (selectedGeo) {
@@ -440,21 +457,21 @@ function getFilterResult() {
     });
     if (hits.length > 0) {
       lastMatchedPool = hits;
-      return { items: buildDeskGridFromPool(hits), matchedCount: hits.length, broadenedLabel: null };
+      return { items: buildDeskGridFromPool(hits, continuumUniverse), matchedCount: hits.length, broadenedLabel: null };
     }
     const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
-    return { items: buildDeskGridFromPool(fallback), matchedCount: 0, broadenedLabel: null };
+    return { items: buildDeskGridFromPool(fallback, continuumUniverse), matchedCount: 0, broadenedLabel: null };
   }
 
   if (onlyMyGallery && baseMatched.length === 0) {
     onlyMyGallery = false;
-    return { items: buildDeskGridFromPool(activePool), matchedCount: activePool.length, broadenedLabel: null };
+    return { items: buildDeskGridFromPool(activePool, fullUniverse), matchedCount: activePool.length, broadenedLabel: null };
   }
 
   if (baseMatched.length > 0) {
     lastMatchedPool = baseMatched;
     return {
-      items: buildDeskGridFromPool(baseMatched),
+      items: buildDeskGridFromPool(baseMatched, continuumUniverse),
       matchedCount: baseMatched.length,
       broadenedLabel: null
     };
@@ -462,7 +479,7 @@ function getFilterResult() {
 
   const fallback = hasSearchOrFilter && lastMatchedPool?.length ? lastMatchedPool : activePool;
   return {
-    items: buildDeskGridFromPool(fallback),
+    items: buildDeskGridFromPool(fallback, continuumUniverse),
     matchedCount: 0,
     broadenedLabel: null
   };
@@ -482,11 +499,14 @@ const modals = new ModalManager({
     textQuery = query.toLowerCase();
     const res = getFilterResult();
     refreshCanvas();
+    if (res.matchedCount > 0) {
+      canvas.focusOn({ x: 0, y: 0 });
+    }
     saveSessionNow();
     if (textQuery && res.matchedCount === 0) {
       showToast(`Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
     } else if (textQuery) {
-      showToast(`${res.matchedCount} UF coinciden con "${query}"`);
+      showToast(`${res.matchedCount} UF coinciden con "${query}" · navega para explorar temas relacionados`);
     }
     if (mapExplorer.isOpen()) {
       mapExplorer.updateSummary({ textQuery, matchCount: res.matchedCount });
@@ -496,6 +516,7 @@ const modals = new ModalManager({
     selectedLocation = null;
     selectedGeo = city;
     refreshCanvas();
+    canvas.focusOn({ x: 0, y: 0 });
     saveSessionNow();
     if (city) showToast(`Ubicación macro: ${city}`);
   },
@@ -516,6 +537,7 @@ const modals = new ModalManager({
   onApplyTags: (terms) => {
     selectedTerms = terms.map((t) => t.toLowerCase());
     refreshCanvas();
+    canvas.focusOn({ x: 0, y: 0 });
     saveSessionNow();
   },
   onResetFilters: () => {
