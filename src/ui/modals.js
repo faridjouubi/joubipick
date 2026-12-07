@@ -979,10 +979,10 @@ export class ModalManager {
     stack.className = 'floating-stack align-top-left';
 
     const entryGroups = [
-      { id: 'texto', label: 'Texto' },
       { id: 'audio', label: 'Audio' },
-      { id: 'imagen', label: 'Imagen / UF' },
-      { id: 'geo', label: 'Ubicación (Mapa)' }
+      { id: 'texto', label: 'Texto' },
+      { id: 'geo', label: 'Ubicación (Mapa)' },
+      { id: 'imagen', label: 'Imagen / UF' }
     ];
 
     entryGroups.forEach((grp) => {
@@ -1067,7 +1067,7 @@ export class ModalManager {
                       ? `Voz capturada: "${this.escAttr(this.voiceState.transcript)}"`
                       : (voiceSupported
                         ? 'Toca el micrófono y di qué buscas (ej. "camioneta verde en el bosque").'
-                        : 'Reconocimiento de voz disponible en Chrome móvil / app Android.'))}
+                        : 'Reconocimiento de voz disponible en Chrome, Edge o app Android.'))}
               </div>
               ${currentTerms.length > 0 ? `
                 <div style="font-size:0.71rem;color:var(--md-text-secondary);font-weight:600;">Palabras agregadas a entrada:</div>
@@ -1084,12 +1084,10 @@ export class ModalManager {
                 </div>
               ` : ''}
             </div>
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Atajos rápidos:</div>
-            <div class="tag-cloud" id="audio-samples"></div>
           `;
           box.appendChild(body);
           setTimeout(() => {
-            document.getElementById('btn-voice-mic')?.addEventListener('click', async (ev) => {
+            document.getElementById('btn-voice-mic')?.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (this.voiceState.listening) {
                 this.stopVoiceCapture();
@@ -1099,9 +1097,8 @@ export class ModalManager {
               this.voiceState.listening = true;
               this.voiceState.error = '';
               this.voiceState.interim = '';
-              this.render();
 
-              const rec = await startVoiceKeywordCapture({
+              const rec = startVoiceKeywordCapture({
                 lang: 'es-ES',
                 onInterim: (rawText) => {
                   this.voiceState.interim = rawText;
@@ -1139,6 +1136,7 @@ export class ModalManager {
                 }
               });
               this.voiceState.recognition = rec;
+              if (rec) this.render();
             });
 
             body.querySelectorAll('[data-remove-voice-term]').forEach((chip) => {
@@ -1165,22 +1163,6 @@ export class ModalManager {
               this.voiceState.error = '';
               this.onSearchText?.('', { silent: true });
               this.render();
-            });
-
-            const wrap = document.getElementById('audio-samples');
-            ['camioneta', 'arquitectura', 'bosque', 'flores'].forEach((word) => {
-              const chip = document.createElement('button');
-              chip.type = 'button';
-              chip.className = 'cyan-chip';
-              chip.textContent = `🎙 ${word}`;
-              chip.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                const existing = extractContentKeywordsFromSpeech(this.state.textQuery || '');
-                if (!existing.includes(word)) existing.push(word);
-                this.onSearchText?.(existing.join(' '));
-                this.close();
-              });
-              wrap?.appendChild(chip);
             });
           }, 0);
         } else if (grp.id === 'imagen') {

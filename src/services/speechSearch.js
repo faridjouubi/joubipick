@@ -74,8 +74,9 @@ export function isVoiceSearchSupported() {
 
 /**
  * Inicia el enlace con el micrófono y el servicio de reconocimiento de voz del dispositivo.
+ * Se invoca de forma síncrona dentro del clic para conservar el gesto de usuario en escritorio.
  */
-export async function startVoiceKeywordCapture({
+export function startVoiceKeywordCapture({
   lang = 'es-ES',
   onInterim,
   onResult,
@@ -84,24 +85,9 @@ export async function startVoiceKeywordCapture({
 } = {}) {
   const Ctor = getSpeechRecognitionCtor();
   if (!Ctor) {
-    onError?.('Este navegador no incluye reconocimiento de voz nativo; usa Chrome o la app Android.');
-    onEnd?.();
+    onError?.('Este navegador no incluye reconocimiento de voz nativo; usa Chrome, Edge o la app Android.');
+    onEnd?.(false);
     return null;
-  }
-
-  // Solicitar explícitamente permiso de micrófono cuando esté disponible en navegador/WebView
-  if (navigator?.mediaDevices?.getUserMedia) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
-    } catch (err) {
-      const msg = err?.name === 'NotAllowedError'
-        ? 'Permiso de micrófono denegado. Autorízalo en el navegador o ajustes de la app.'
-        : 'No se pudo acceder al micrófono del dispositivo.';
-      onError?.(msg);
-      onEnd?.();
-      return null;
-    }
   }
 
   const recognition = new Ctor();
@@ -111,6 +97,7 @@ export async function startVoiceKeywordCapture({
   recognition.maxAlternatives = 1;
 
   let delivered = false;
+  let errorHandled = false;
   recognition.onresult = (event) => {
     let interimText = '';
     let finalText = '';
@@ -133,30 +120,54 @@ export async function startVoiceKeywordCapture({
     }
   };
 
-  recognition.onerror = (event) => {
+  recognition.onerror = async (event) => {
     const code = event?.error || '';
     if (code === 'aborted') return;
-    const msg =
-      code === 'not-allowed' || code === 'service-not-allowed'
-        ? 'Micrófono no autorizado o requiere entorno HTTPS / APK.'
-        : code === 'no-speech'
-          ? 'No se detectó voz; intenta hablar más cerca del micrófono.'
-          : code === 'network'
-            ? 'El servicio de reconocimiento de voz requiere conexión a internet.'
-            : `Error de reconocimiento de voz (${code || 'desconocido'}).`;
-    onError?.(msg);
+    errorHandled = true;
+
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      onError?.('Permiso de micrófono denegado. Autorízalo en el icono del candado del navegador o en Windows.');
+      return;
+    }
+    if (code === 'audio-capture') {
+      onError?.('No se detectó un micrófono disponible en este equipo (revisa configuración de audio en Windows).');
+      return;
+    }
+    if (code === 'no-speech') {
+      onError?.('No se detectó voz; intenta hablar más cerca del micrófono.');
+      return;
+    }
+    if (code === 'network') {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        onError?.('Sin conexión a internet para el servicio de voz.');
+        return;
+      }
+      let isBrave = false;
+      try {
+        isBrave = Boolean(navigator?.brave && (await navigator.brave.isBrave()));
+      } catch {
+        isBrave = false;
+      }
+      if (isBrave) {
+        onError?.('Brave bloquea en escritorio el servicio en la nube de reconocimiento de voz. Usa Chrome o Edge en este equipo (en celular ya funciona directo) o busca por Texto.');
+      } else {
+        onError?.('El navegador bloqueó o no pudo alcanzar el servicio de reconocimiento de voz. Verifica permisos de red/firewall o prueba en Chrome/Edge.');
+      }
+      return;
+    }
+    onError?.(`Error de reconocimiento de voz (${code || 'desconocido'}).`);
   };
 
   recognition.onend = () => {
-    onEnd?.(delivered);
+    onEnd?.(delivered, errorHandled);
   };
 
   try {
     recognition.start();
     return recognition;
   } catch {
-    onError?.('No se pudo iniciar la escucha de voz.');
-    onEnd?.(false);
+    onError?.('No se pudo iniciar la escucha de voz en este navegador.');
+    onEnd?.(false, true);
     return null;
   }
 }
