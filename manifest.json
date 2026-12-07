@@ -1,0 +1,18 @@
+{
+  "short_name": "JoubiPick",
+  "name": "JoubiPick - Omnidirectional Photo Experience",
+  "description": "Plataforma PWA anónima, universal y no manipulada para curación y valorización de fotografías.",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    }
+  ],
+  "start_url": "./",
+  "background_color": "#0a0a0f",
+  "theme_color": "#12121c",
+  "display": "standalone",
+  "orientation": "any"
+}

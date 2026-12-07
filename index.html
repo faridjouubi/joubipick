@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, viewport-fit=cover">
+  <title>JoubiPick · UFI</title>
+  <meta name="description" content="Universo Fotográfico Infinito · Explora, valora en UVF y comparte Unidades Fotográficas (UF) con enfoque geográfico y valoración multidimensional.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="JoubiPick · UFI">
+  <meta property="og:title" content="JoubiPick · Universo Fotográfico Infinito">
+  <meta property="og:description" content="Abre esta Unidad Fotográfica (UF) centrada en el foco del lienzo UFI.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#FFFFFF">
+  <script type="module" crossorigin src="./assets/index-BmOelJmc.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dju5_oZY.css">
+</head>
+<body>
+  <div id="phone-frame">
+    <div id="screen">
+      <!-- Barra superior Material Design 3 -->
+      <header class="top-bar-container" role="banner">
+        <button class="md-icon-btn" id="btn-top-back" type="button" aria-label="Menú o paso atrás" title="Menú / Atrás">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
+        <div class="brand-lockup" id="btn-brand-home" role="button" tabindex="0" aria-label="JoubiPick Inicio">
+          <span class="brand-joubi"><span class="c-b">J</span><span class="c-r">o</span><span class="c-y">u</span><span class="c-b">b</span><span class="c-g">i</span></span><span class="brand-pick">Pick</span>
+        </div>
+
+        <button class="pill-entry" id="btn-top-entry" type="button" aria-label="Entrada de búsqueda o captura">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>entrada</span>
+        </button>
+
+        <button class="md-icon-btn" id="btn-top-fwd" type="button" aria-label="Aplicaciones y actividad" title="Actividad y accesos">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="1.8"/><circle cx="12" cy="5" r="1.8"/><circle cx="19" cy="5" r="1.8"/><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/><circle cx="5" cy="19" r="1.8"/><circle cx="12" cy="19" r="1.8"/><circle cx="19" cy="19" r="1.8"/></svg>
+        </button>
+
+        <button class="md-avatar-btn" id="btn-top-profile" type="button" aria-label="Perfil y almacenamiento">PI</button>
+      </header>
+
+      <!-- Lienzo UFI y Mapa interactivo -->
+      <main class="canvas-viewport" id="canvas-container" role="main" aria-label="UFI - Universo Fotográfico Infinito">
+        <button type="button" id="atlas-fab" class="atlas-fab" aria-label="Atlas Fotográfico" title="Atlas Fotográfico (arrastra para mover)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
+        </button>
+        <div id="map-layer" aria-hidden="true"></div>
+        <div id="floating-layer"></div>
+      </main>
+
+      <!-- Barra inferior Material Design 3 -->
+      <footer class="bottom-bar-container" role="navigation" aria-label="Acciones principales">
+        <button class="md-icon-btn" id="btn-bottom-menu" type="button" aria-label="Panel y menú" title="Panel y menú">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+        </button>
+
+        <button class="pill-pick" id="btn-bottom-pick" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>
+          <span>pick</span>
+        </button>
+
+        <button class="md-icon-btn" id="btn-bottom-home" type="button" aria-label="Restablecer inicio UFI" title="Inicio UFI">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+        </button>
+      </footer>
+
+      <!-- Pantalla inicial blanca de bienvenida -->
+      <div id="splash-screen" aria-hidden="true">
+        <div class="brand-lockup splash-brand">
+          <span class="brand-joubi"><span class="c-b">J</span><span class="c-r">o</span><span class="c-y">u</span><span class="c-b">b</span><span class="c-g">i</span></span><span class="brand-pick">Pick</span>
+        </div>
+      </div>
+
+      <div id="toast-pill" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <input type="file" id="local-file-picker" accept="image/*" multiple style="display:none;" />
+  <input type="file" id="camera-file-picker" accept="image/*" capture="environment" style="display:none;" />
+</body>
+</html>

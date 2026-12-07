@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>JoubiPick · Redirigiendo</title>
+  <script>
+    (function () {
+      var l = window.location;
+      var parts = l.pathname.split('/').filter(Boolean);
+      var iduIdx = parts.findIndex(function (p) { return p.toLowerCase() === 'idu'; });
+      var cpIdx = parts.findIndex(function (p) { return p.toLowerCase() === 'cp'; });
+      if (iduIdx !== -1 && parts[iduIdx + 1]) {
+        var base = '/' + parts.slice(0, iduIdx).join('/');
+        l.replace(l.origin + (base === '/' ? '/' : base + '/') + '?idu=' + encodeURIComponent(parts[iduIdx + 1]));
+      } else if (cpIdx !== -1 && parts[cpIdx + 1]) {
+        var baseCp = '/' + parts.slice(0, cpIdx).join('/');
+        l.replace(l.origin + (baseCp === '/' ? '/' : baseCp + '/') + '?cp=' + encodeURIComponent(parts[cpIdx + 1]));
+      } else {
+        l.replace(l.origin + (parts.length ? '/' + parts[0] + '/' : '/'));
+      }
+    })();
+  </script>
+</head>
+<body></body>
+</html>
