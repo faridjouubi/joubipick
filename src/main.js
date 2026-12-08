@@ -662,16 +662,22 @@ const modals = new ModalManager({
     if (city) showToast(`Ubicación macro: ${city}`);
   },
   onOpenMap: () => {
+    const filterRes = getFilterResult();
+    const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
+    const atlasItems = hasSearch
+      ? (Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [])
+      : baseCatalog;
     mapExplorer.open({
       mode: 'search',
-      allItems: baseCatalog,
+      allItems: atlasItems,
       savedIds: savedCpIds,
       atlasCollections,
       atlasEvents,
       userProfile: modals.userProfile,
       textQuery,
       selectedLocation,
-      matchCount: getFilterResult().matchedCount
+      matchCount: filterRes.matchedCount,
+      searchActive: hasSearch
     });
     syncAtlasFabVisibility();
   },
@@ -1056,16 +1062,22 @@ function syncAtlasFabVisibility() {
 
 function openAtlasMode() {
   modals.close();
+  const filterRes = getFilterResult();
+  const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
+  const atlasItems = hasSearch
+    ? (Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [])
+    : baseCatalog;
   mapExplorer.open({
     mode: 'atlas',
-    allItems: baseCatalog,
+    allItems: atlasItems,
     savedIds: savedCpIds,
     atlasCollections,
     atlasEvents,
     userProfile: modals.userProfile,
     textQuery,
     selectedLocation,
-    matchCount: getFilterResult().matchedCount
+    matchCount: filterRes.matchedCount,
+    searchActive: hasSearch
   });
   syncAtlasFabVisibility();
 }

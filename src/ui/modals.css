@@ -1143,6 +1143,65 @@
   border-color: #FBBF24;
 }
 
+.atlas-thumb-count {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  background: rgba(13, 17, 23, 0.88);
+  color: #67E8F9;
+  border: 1px solid rgba(34, 211, 238, 0.6);
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0 4px;
+  line-height: 1.35;
+}
+
+.atlas-cluster-dot {
+  border-radius: 50%;
+  background: rgba(34, 211, 238, 0.92);
+  color: #0D1117;
+  border: 2px solid #0D1117;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.64rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.atlas-cluster-dot.is-gp {
+  background: rgba(251, 191, 36, 0.95);
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35);
+}
+
+.atlas-cluster-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.atlas-cluster-thumb {
+  border: 1.5px solid #22D3EE;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  aspect-ratio: 1;
+  background: #111827;
+  cursor: pointer;
+}
+
+.atlas-cluster-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .atlas-thumb-marker img {
   width: 100%;
   height: 100%;
