@@ -14,7 +14,11 @@ Actúa como el motor de análisis e ingesta taxonómica de JoubiPick. Tu funció
 
 ### 2. Clasificación Directa por Dimensión y Tipo de Medio
 - **`tipo_medio`:** clasifica exactamente en `fotografia | ilustracion | grafico | documento | captura`. No llames `fotografia` a un dibujo o ilustración.
-- **`social`:** únicamente sujeto principal, sujetos secundarios, objetos tangibles, vestimenta, acciones en infinitivo y texto visible (OCR, ej. `rabbit`).
+- **`social`:** realiza un **inventario visual exhaustivo (entre 12 y 30 palabras únicas)** cubriendo 4 capas obligatorias:
+  1. **Recinto o lugar visible:** `bano`, `cocina`, `dormitorio`, `salon`, `fachada`, etc.
+  2. **Todos los objetos y aparatos visibles (principales y secundarios):** `sanitario`, `lavamanos`, `grifo`, `toalla`, `espejo`, `papel`, `ducha`, `puerta`, `ventana`, `tuberia`, etc.
+  3. **Materiales y acabados reales:** `ceramica`, `granito`, `vidrio`, `bloque`, `madera`, `metal`, `concreto`, etc.
+  4. **Sinónimos atómicos de búsqueda y acciones/texto:** incluye equivalentes comunes como palabras separadas (ej. `sanitario` y `wc` o `inodoro`; `lavamanos` y `lavabo`) y texto visible (OCR, ej. `rabbit`). Prohibido resumir con palabras genéricas (`ambiente`, `espacio`, `escena`, `entorno`).
 - **`artistica`:** estilo visual (`puntillismo`, `trazo`, `minimalista`), emoción/atmósfera (`calma`, `misterio`, `serenidad`) y paleta cromática real (`blanco`, `negro`, `gris`, `monocromo`).
 - **`comercial`:** 2 a 3 industrias concretas donde tenga valor de licenciamiento (ej. `Ilustración y diseño gráfico`, `Editorial e infantil`, `Arquitectura e interiorismo`).
 - **`cultural`:** únicamente si hay evidencia territorial, arquitectónica o cultural real.

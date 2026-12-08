@@ -480,7 +480,7 @@ const FILENAME_NOISE_RE = /^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|screenshot|captura
 export const GENERIC_FILLER_WORDS = new Set([
   'superficie', 'forma', 'escena', 'entorno', 'atencion', 'protagonista', 'presencia',
   'frescura', 'pureza', 'amplitud', 'riqueza', 'uniforme', 'estabilidad', 'objeto',
-  'objetos', 'iluminacion', 'fondo'
+  'objetos', 'iluminacion', 'fondo', 'ambiente', 'espacio'
 ]);
 
 export function isGenericFillerWord(term) {
@@ -501,6 +501,7 @@ export function parseMediaFilenameMetadata(filename = '') {
   const waMatch = baseName.match(/(?:IMG|VID)[_-](\d{4})(\d{2})(\d{2})[_-]WA\d+/i);
   const waDesktopMatch = baseName.match(/WhatsApp\s+(?:Image|Video)\s+(\d{4})[-_](\d{2})[-_](\d{2})/i);
   const camMatch = baseName.match(/(?:IMG|PXL|DSC|MVIMG)[_-](\d{4})(\d{2})(\d{2})(?:[_-]\d+)?/i);
+  const bareCamMatch = baseName.match(/^(\d{4})(\d{2})(\d{2})[_-]\d{6}(?:[_-].*)?$/);
   const scrMatch = baseName.match(/Screenshot[_-](\d{4})[-_](\d{2})[-_](\d{2})/i);
 
   if (waMatch) {
@@ -518,6 +519,11 @@ export function parseMediaFilenameMetadata(filename = '') {
     sourceChannel = 'camera';
     dateOrigin = 'filename_inferred';
     inferredDate = `${camMatch[1]}-${camMatch[2]}-${camMatch[3]}`;
+  } else if (bareCamMatch) {
+    namingPattern = 'camera_bare_timestamp';
+    sourceChannel = 'camera';
+    dateOrigin = 'filename_inferred';
+    inferredDate = `${bareCamMatch[1]}-${bareCamMatch[2]}-${bareCamMatch[3]}`;
   } else if (scrMatch) {
     namingPattern = 'screenshot_date_prefix';
     sourceChannel = 'screenshot';
@@ -889,7 +895,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.8',
+      calibrationVersion: 'v3.9',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

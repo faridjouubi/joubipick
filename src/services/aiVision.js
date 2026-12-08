@@ -20,7 +20,7 @@ Directrices mandatorias:
 3. PROHIBIDO usar palabras genéricas de relleno o vacías: nunca devuelvas "escena", "entorno", "superficie", "forma", "objeto", "objetos", "atencion", "protagonista", "presencia", "frescura", "pureza", "amplitud", "riqueza", "uniforme", "estabilidad", "bonito", "hermoso", "increible".
 4. Clasificación directa y precisa:
    - "tipo_medio": fotografia | ilustracion | grafico | documento | captura (no llames fotografia a un dibujo).
-   - "social": sujeto principal, sujetos secundarios, objetos tangibles, vestimenta, acciones en infinitivo y texto visible/OCR (ej. hombre, lentes, barba, hamaca, conejo, orejas, rabbit, uniforme, local, pared).
+   - "social": realiza un INVENTARIO VISUAL EXHAUSTIVO (12 a 30 palabras únicas) cubriendo 4 capas: (1) recinto/lugar visible (bano, cocina, dormitorio, etc.), (2) cada objeto y aparato visible principal y secundario (sanitario, lavamanos, grifo, toalla, espejo, papel, puerta, ventana, tuberia, hombre, lentes, barba, etc.), (3) materiales y acabados observables (ceramica, granito, vidrio, bloque, madera, metal), (4) sinónimos atómicos de búsqueda (ej. sanitario y wc; lavamanos y lavabo), acciones en infinitivo y texto visible (OCR). Prohibido resumir con palabras genéricas (ambiente, espacio, escena, entorno).
    - "artistica": estilo visual, técnica gráfica/pictórica, emoción/atmósfera y paleta cromática real (ej. puntillismo, trazo, minimalista, monocromo, blanco, negro, gris, calma, dramatismo).
    - "cultural": solo si hay lugar, arquitectura o tradición identificable.
    - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
@@ -180,7 +180,7 @@ async function imageUrlToBase64(imageUrl) {
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
-        const maxSide = 640;
+        const maxSide = 768;
         const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
         const w = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
         const h = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));

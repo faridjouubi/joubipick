@@ -1537,7 +1537,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.8' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
+    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.9' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
@@ -1569,6 +1569,7 @@ async function reevaluateLegacyItems() {
     const metaInfo = parseMediaFilenameMetadata(item.sourceSignature?.split('::')[0] || item.title || '');
     const geoTerms = extractGeoAtomicTerms(item.geografia?.macro);
     const cleanedTags = [];
+    const legacySpeculative = new Set(['interior', 'mobiliario', 'fotografia', 'retrato', 'figura', 'profundidad', 'desenfoque']);
     for (const t of item.tags || []) {
       const atom = normalizeAtomicTermLocal(typeof t === 'string' ? t : t?.termino);
       const w = typeof t === 'object' && t?.peso ? t.peso : 0.78;
@@ -1577,6 +1578,7 @@ async function reevaluateLegacyItems() {
         !isNonContentWord(atom) &&
         !isHashOrGarbageToken(atom) &&
         !isGenericFillerWord(atom) &&
+        !(!item.sourceMetadata?.aiAnalyzedAt && legacySpeculative.has(atom)) &&
         !(atom === 'color' && (techRes.compositionMetrics?.avgSaturation ?? 1) < 0.14) &&
         !/^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|\d+)$/i.test(atom) &&
         !cleanedTags.some((r) => r.termino === atom)
