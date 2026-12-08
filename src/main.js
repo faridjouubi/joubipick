@@ -1090,6 +1090,8 @@ function refreshCanvas() {
     textQuery,
     selectedGeo,
     gpCount: savedCpIds.size,
+    gpOwnCount: baseCatalog.filter((it) => it.isUserUpload && savedCpIds.has(it.id)).length,
+    gpDemoCount: baseCatalog.filter((it) => !it.isUserUpload && savedCpIds.has(it.id)).length,
     storageUsedBytes: storageStats.source === 'dispositivo' ? storageStats.usedBytes : (storageStats.galleryBytes || 0),
     storageQuotaBytes: storageStats.quotaBytes,
     storageSource: storageStats.source,

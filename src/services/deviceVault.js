@@ -959,14 +959,28 @@ export function classifyAtomicTagsByDimension(tags = [], geoTerms = [], visualTa
   const geoSet = new Set(toAtoms(geoTerms));
   const visSet = new Set(toAtoms(visualTags));
 
-  const techVocab = new Set(['vertical', 'horizontal', 'nitida', 'difusa', 'contraste', 'suave', 'claro', 'oscuro', 'neutro', 'camara', 'fotografia']);
-  const artVocab = new Set(['calido', 'frio', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'composicion', 'armonia', 'contraste', 'suave', 'luz', 'sombra']);
+  const techVocab = new Set([
+    'vertical', 'horizontal', 'cuadrado', 'panoramico', 'nitida', 'definida', 'detalle',
+    'difusa', 'suave', 'contraste', 'dramatico', 'mate', 'luminoso', 'iluminado',
+    'penumbra', 'oscuro', 'nocturno', 'claro', 'neutro', 'equilibrado', 'movil',
+    'camara', 'fotografia', 'digital', 'enfoque', 'desenfoque', 'profundidad',
+    'resolucion', 'captura', 'encuadre', 'formato', 'brillo', 'exposicion', 'optica'
+  ]);
+  const artVocab = new Set([
+    'calido', 'frio', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'turquesa',
+    'cian', 'celeste', 'naranja', 'terroso', 'morado', 'violeta', 'rosa', 'blanco',
+    'negro', 'gris', 'monocromo', 'dorado', 'pastel', 'vibrante', 'saturado',
+    'composicion', 'armonia', 'contraste', 'suave', 'luz', 'sombra', 'sombras',
+    'reflejo', 'reflejos', 'textura', 'trama', 'simetria', 'tercio', 'tonal',
+    'geometria', 'silueta', 'dramatico', 'enfoque', 'desenfoque', 'profundidad',
+    'diseno', 'grafico', 'ilustracion', 'arte', 'minimalista'
+  ]);
 
   return {
-    social: all.filter((t) => !techVocab.has(t) && !geoSet.has(t)),
+    social: all.filter((t) => !techVocab.has(t) && !geoSet.has(t) && !CULTURAL_HINT_RE.test(t)),
     tecnica: all.filter((t) => techVocab.has(t) || visSet.has(t)),
-    artistica: all.filter((t) => artVocab.has(t)),
-    comercial: all.filter((t) => COMMERCIAL_HINT_RE.test(t) || !geoSet.has(t)).slice(0, 6),
+    artistica: all.filter((t) => artVocab.has(t) && !geoSet.has(t)),
+    comercial: all.filter((t) => COMMERCIAL_HINT_RE.test(t) || (!geoSet.has(t) && !techVocab.has(t))).slice(0, 8),
     cultural: Array.from(new Set([...all.filter((t) => geoSet.has(t) || CULTURAL_HINT_RE.test(t))]))
   };
 }

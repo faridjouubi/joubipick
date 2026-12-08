@@ -683,6 +683,9 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
 
     const gpCount = this.state.gpCount || 0;
+    const gpOwnCount = Number(this.state.gpOwnCount ?? gpCount);
+    const gpDemoCount = Number(this.state.gpDemoCount ?? 0);
+    const gpBreakdown = gpDemoCount > 0 ? ` (${gpOwnCount} propias · ${gpDemoCount} demo)` : '';
     const usedBytes = Number(this.state.storageUsedBytes) || 0;
     const quotaBytes = Number(this.state.storageQuotaBytes) || 2 * 1024 * 1024 * 1024;
     const pctRaw = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
@@ -720,7 +723,7 @@ export class ModalManager {
         <div class="g1-mini-card">
           <div class="g1-mini-title">Almacenamiento</div>
           <div class="g1-ring">${pct}% uso</div>
-          <div class="g1-mini-sub">${gpCount} UF en GP / CP · ${usageDetail}</div>
+          <div class="g1-mini-sub">${gpCount} UF en GP / CP${gpBreakdown} · ${usageDetail}</div>
           <button type="button" class="g1-link-btn" id="g1-view-gp">Ver</button>
         </div>
 
@@ -1430,13 +1433,109 @@ export class ModalManager {
     });
   }
 
+  build6DCardData(item) {
+    const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const macro = item.geografia?.macro || {};
+    const geoParts = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean);
+    const geoText = geoParts.join(', ');
+    const geoWords = new Set();
+    for (const part of geoParts) {
+      for (const w of norm(part).split(/[^a-z0-9]+/)) {
+        if (w.length >= 2) geoWords.add(w);
+      }
+    }
+    const placeRe = /^(calle|avenida|av|plaza|parque|ciudad|pais|estado|municipio|sector|zona|barrio|urbanizacion|lugar|sitio|ubicacion|gps|atlas|playa|rio|lago|laguna|montana|costa|ribere|centro|norte|sur|este|oeste)$/;
+    const techSet = new Set([
+      'horizontal', 'vertical', 'cuadrado', 'panoramico', 'nitida', 'definida', 'detalle',
+      'difusa', 'suave', 'contraste', 'dramatico', 'mate', 'luminoso', 'iluminado',
+      'penumbra', 'oscuro', 'nocturno', 'claro', 'neutro', 'equilibrado', 'movil',
+      'camara', 'fotografia', 'digital', 'enfoque', 'desenfoque', 'profundidad',
+      'resolucion', 'megapixeles', 'captura', 'encuadre', 'formato', 'brillo',
+      'exposicion', 'optica', 'rgb', 'hd', '4k', 'exif', 'pixel', 'lente'
+    ]);
+    const artSet = new Set([
+      'composicion', 'armonia', 'estetica', 'expresivo', 'contraste', 'reflejo', 'reflejos',
+      'textura', 'trama', 'simetria', 'tercio', 'dorado', 'calido', 'frio', 'pastel',
+      'vibrante', 'saturado', 'dramatico', 'silueta', 'sombra', 'sombras', 'tonal',
+      'geometria', 'luz', 'enfoque', 'desenfoque', 'profundidad', 'monocromo',
+      'rojo', 'azul', 'amarillo', 'verde', 'turquesa', 'cian', 'celeste', 'naranja',
+      'terroso', 'morado', 'violeta', 'rosa', 'beige', 'blanco', 'negro', 'gris',
+      'diseno', 'grafico', 'ilustracion', 'arte', 'minimalista'
+    ]);
+
+    const orderedTags = [...(item.tags || [])]
+      .map((t) => (typeof t === 'string' ? { termino: t, peso: 0.8 } : t))
+      .filter((t) => Boolean(t?.termino))
+      .sort((a, b) => Number(b.peso ?? 0) - Number(a.peso ?? 0));
+
+    const allUnique = [];
+    const seen = new Set();
+    for (const t of orderedTags) {
+      const n = norm(t.termino);
+      if (!n || seen.has(n) || isNonContentWord(n) || isHashOrGarbageToken(n) || /^\d+$/.test(n)) continue;
+      seen.add(n);
+      allUnique.push(n);
+    }
+
+    const entryTokens = Array.from(new Set([
+      ...extractContentKeywordsFromSpeech(this.state.textQuery || ''),
+      ...Array.from(this.state.selectedTerms || []).map((t) => norm(t)).filter(Boolean)
+    ]));
+    const prioritizeEntry = (list) => {
+      if (entryTokens.length === 0) return list;
+      const matched = [];
+      const rest = [];
+      for (const term of list) {
+        if (entryTokens.some((q) => term === q || term.includes(q) || q.includes(term))) matched.push(term);
+        else rest.push(term);
+      }
+      return [...matched, ...rest];
+    };
+
+    const isGeo = (t) => geoWords.has(t) || placeRe.test(t);
+    const socialCandidates = allUnique.filter((t) => !isGeo(t) && !techSet.has(t));
+    const socialTerms = prioritizeEntry(socialCandidates).slice(0, 16);
+
+    const artCandidates = allUnique.filter((t) => artSet.has(t) && !isGeo(t));
+    const artisticTerms = prioritizeEntry(artCandidates).slice(0, 12);
+
+    const industryRules = [
+      { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete)$/ },
+      { label: 'Automotriz, logística y transporte', re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
+      { label: 'Retail, e-commerce y publicidad', re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },
+      { label: 'Tecnología, software y educación', re: /^(documento|texto|grafico|teclado|pantalla|digital|software|tabla|codigo|ejercicio)$/ },
+      { label: 'Turismo, ecología y editorial', re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte)$/ },
+      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social)$/ }
+    ];
+    const industries = [];
+    for (const rule of industryRules) {
+      if (allUnique.some((t) => rule.re.test(t))) industries.push(rule.label);
+    }
+    if (industries.length === 0) industries.push('Editorial, documental y archivo visual');
+
+    const extraCultural = allUnique.filter((t) => (isGeo(t) || /^(cultural|patrimonio|tradicion|urbano|rural|cotidiano|ribere)/.test(t)) && !geoWords.has(t));
+    const hasCoords = Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng));
+    const atlasPart = hasCoords ? `Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : '';
+    const culturalParts = [geoText || 'Ubicación relativa pendiente', extraCultural.slice(0, 4).join(', '), atlasPart].filter(Boolean);
+
+    const dateStr = item.sourceMetadata?.capturedOrIngestedDate || (item.createdAt ? String(item.createdAt).slice(0, 10) : null);
+
+    return {
+      totalTagsCount: Math.max(orderedTags.length, Number(item.atomicTagsCount || 0)),
+      socialTerms,
+      artisticTerms: artisticTerms.length > 0 ? artisticTerms : ['composicion', 'tonalidad', 'contraste', 'encuadre'],
+      industries: industries.slice(0, 3),
+      culturalLine: culturalParts.join(' · '),
+      dateStr
+    };
+  }
+
   render6DOverlay() {
     const item = this.currentCardItem;
     if (!item) return;
     const dims = item.dimensions || {};
     const opondVal = Number(dims.control ?? dims.opond ?? dims.otra ?? 0);
     const macro = item.geografia?.macro || {};
-    const geoText = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean).join(', ') || 'Ubicación relativa pendiente';
     const geoSourceMap = {
       exif_imagen: 'EXIF de imagen',
       gps_dispositivo: 'GPS del dispositivo',
@@ -1446,12 +1545,7 @@ export class ModalManager {
     const geoSourceLabel = geoSourceMap[macro.source] || 'Macro territorial';
     const lic = item.licenses || {};
     const tb = item.technicalBreakdown || null;
-    const orderedTags = [...(item.tags || [])]
-      .map((t) => (typeof t === 'string' ? { termino: t, peso: 0.8 } : t))
-      .filter((t) => Boolean(t?.termino))
-      .sort((a, b) => Number(b.peso ?? 0) - Number(a.peso ?? 0));
-    const totalTagsCount = Math.max(orderedTags.length, Number(item.atomicTagsCount || 0));
-    const topTags = orderedTags.slice(0, 8).map((t) => t.termino);
+    const cardData = this.build6DCardData(item);
     const saved = Boolean(this.isSavedInCp?.(item.id));
     const isAvailable = item.available !== false;
 
@@ -1479,9 +1573,8 @@ export class ModalManager {
           <div class="dim-title-group"><span class="symbol-red">*</span><span>1. POND* · Social</span></div>
           <span class="dim-score-badge">POND*: ${Number(dims.social ?? 0).toFixed(2)} UVF</span>
         </div>
-        <div class="dim-desc-pdf">Palabras más representativas (sujetos, contexto):</div>
-        <div class="dim-tags-text dim-tags-single-line">${topTags.join(', ') || 'Sin etiquetas'}</div>
-        <div class="dim-tags-subnote">${totalTagsCount} términos analizados en ficha IDU de búsqueda</div>
+        <div class="dim-tags-text dim-tags-two-lines">${cardData.socialTerms.join(', ') || 'Sin etiquetas descriptivas'}</div>
+        <div class="dim-tags-subnote dim-note-single-line">Sujetos y contexto (${cardData.totalTagsCount} términos)${cardData.dateStr ? ` · Galería ${cardData.dateStr}` : ''}</div>
       </div>
 
       <div class="dim-card-pdf standard">
@@ -1490,9 +1583,10 @@ export class ModalManager {
           <span class="dim-score-badge">POND/: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-desc-pdf">
-          AD · Proporción: ${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'} (${Math.round(item.baseW || 185)}×${Math.round(item.baseH || 140)}).
+          AD${cardData.dateStr ? ` · Fecha: ${cardData.dateStr}` : ''} · Proporción: ${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'} (${Math.round(item.baseW || 185)}×${Math.round(item.baseH || 140)})
           ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> (${tb.megapixels} MP) · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
         </div>
+        <div class="dim-tags-subnote dim-note-single-line">Parámetros ópticos, formato y calidad de captura.</div>
       </div>
 
       <div class="dim-card-pdf standard">
@@ -1500,7 +1594,8 @@ export class ModalManager {
           <div class="dim-title-group"><span class="symbol-red">+</span><span>3. POND+ · Artística</span></div>
           <span class="dim-score-badge">POND+: ${Number(dims.artistica ?? 0).toFixed(2)} UVF</span>
         </div>
-        <div class="dim-desc-pdf">Composición, estética y expresividad de autor.</div>
+        <div class="dim-tags-text dim-tags-two-lines">${cardData.artisticTerms.join(', ')}</div>
+        <div class="dim-tags-subnote dim-note-single-line">Composición, estética y expresividad de autor.</div>
       </div>
 
       <div class="dim-card-pdf standard">
@@ -1508,7 +1603,8 @@ export class ModalManager {
           <div class="dim-title-group"><span class="symbol-red">$</span><span>4. POND$ · Comercial</span></div>
           <span class="dim-score-badge">POND$: ${Number(dims.comercial ?? 0).toFixed(2)} UVF</span>
         </div>
-        <div class="dim-desc-pdf">Demanda de licenciamiento y potencial en el mercado.</div>
+        <div class="dim-tags-text dim-tags-two-lines">${cardData.industries.join(' · ')}</div>
+        <div class="dim-tags-subnote dim-note-single-line">Industrias de interés y potencial de licenciamiento.</div>
       </div>
 
       <div class="dim-card-pdf standard">
@@ -1516,9 +1612,8 @@ export class ModalManager {
           <div class="dim-title-group"><span class="symbol-red">#</span><span>5. POND# · Cultural</span></div>
           <span class="dim-score-badge">POND#: ${Number(dims.cultural ?? 0).toFixed(2)} UVF</span>
         </div>
-        <div class="dim-desc-pdf">Ubicación relativa (${geoSourceLabel} · geoExact protegido):</div>
-        <div class="dim-tags-text">${geoText}</div>
-        ${Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng)) ? `<div class="dim-tags-subnote">Zona macro Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}</div>` : ''}
+        <div class="dim-tags-text dim-tags-two-lines">${cardData.culturalLine}</div>
+        <div class="dim-tags-subnote dim-note-single-line">Ubicación relativa (${geoSourceLabel} · geoExact protegido).</div>
       </div>
 
       <div class="dim-card-pdf control">
@@ -1526,7 +1621,7 @@ export class ModalManager {
           <div class="dim-title-group"><span class="symbol-red">&amp;</span><span>6. OPOND · Penalización</span></div>
           <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)} UVF</span>
         </div>
-        <div class="dim-desc-pdf">Ponderación negativa, inapropiada, ilícita (0.00 = legítimo).</div>
+        <div class="dim-tags-subnote dim-note-single-line">Ponderación negativa, inapropiada, ilícita (0.00 = legítimo).</div>
       </div>
 
       <div class="metrics-row-pdf">
