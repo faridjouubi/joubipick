@@ -89,10 +89,15 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
 
   const chain = [];
   const seenIds = new Set();
+  const seenMedia = new Set();
+  const mediaKey = (it) => String(it.thumbnailUrl || it.mediaUrl || '');
   for (const s of seedList) {
     const sid = s.id || s.iduId;
     if (sid && seenIds.has(sid)) continue;
+    const mk = mediaKey(s);
+    if (mk && seenMedia.has(mk)) continue;
     if (sid) seenIds.add(sid);
+    if (mk) seenMedia.add(mk);
     chain.push(s);
   }
 
@@ -100,7 +105,10 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
   for (const item of allList) {
     const iid = item.id || item.iduId;
     if (iid && seenIds.has(iid)) continue;
+    const mk = mediaKey(item);
+    if (mk && seenMedia.has(mk)) continue;
     if (iid) seenIds.add(iid);
+    if (mk) seenMedia.add(mk);
     remaining.push(item);
   }
 
@@ -144,16 +152,11 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
  * ubica la mejor coincidencia en (0, 0) y recorre cada anillo alrededor sin
  * repetir ni espejar fotos mientras existan UF disponibles en la cadena semántica.
  */
-export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
-  if (poolLength <= 1) return 0;
-  const r = Math.trunc(Number(row) || 0);
-  const c = Math.trunc(Number(col) || 0);
+function spiralPosition(r, c) {
   if (r === 0 && c === 0) return 0;
-
   const k = Math.max(Math.abs(r), Math.abs(c));
   const ringStart = (2 * k - 1) * (2 * k - 1);
   let offset = 0;
-
   if (c === k && r > -k) {
     offset = r + k - 1;
   } else if (r === k && c < k) {
@@ -163,13 +166,35 @@ export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
   } else {
     offset = 6 * k + (c + k - 1);
   }
+  return ringStart + offset;
+}
 
-  const spiralPos = ringStart + offset;
+export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
+  if (poolLength <= 1) return 0;
+  const r = Math.trunc(Number(row) || 0);
+  const c = Math.trunc(Number(col) || 0);
+
+  const spiralPos = spiralPosition(r, c);
   if (spiralPos < poolLength) return spiralPos;
 
-  const period = (poolLength - 1) * 2;
-  const m = spiralPos % period;
-  return m < poolLength ? m : period - m;
+  // Reaparición solo cuando la espiral agota el catálogo: se continúa con una malla
+  // de paso áureo (vecinos distintos, repeticiones lo más lejos posible) evitando
+  // además igualar a cualquier vecino que aún pertenezca a la primera pasada única.
+  const stepV = Math.max(2, Math.round(poolLength * 0.6180339887));
+  const stepH = Math.max(1, Math.round(poolLength * 0.2360679775));
+  let v = (((r * stepV + c * stepH) % poolLength) + poolLength) % poolLength;
+  for (let tries = 0; tries < poolLength; tries++) {
+    let clash = false;
+    for (let dr = -1; dr <= 1 && !clash; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        if (spiralPosition(r + dr, c + dc) === v) { clash = true; break; }
+      }
+    }
+    if (!clash) break;
+    v = (v + 1) % poolLength;
+  }
+  return v;
 }
 
 export const MOSAIC_STEP_X = 170;
