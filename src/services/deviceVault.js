@@ -489,19 +489,30 @@ export function parseMediaFilenameMetadata(filename = '') {
   let sourceChannel = 'device';
 
   const waMatch = baseName.match(/(?:IMG|VID)[_-](\d{4})(\d{2})(\d{2})[_-]WA\d+/i);
+  const waDesktopMatch = baseName.match(/WhatsApp\s+(?:Image|Video)\s+(\d{4})[-_](\d{2})[-_](\d{2})/i);
   const camMatch = baseName.match(/(?:IMG|PXL|DSC|MVIMG)[_-](\d{4})(\d{2})(\d{2})(?:[_-]\d+)?/i);
-  const dateMatch = waMatch || camMatch;
+  const scrMatch = baseName.match(/Screenshot[_-](\d{4})[-_](\d{2})[-_](\d{2})/i);
 
   if (waMatch) {
     namingPattern = 'messaging_date_prefix';
     sourceChannel = 'whatsapp';
     dateOrigin = 'filename_inferred';
     inferredDate = `${waMatch[1]}-${waMatch[2]}-${waMatch[3]}`;
+  } else if (waDesktopMatch) {
+    namingPattern = 'messaging_desktop_date';
+    sourceChannel = 'whatsapp';
+    dateOrigin = 'filename_inferred';
+    inferredDate = `${waDesktopMatch[1]}-${waDesktopMatch[2]}-${waDesktopMatch[3]}`;
   } else if (camMatch) {
     namingPattern = 'camera_date_prefix';
     sourceChannel = 'camera';
     dateOrigin = 'filename_inferred';
     inferredDate = `${camMatch[1]}-${camMatch[2]}-${camMatch[3]}`;
+  } else if (scrMatch) {
+    namingPattern = 'screenshot_date_prefix';
+    sourceChannel = 'screenshot';
+    dateOrigin = 'filename_inferred';
+    inferredDate = `${scrMatch[1]}-${scrMatch[2]}-${scrMatch[3]}`;
   } else if (/^\d{10,}$/.test(baseName)) {
     namingPattern = 'numeric_timestamp';
     dateOrigin = 'none';
@@ -510,6 +521,7 @@ export function parseMediaFilenameMetadata(filename = '') {
   const descriptiveTokens = [];
   const cleanedForTokens = baseName
     .replace(/(?:IMG|VID|PXL|DSC|MVIMG)[_-]\d{4}\d{2}\d{2}(?:[_-](?:WA)?\d+)?/gi, ' ')
+    .replace(/WhatsApp\s+(?:Image|Video)\s+\d{4}[-_]\d{2}[-_]\d{2}(?:\s+at\s+\d{1,2}[.:]\d{2}(?:[.:]\d{2})?(?:\s*[AP]M)?)?/gi, ' ')
     .replace(/Screenshot[_-]\d{4}[_-]\d{2}[_-]\d{2}/gi, ' ');
   for (const part of cleanedForTokens.split(/[\s_.-]+/)) {
     const atom = normalizeAtomicTermLocal(part);
@@ -849,7 +861,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente'); addVis('entorno');
       if (greenCount / sampled > 0.06) { addVis('vegetacion'); addVis('naturaleza'); }
       if (orangeCount / sampled > 0.03 || warmRatio > 0.25) { addVis('tierra'); addVis('terreno'); }
-    } else if (meanY >= 80 && meanY <= 175 && warmRatio > 0.18) {
+    } else if (meanY >= 75 && meanY <= 185 && (warmRatio > 0.18 || (topSkyBlueRatio < 0.06 && greenCount / sampled < 0.05))) {
       addVis('interior'); addVis('ambiente'); addVis('escena'); addVis('espacio'); addVis('mobiliario');
     } else {
       addVis('escena'); addVis('entorno');
@@ -878,7 +890,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.5',
+      calibrationVersion: 'v3.6',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

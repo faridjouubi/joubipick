@@ -1511,7 +1511,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.5' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
+    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.6' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
@@ -1612,11 +1612,12 @@ async function reevaluateLegacyItems() {
     if (idx !== -1) {
       const recalculated = analyzeOfflineIdu({
         ...item,
-        sourceMetadata: item.sourceMetadata || {
-          originalFilename: metaInfo.originalFilename,
+        sourceMetadata: (item.sourceMetadata && item.sourceMetadata.dateOrigin !== 'none') ? item.sourceMetadata : {
+          ...(item.sourceMetadata || {}),
+          originalFilename: item.sourceMetadata?.originalFilename || metaInfo.originalFilename,
           namingPattern: metaInfo.namingPattern,
           sourceChannel: metaInfo.sourceChannel,
-          capturedOrIngestedDate: metaInfo.inferredDate || new Date().toISOString().slice(0, 10),
+          capturedOrIngestedDate: metaInfo.inferredDate || item.sourceMetadata?.capturedOrIngestedDate || new Date().toISOString().slice(0, 10),
           dateOrigin: metaInfo.dateOrigin
         },
         tags: cleanedTags,
