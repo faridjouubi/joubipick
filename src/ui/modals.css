@@ -1703,3 +1703,32 @@
   font-weight: 600;
   margin-left: 3px;
 }
+
+.ficha-visual-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--md-surface-2);
+  border: 1px solid var(--md-outline);
+  border-radius: 12px;
+  padding: 9px;
+}
+
+.ficha-visual-img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 9px;
+  background: var(--md-surface);
+  border: 1px solid color-mix(in srgb, var(--md-outline) 70%, transparent);
+}
+
+.ficha-trust-note {
+  font-size: 0.69rem;
+  line-height: 1.42;
+  color: var(--md-text-secondary);
+  background: var(--md-surface);
+  border-radius: 8px;
+  padding: 7px 9px;
+  border-left: 3px solid var(--md-primary);
+}

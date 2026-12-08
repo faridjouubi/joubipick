@@ -1854,6 +1854,7 @@ export class ModalManager {
           </button>
         </div>
       ` : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
+      ${this.renderFichaVisualFooter(item)}
     `;
 
     this.floatingLayer.appendChild(stack);
@@ -1879,6 +1880,20 @@ export class ModalManager {
         this.onSelectLicense?.(item, btn.dataset.type);
       });
     });
+  }
+
+  renderFichaVisualFooter(item, heading = 'Imagen de respaldo y titularidad de la UF') {
+    const imgSrc = item?.thumbnailUrl || item?.mediaUrl || '';
+    const title = this.escAttr(item?.title || item?.id || 'UF');
+    return `
+      <div class="ficha-visual-wrap">
+        <div class="ad-section-title">${this.escAttr(heading)}</div>
+        ${imgSrc ? `<img class="ficha-visual-img" src="${this.escAttr(imgSrc)}" alt="${title}" loading="lazy" />` : ''}
+        <div class="ficha-trust-note">
+          <strong>Propiedad y gestión de la UF:</strong> Esta Unidad Fotográfica (UF) y sus derechos de propiedad permanecen bajo titularidad exclusiva del usuario y su cuenta. El usuario autoriza a <strong>JoubiPick</strong> a gestionar, indexar y valorar técnicamente la información inherente al Análisis Dimensional (<strong>AD</strong>) e <strong>IDU</strong> bajo privacidad por diseño (<code>geoExact: null</code>).
+        </div>
+      </div>
+    `;
   }
 
   renderAdDetailOverlay() {
@@ -1969,6 +1984,8 @@ export class ModalManager {
             <div>geoExact: <strong>null (aislado)</strong></div>
           </div>
         </div>
+
+        ${this.renderFichaVisualFooter(item, '7. Imagen de respaldo y titularidad de la UF')}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="sub-fn-btn primary-md" id="ad-analyze-ai-btn" style="flex:1;justify-content:center;">${src.aiAnalyzedAt ? 'Reanalizar IA' : 'Analizar con IA'}</button>
