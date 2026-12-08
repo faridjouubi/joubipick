@@ -32,6 +32,8 @@ export class ModalManager {
     onSelectLicense,
     onInspectCenter,
     onInspectCenterAd,
+    onAnalyzeItemWithAi,
+    onSaveAiConfig,
     onUploadClick,
     onCameraClick,
     onToggleSavedCp,
@@ -63,6 +65,8 @@ export class ModalManager {
     this.onSelectLicense = onSelectLicense;
     this.onInspectCenter = onInspectCenter;
     this.onInspectCenterAd = onInspectCenterAd;
+    this.onAnalyzeItemWithAi = onAnalyzeItemWithAi;
+    this.onSaveAiConfig = onSaveAiConfig;
     this.onUploadClick = onUploadClick;
     this.onCameraClick = onCameraClick;
     this.onToggleSavedCp = onToggleSavedCp;
@@ -247,6 +251,11 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="auth-card">
         <div class="auth-badge">📁 Galeria JoubiPick · ${userItems.length} UF analizada(s)</div>
+        ${(this.state.aiStatus?.running || (this.state.aiStatus?.pending || 0) > 0) ? `
+          <div style="font-size:0.72rem;background:#E8F0FE;color:#041E49;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+            🤖 Cola Visión IA: ${this.state.aiStatus.running ? `analizando "${this.escAttr(this.state.aiStatus.currentTitle || 'UF')}"` : 'en espera'} · ${this.state.aiStatus.processed || 0} listas · ${this.state.aiStatus.pending || 0} pendientes
+          </div>
+        ` : ''}
         <div class="auth-title">Carpeta Galeria JoubiPick y Cámara</div>
         <div class="auth-lead">
           Selecciona una carpeta del dispositivo o captura con tu cámara. Todas las imágenes (AD) pasan automáticamente
@@ -429,6 +438,13 @@ export class ModalManager {
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
             <span><strong>Consentimiento legal y mayoría de edad:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos y aceptar la privacidad por diseño (<code>geoExact: null</code>).</span>
           </label>
+          <div class="auth-check-row" style="flex-direction:column;align-items:stretch;gap:6px;background:var(--md-surface-2);padding:8px 10px;border-radius:10px;">
+            <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
+              <span><strong>Visión IA del usuario (Gemini):</strong> una sola aprobación inicial para analizar automáticamente toda tu galería en cola secuencial racionada (~1 foto cada 4 s) y extraer sujetos, objetos y rasgos (<code>hombre</code>, <code>lentes</code>, <code>barba</code>, <code>arbol</code>, etc.).</span>
+            </label>
+            <input id="inp-auth-ai-key" type="password" class="entry-input" style="font-size:0.75rem;padding:7px 10px;" placeholder="Tu clave API de Google Gemini (AIza...)" value="${this.escAttr(this.state.aiConfig?.apiKey || '')}" />
+          </div>
         </div>
 
         <button type="button" class="sub-fn-btn" id="btn-auth-toggle-details">
@@ -480,6 +496,8 @@ export class ModalManager {
       const cloudBackupSync = Boolean(document.getElementById('chk-auth-cloud')?.checked);
       const locationGeo = Boolean(document.getElementById('chk-auth-geo')?.checked);
       const adultLegalConsentConfirmed = Boolean(document.getElementById('chk-auth-legal')?.checked);
+      const aiEnabled = Boolean(document.getElementById('chk-auth-ai')?.checked);
+      const aiApiKey = String(document.getElementById('inp-auth-ai-key')?.value || '').trim();
       if (!localVault || !adultLegalConsentConfirmed) {
         this.onShowToast?.('Marca la bóveda Galeria JoubiPick y el consentimiento legal para continuar');
         return;
@@ -489,7 +507,8 @@ export class ModalManager {
         localVault,
         cloudBackupSync,
         locationGeo,
-        adultLegalConsentConfirmed
+        adultLegalConsentConfirmed,
+        aiVision: { enabled: aiEnabled, apiKey: aiApiKey }
       });
       this.close();
       if (triggerUpload) this.onUploadClick?.();
@@ -1760,12 +1779,13 @@ export class ModalManager {
           <div class="ad-section-title">1. Origen y archivo (sourceMetadata)</div>
           <div class="ad-kv-grid">
             <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
-            <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.4')}</strong></div>
+            <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.5')}</strong></div>
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
-            <div>Origen fecha: <strong>${this.escAttr(src.dateOrigin || 'ingesta')}</strong></div>
+            <div>Visión IA: <strong>${src.aiAnalyzedAt ? this.escAttr(src.aiModel || 'gemini') : 'Pendiente'}</strong></div>
           </div>
+          ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
         </div>
 
         <div class="ad-section">
@@ -1824,7 +1844,8 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn primary-md" id="ad-copy-json-btn" style="flex:1;justify-content:center;">Copiar JSON</button>
+          <button type="button" class="sub-fn-btn primary-md" id="ad-analyze-ai-btn" style="flex:1;justify-content:center;">${src.aiAnalyzedAt ? 'Reanalizar IA' : 'Analizar con IA'}</button>
+          <button type="button" class="sub-fn-btn" id="ad-copy-json-btn" style="width:auto;padding:8px 12px;">Copiar JSON</button>
           ${this.adReturnOverlay !== '6d' ? '<button type="button" class="sub-fn-btn" id="ad-open-6d-btn" style="width:auto;padding:8px 12px;">Ver 6D</button>' : ''}
           <button type="button" class="sub-fn-btn" id="ad-back-btn" style="width:auto;padding:8px 12px;">Volver</button>
         </div>
@@ -1833,6 +1854,11 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('ad-analyze-ai-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onAnalyzeItemWithAi?.(item);
+    });
 
     document.getElementById('ad-copy-json-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();

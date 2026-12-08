@@ -14,6 +14,7 @@ import {
   computeLatticeCellPosition
 } from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
+import { getAiVisionConfig, saveAiVisionConfig, isAiVisionReady, AiVisionQueue } from './services/aiVision.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -526,6 +527,107 @@ function getFilteredItems() {
   return getFilterResult().items;
 }
 
+let aiRefreshTimer = null;
+function scheduleAiCanvasRefresh() {
+  if (aiRefreshTimer) return;
+  aiRefreshTimer = setTimeout(() => {
+    aiRefreshTimer = null;
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+    refreshCanvas();
+  }, 2500);
+}
+
+const aiQueue = new AiVisionQueue({
+  onItemAnalyzed: async (targetItem, aiRes) => {
+    const idx = baseCatalog.findIndex((it) => it.id === targetItem.id);
+    if (idx === -1) return;
+    const item = baseCatalog[idx];
+
+    const tagMap = new Map();
+    for (const t of aiRes.tags || []) {
+      if (t?.termino) tagMap.set(t.termino, Number(t.peso) || 0.75);
+    }
+    for (const raw of item.tags || []) {
+      const term = normalizeAtomicTermLocal(typeof raw === 'string' ? raw : raw?.termino);
+      if (!term || isNonContentWord(term) || isHashOrGarbageToken(term) || /^\d+$/.test(term)) continue;
+      const w = Number(typeof raw === 'object' ? raw?.peso : 0.7) || 0.7;
+      if (!tagMap.has(term) || w > tagMap.get(term)) tagMap.set(term, w);
+    }
+    const mergedTags = Array.from(tagMap.entries())
+      .map(([termino, peso]) => ({ termino, peso: Number(peso.toFixed(2)) }))
+      .sort((a, b) => b.peso - a.peso)
+      .slice(0, 180);
+
+    const macro = item.geografia?.macro || {};
+    const geoTerms = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean);
+    const byDim = classifyAtomicTagsByDimension(mergedTags, geoTerms, []);
+
+    const prevDims = item.dimensions || {};
+    const aiDims = aiRes.dimensions || {};
+    const blend = (a, b) => Number((0.7 * (Number(a) || 0) + 0.3 * (Number(b) || 0)).toFixed(2));
+    const tecnicaVal = Number((prevDims.tecnica ?? aiDims.tecnica ?? 0.5).toFixed(2));
+    const nextDims = {
+      social: blend(aiDims.social, prevDims.social),
+      tecnica: tecnicaVal,
+      artistica: blend(aiDims.artistica, prevDims.artistica),
+      comercial: blend(aiDims.comercial, prevDims.comercial),
+      cultural: blend(aiDims.cultural, prevDims.cultural),
+      control: Number(Math.max(Number(prevDims.control ?? 0), Number(aiDims.control ?? 0)).toFixed(2))
+    };
+
+    const weightedSum = 0.15 * nextDims.social + 0.25 * nextDims.tecnica + 0.25 * nextDims.artistica + 0.15 * nextDims.comercial + 0.20 * nextDims.cultural;
+    const rawOmega = weightedSum - 2.0 * nextDims.control;
+    const omega = Number(Math.max(0, nextDims.tecnica < 0.35 ? Math.min(rawOmega, 0.5) : rawOmega).toFixed(4));
+    const jpk = Number((500 * Math.pow(omega, 1.5)).toFixed(2));
+    const vfUsd = Number((jpk * 0.05).toFixed(2));
+
+    const updated = new IDU({
+      ...item,
+      tags: mergedTags,
+      atomicTagsByDimension: byDim,
+      atomicTagsCount: mergedTags.length,
+      dimensions: nextDims,
+      omega,
+      jpk,
+      vfUsd,
+      sourceMetadata: {
+        ...(item.sourceMetadata || {}),
+        aiAnalyzedAt: aiRes.analyzedAt,
+        aiModel: aiRes.model,
+        aiDescription: aiRes.description || ''
+      }
+    });
+    updated.isUserUpload = true;
+    updated.sourceSignature = item.sourceSignature;
+    baseCatalog[idx] = updated;
+    await saveVaultItem(updated);
+
+    if (modals.currentCardItem?.id === updated.id) {
+      modals.currentCardItem = updated;
+      if (modals.activeOverlay === 'adDetail' || modals.activeOverlay === '6d') modals.render();
+    }
+    scheduleAiCanvasRefresh();
+  },
+  onStatusChange: (status) => {
+    modals.setState({ aiStatus: status, aiConfig: getAiVisionConfig() });
+    if (modals.activeOverlay === 'vault' || modals.activeOverlay === 'adDetail') {
+      modals.render();
+    }
+  },
+  onAuthError: () => {
+    showToast('Clave API de Visión IA inválida o sin permiso · revisa Autorizaciones');
+  }
+});
+
+function enqueuePendingAiGallery() {
+  if (!isAiVisionReady()) return 0;
+  const pending = baseCatalog.filter(
+    (it) => Boolean(it.isUserUpload) && !it.sourceMetadata?.aiAnalyzedAt && Boolean(it.thumbnailUrl || it.mediaUrl)
+  );
+  if (pending.length === 0) return 0;
+  return aiQueue.enqueue(pending);
+}
+
 const modals = new ModalManager({
   floatingLayer: floatingLayerEl,
   btnMenu: document.getElementById('btn-bottom-menu'),
@@ -618,6 +720,21 @@ const modals = new ModalManager({
   onInspectCenterAd: () => {
     const center = canvas.getCenterFocalItem();
     if (center) modals.openAdDetail(center, 'menu');
+  },
+  onAnalyzeItemWithAi: (item) => {
+    if (!item) return;
+    if (!isAiVisionReady()) {
+      modals.open('auth');
+      showToast('Ingresa y aprueba tu clave API de Gemini una sola vez para activar Visión IA');
+      return;
+    }
+    aiQueue.enqueue([item], { priorityFirst: true });
+    showToast(`En cola prioritaria de Visión IA: ${item.title || item.id}`);
+  },
+  onSaveAiConfig: (patch) => {
+    const next = saveAiVisionConfig(patch);
+    modals.setState({ aiConfig: next });
+    if (isAiVisionReady(next)) enqueuePendingAiGallery();
   },
   onUploadClick: async () => {
     if (!currentConsent?.accepted) {
@@ -712,6 +829,17 @@ const modals = new ModalManager({
   onApproveConsent: async (consentPayload) => {
     currentConsent = await saveConsent(consentPayload);
     currentVaultInfo = await ensureVaultFolder();
+    if (consentPayload.aiVision) {
+      const prevCfg = getAiVisionConfig();
+      const apiKey = String(consentPayload.aiVision.apiKey || prevCfg.apiKey || '').trim();
+      const enabled = Boolean(consentPayload.aiVision.enabled && apiKey.length >= 10);
+      const nextAi = saveAiVisionConfig({
+        enabled,
+        approvedOnce: enabled ? true : prevCfg.approvedOnce,
+        apiKey
+      });
+      modals.setState({ aiConfig: nextAi });
+    }
     let geoMsg = '';
     if (consentPayload.locationGeo) {
       const geoRes = await requestDeviceLocationAuthorization();
@@ -719,12 +847,15 @@ const modals = new ModalManager({
       if (geoRes.status === 'granted') {
         geoMsg = ' · GPS relativo activo';
         reevaluateLegacyItems();
+  enqueuePendingAiGallery();
       } else if (geoRes.status === 'insecure_http') {
         geoMsg = ' · GPS navegador requiere HTTPS/APK (usando EXIF / mapa / zona)';
       }
     }
     modals.setState({ consent: currentConsent, vaultInfo: currentVaultInfo, geoStatus: currentGeoStatus });
-    showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}`);
+    const queuedAi = enqueuePendingAiGallery();
+    const aiMsg = queuedAi > 0 ? ` · Cola Visión IA: ${queuedAi} UF` : '';
+    showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}${aiMsg}`);
   },
   onExportVaultBackup: async () => {
     const count = await exportVaultBackup();
@@ -1096,6 +1227,8 @@ function refreshCanvas() {
     gpCount: savedCpIds.size,
     gpOwnCount: baseCatalog.filter((it) => it.isUserUpload && savedCpIds.has(it.id)).length,
     gpDemoCount: baseCatalog.filter((it) => !it.isUserUpload && savedCpIds.has(it.id)).length,
+    aiConfig: getAiVisionConfig(),
+    aiStatus: aiQueue.getStatus(),
     storageUsedBytes: storageStats.source === 'dispositivo' ? storageStats.usedBytes : (storageStats.galleryBytes || 0),
     storageQuotaBytes: storageStats.quotaBytes,
     storageSource: storageStats.source,
@@ -1337,6 +1470,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
 
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
+  enqueuePendingAiGallery();
   const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
   if (focusTarget) canvas.focusOn(focusTarget);
   saveSessionNow();
@@ -1671,6 +1805,7 @@ async function bootstrap() {
   }
 
   reevaluateLegacyItems();
+  enqueuePendingAiGallery();
 
   // Auto-sincronizar carpeta nativa /Pictures/Galeria JoubiPick (APK) o carpeta web vinculada al entrar
   const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
