@@ -231,10 +231,9 @@ export class MapExplorer {
 
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
-      maxZoom: 20,
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
     }).addTo(this.map);
 
     this.hubLayer = L.layerGroup().addTo(this.map);
@@ -305,7 +304,9 @@ export class MapExplorer {
       const zoom = this.map ? this.map.getZoom() : 3;
       const bounds = this.map ? this.map.getBounds()?.pad(0.25) : null;
       const showThumbnails = zoom >= 12;
-      const dotRadius = zoom <= 5 ? 2.8 : zoom <= 8 ? 3.8 : 5;
+      const dotRadius = zoom <= 5 ? 3.2 : zoom <= 8 ? 4.2 : 5.2;
+      const occupiedCells = new Set();
+      const cellPx = zoom <= 6 ? 16 : 14;
       let thumbCount = 0;
 
       for (let idx = 0; idx < this.allItems.length; idx++) {
@@ -319,6 +320,12 @@ export class MapExplorer {
         if (bounds && !bounds.contains([coords.lat, coords.lng])) continue;
 
         if (!showThumbnails || thumbCount >= 160) {
+          if (this.map && !showThumbnails) {
+            const pt = this.map.latLngToContainerPoint([coords.lat, coords.lng]);
+            const cellKey = `${Math.floor(pt.x / cellPx)}_${Math.floor(pt.y / cellPx)}`;
+            if (occupiedCells.has(cellKey)) continue;
+            occupiedCells.add(cellKey);
+          }
           const pointColor = isGp ? '#FBBF24' : '#22D3EE';
           const dot = L.circleMarker([coords.lat, coords.lng], {
             radius: dotRadius,
