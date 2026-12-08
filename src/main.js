@@ -1020,7 +1020,61 @@ const canvas = new Canvas(
   }
 );
 
+/** Elimina de GP / CP los ids que ya no existen en el catálogo (fotos borradas o lotes reemplazados). */
+function pruneSavedCpIds() {
+  if (!Array.isArray(baseCatalog) || baseCatalog.length === 0) return 0;
+  const valid = new Set();
+  for (const it of baseCatalog) {
+    if (it.id) valid.add(it.id);
+    if (it.iduId) valid.add(it.iduId);
+  }
+  let removed = 0;
+  for (const id of Array.from(savedCpIds)) {
+    if (!valid.has(id)) {
+      savedCpIds.delete(id);
+      removed++;
+    }
+  }
+  if (removed > 0) persistSavedCpIds(savedCpIds);
+  return removed;
+}
+
+let storageStats = { usedBytes: 0, quotaBytes: 2 * 1024 * 1024 * 1024, source: 'estimado', stamp: 0 };
+
+function estimateGalleryBytes() {
+  let bytes = 0;
+  for (const it of baseCatalog) {
+    if (!it.isUserUpload) continue;
+    const u = String(it.thumbnailUrl || '');
+    bytes += u.startsWith('data:') ? Math.round(u.length * 0.75) : 0;
+    bytes += Number(it.fileSizeBytes || it.sizeBytes || 0) || 0;
+  }
+  return bytes;
+}
+
+function refreshStorageStats() {
+  const galleryBytes = estimateGalleryBytes();
+  const now = Date.now();
+  if (now - storageStats.stamp < 15000) {
+    storageStats = { ...storageStats, galleryBytes };
+    return;
+  }
+  storageStats = { ...storageStats, galleryBytes, stamp: now };
+  if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+    navigator.storage.estimate().then((est) => {
+      const usage = Number(est?.usage) || 0;
+      const quota = Number(est?.quota) || 0;
+      if (quota > 0) {
+        storageStats = { ...storageStats, usedBytes: usage, quotaBytes: quota, source: 'dispositivo', stamp: Date.now() };
+        modals.setState({ storageUsedBytes: usage, storageQuotaBytes: quota, storageSource: 'dispositivo' });
+      }
+    }).catch(() => {});
+  }
+}
+
 function refreshCanvas() {
+  pruneSavedCpIds();
+  refreshStorageStats();
   const filterRes = getFilterResult();
   const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
@@ -1036,6 +1090,9 @@ function refreshCanvas() {
     textQuery,
     selectedGeo,
     gpCount: savedCpIds.size,
+    storageUsedBytes: storageStats.source === 'dispositivo' ? storageStats.usedBytes : (storageStats.galleryBytes || 0),
+    storageQuotaBytes: storageStats.quotaBytes,
+    storageSource: storageStats.source,
     userUploadCount,
     consent: currentConsent,
     vaultInfo: currentVaultInfo,
@@ -1527,6 +1584,7 @@ async function bootstrap() {
   }
 
   baseCatalog = mergedRaw.map((raw) => new IDU(raw));
+  pruneSavedCpIds();
 
   // Todo archivo en Galeria JoubiPick integra automáticamente la GP (y GFU/UFI según visibilidad)
   let gpUpdated = false;

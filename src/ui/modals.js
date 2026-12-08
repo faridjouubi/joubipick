@@ -683,8 +683,12 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
 
     const gpCount = this.state.gpCount || 0;
-    const usedMb = gpCount * 4.2;
-    const pct = Math.min(100, Math.round((usedMb / 2048) * 100));
+    const usedBytes = Number(this.state.storageUsedBytes) || 0;
+    const quotaBytes = Number(this.state.storageQuotaBytes) || 2 * 1024 * 1024 * 1024;
+    const pctRaw = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
+    const pct = pctRaw > 0 && pctRaw < 1 ? '<1' : String(Math.min(100, Math.round(pctRaw)));
+    const fmtSize = (b) => (b >= 1024 * 1024 * 1024 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`);
+    const usageDetail = `${fmtSize(usedBytes)} de ${fmtSize(quotaBytes)}`;
     const planText = PROFILE_LABELS[this.userProfile] || 'JoubiPick Inicial (PI)';
 
     stack.innerHTML = `
@@ -716,7 +720,7 @@ export class ModalManager {
         <div class="g1-mini-card">
           <div class="g1-mini-title">Almacenamiento</div>
           <div class="g1-ring">${pct}% uso</div>
-          <div class="g1-mini-sub">${gpCount} UF en GP / CP</div>
+          <div class="g1-mini-sub">${gpCount} UF en GP / CP · ${usageDetail}</div>
           <button type="button" class="g1-link-btn" id="g1-view-gp">Ver</button>
         </div>
 
