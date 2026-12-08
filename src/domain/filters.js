@@ -148,53 +148,99 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
 }
 
 /**
- * Índice determinista en espiral cuadrada sobre la malla infinita:
- * ubica la mejor coincidencia en (0, 0) y recorre cada anillo alrededor sin
- * repetir ni espejar fotos mientras existan UF disponibles en la cadena semántica.
+ * Distribución por RETÍCULA PERIÓDICA ÓPTIMA (lattice).
+ *
+ * La foto de cada celda (row, col) es  v = (row·s + col) mod N,  donde N = fotos únicas.
+ * Una misma v se repite solo en los vectores (dr, dc) con dr·s + dc ≡ 0 (mod N): una
+ * retícula regular de repeticiones. Se elige el paso `s` que MAXIMIZA la distancia física
+ * mínima entre repeticiones (estructura tipo "punto de Fibonacci"), usando la geometría
+ * real de la malla (paso 170×136 px y media columna de desfase en filas impares).
+ *
+ * Para conservar la curaduría (las más coincidentes al centro), cada v se ordena por la
+ * distancia a (0,0) de su representante más cercano al origen: la mejor foto queda en el
+ * centro, y cada foto aparece exactamente UNA vez en el bloque de N celdas que rodea el
+ * foco; fuera de ese bloque reaparece espaciada de forma regular y continua (infinito).
  */
-function spiralPosition(r, c) {
-  if (r === 0 && c === 0) return 0;
-  const k = Math.max(Math.abs(r), Math.abs(c));
-  const ringStart = (2 * k - 1) * (2 * k - 1);
-  let offset = 0;
-  if (c === k && r > -k) {
-    offset = r + k - 1;
-  } else if (r === k && c < k) {
-    offset = 2 * k + (k - 1 - c);
-  } else if (c === -k && r < k) {
-    offset = 4 * k + (k - 1 - r);
-  } else {
-    offset = 6 * k + (c + k - 1);
+const LATTICE_CACHE = new Map();
+
+function physicalCellDistance(dr, dc) {
+  const dy = dr * MOSAIC_STEP_Y;
+  const base = dc * MOSAIC_STEP_X;
+  if (Math.abs(dr) % 2 === 0) return Math.hypot(base, dy);
+  const half = MOSAIC_STEP_X * 0.5;
+  return Math.hypot(Math.min(Math.abs(base - half), Math.abs(base + half)), dy);
+}
+
+function minRepeatDistance(s, n, maxRows) {
+  let best = Infinity;
+  for (let dr = 1; dr <= maxRows; dr++) {
+    const dc0 = (((-dr * s) % n) + n) % n;
+    const d = Math.min(physicalCellDistance(dr, dc0), physicalCellDistance(dr, dc0 - n));
+    if (d < best) best = d;
   }
-  return ringStart + offset;
+  return Math.min(best, physicalCellDistance(0, n));
+}
+
+function buildLatticeTable(n) {
+  const maxRows = Math.max(2, Math.min(n - 1, Math.ceil(Math.sqrt(n)) * 2 + 4));
+  const golden = Math.round(n * 0.6180339887);
+  const candidates = [];
+  if (n <= 6000) {
+    for (let s = 1; s < n; s++) candidates.push(s);
+  } else {
+    for (let s = Math.max(1, golden - 400); s <= Math.min(n - 1, golden + 400); s++) candidates.push(s);
+  }
+
+  let bestS = 1;
+  let bestScore = -1;
+  for (const s of candidates) {
+    const score = minRepeatDistance(s, n, maxRows);
+    if (score > bestScore + 1e-9) {
+      bestScore = score;
+      bestS = s;
+    }
+  }
+
+  const half = n / 2;
+  const homes = new Array(n);
+  for (let v = 0; v < n; v++) {
+    let bestD = Infinity;
+    let bestAng = 0;
+    for (let r = -maxRows; r <= maxRows; r++) {
+      const c0 = (((v - r * bestS) % n) + n) % n;
+      const c = c0 > half ? c0 - n : c0;
+      const x = c * MOSAIC_STEP_X + (Math.abs(r) % 2 === 1 ? MOSAIC_STEP_X * 0.5 : 0);
+      const y = r * MOSAIC_STEP_Y;
+      const d = Math.hypot(x, y);
+      if (d < bestD - 1e-9) {
+        bestD = d;
+        bestAng = Math.atan2(y, x);
+      }
+    }
+    homes[v] = { v, d: bestD, ang: bestAng };
+  }
+  homes.sort((a, b) => (a.d - b.d) || (a.ang - b.ang) || (a.v - b.v));
+  const rank = new Int32Array(n);
+  for (let i = 0; i < n; i++) rank[homes[i].v] = i;
+  return { s: bestS, rank, minRepeatPx: bestScore };
+}
+
+export function getLatticeInfo(poolLength) {
+  const n = Math.max(1, Math.trunc(Number(poolLength) || 1));
+  if (!LATTICE_CACHE.has(n)) {
+    if (LATTICE_CACHE.size >= 6) LATTICE_CACHE.delete(LATTICE_CACHE.keys().next().value);
+    LATTICE_CACHE.set(n, n <= 1 ? { s: 1, rank: new Int32Array(1), minRepeatPx: Infinity } : buildLatticeTable(n));
+  }
+  return LATTICE_CACHE.get(n);
 }
 
 export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
   if (poolLength <= 1) return 0;
   const r = Math.trunc(Number(row) || 0);
   const c = Math.trunc(Number(col) || 0);
-
-  const spiralPos = spiralPosition(r, c);
-  if (spiralPos < poolLength) return spiralPos;
-
-  // Reaparición solo cuando la espiral agota el catálogo: se continúa con una malla
-  // de paso áureo (vecinos distintos, repeticiones lo más lejos posible) evitando
-  // además igualar a cualquier vecino que aún pertenezca a la primera pasada única.
-  const stepV = Math.max(2, Math.round(poolLength * 0.6180339887));
-  const stepH = Math.max(1, Math.round(poolLength * 0.2360679775));
-  let v = (((r * stepV + c * stepH) % poolLength) + poolLength) % poolLength;
-  for (let tries = 0; tries < poolLength; tries++) {
-    let clash = false;
-    for (let dr = -1; dr <= 1 && !clash; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
-        if (dr === 0 && dc === 0) continue;
-        if (spiralPosition(r + dr, c + dc) === v) { clash = true; break; }
-      }
-    }
-    if (!clash) break;
-    v = (v + 1) % poolLength;
-  }
-  return v;
+  const { s, rank } = getLatticeInfo(poolLength);
+  const v = (((r * s + c) % poolLength) + poolLength) % poolLength;
+  return rank[v];
 }
 
 export const MOSAIC_STEP_X = 170;
