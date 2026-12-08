@@ -634,13 +634,26 @@ const aiQueue = new AiVisionQueue({
 });
 
 function enqueuePendingAiGallery() {
-  if (!isAiVisionReady()) return 0;
+  if (!isAiVisionReady() || aiQueue.userPaused) return 0;
   const pending = baseCatalog.filter(
     (it) => Boolean(it.isUserUpload) && !it.sourceMetadata?.aiAnalyzedAt && Boolean(it.thumbnailUrl || it.mediaUrl)
   );
   if (pending.length === 0) return 0;
   return aiQueue.enqueue(pending);
 }
+
+window.addEventListener('online', () => {
+  if (isAiVisionReady() && !aiQueue.userPaused) {
+    aiQueue.pausedReason = null;
+    enqueuePendingAiGallery();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && isAiVisionReady() && !aiQueue.userPaused) {
+    enqueuePendingAiGallery();
+  }
+});
 
 const modals = new ModalManager({
   floatingLayer: floatingLayerEl,
@@ -755,6 +768,23 @@ const modals = new ModalManager({
     const next = saveAiVisionConfig(patch);
     modals.setState({ aiConfig: next });
     if (isAiVisionReady(next)) enqueuePendingAiGallery();
+  },
+  onToggleAiQueue: () => {
+    if (!isAiVisionReady()) {
+      modals.open('auth');
+      return;
+    }
+    if (aiQueue.userPaused || aiQueue.pausedReason) {
+      aiQueue.resume();
+      enqueuePendingAiGallery();
+      showToast('Cola Visión IA reanudada');
+    } else if (aiQueue.running || aiQueue.queue.length > 0) {
+      aiQueue.pause();
+      showToast('Cola Visión IA en pausa');
+    } else {
+      const queued = enqueuePendingAiGallery();
+      showToast(queued > 0 ? `Visión IA encolando ${queued} UF pendientes` : 'Todas las UF ya tienen análisis IA');
+    }
   },
   onUploadClick: async () => {
     if (!currentConsent?.accepted) {

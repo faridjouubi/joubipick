@@ -35,6 +35,7 @@ export class ModalManager {
     onInspectCenterAd,
     onAnalyzeItemWithAi,
     onSaveAiConfig,
+    onToggleAiQueue,
     onUploadClick,
     onCameraClick,
     onToggleSavedCp,
@@ -68,6 +69,7 @@ export class ModalManager {
     this.onInspectCenterAd = onInspectCenterAd;
     this.onAnalyzeItemWithAi = onAnalyzeItemWithAi;
     this.onSaveAiConfig = onSaveAiConfig;
+    this.onToggleAiQueue = onToggleAiQueue;
     this.onUploadClick = onUploadClick;
     this.onCameraClick = onCameraClick;
     this.onToggleSavedCp = onToggleSavedCp;
@@ -252,11 +254,45 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="auth-card">
         <div class="auth-badge">📁 Galeria JoubiPick · ${userItems.length} UF analizada(s)</div>
-        ${(this.state.aiStatus?.running || (this.state.aiStatus?.pending || 0) > 0) ? `
-          <div style="font-size:0.72rem;background:#E8F0FE;color:#041E49;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-            🤖 Cola Visión IA: ${this.state.aiStatus.running ? `analizando "${this.escAttr(this.state.aiStatus.currentTitle || 'UF')}"` : 'en espera'} · ${this.state.aiStatus.processed || 0} listas · ${this.state.aiStatus.pending || 0} pendientes
-          </div>
-        ` : ''}
+        ${(() => {
+          const cfg = this.state.aiConfig || {};
+          const st = this.state.aiStatus || {};
+          const ready = Boolean(cfg.enabled && cfg.approvedOnce && String(cfg.apiKey || '').trim().length >= 10);
+          if (!ready) {
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF7E0;color:#5F4300;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+                <span>🤖 Visión IA pendiente de clave única</span>
+                <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Activar IA</button>
+              </div>
+            `;
+          }
+          if (st.running || (st.pending || 0) > 0 || st.pausedReason) {
+            const label = st.pausedReason === 'offline'
+              ? 'En pausa (sin red)'
+              : st.pausedReason === 'quota_wait'
+                ? 'En espera de cuota'
+                : st.pausedReason === 'user_paused'
+                  ? 'En pausa'
+                  : st.running
+                    ? `Analizando "${this.escAttr(st.currentTitle || 'UF')}"`
+                    : 'En cola';
+            const btnLabel = (st.userPaused || st.pausedReason) ? 'Reanudar' : 'Pausar';
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#E8F0FE;color:#041E49;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+                <span>🤖 ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.</span>
+                <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">${btnLabel}</button>
+              </div>
+            `;
+          }
+          if (userItems.length > 0) {
+            return `
+              <div style="font-size:0.71rem;background:#E6F4EA;color:#0D652D;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+                ✓ Visión IA activa (${userItems.filter((x) => x.sourceMetadata?.aiAnalyzedAt).length}/${userItems.length} UF con IA)
+              </div>
+            `;
+          }
+          return '';
+        })()}
         <div class="auth-title">Carpeta Galeria JoubiPick y Cámara</div>
         <div class="auth-lead">
           Selecciona una carpeta del dispositivo o captura con tu cámara. Todas las imágenes (AD) pasan automáticamente
@@ -393,6 +429,10 @@ export class ModalManager {
       });
     });
 
+    document.getElementById('vault-ai-action-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onToggleAiQueue?.();
+    });
     document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onExportVaultBackup?.();

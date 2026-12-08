@@ -246,6 +246,9 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
   if (!textOut) throw Object.assign(new Error('empty_ai_response'), { code: 'empty_ai_response' });
 
   const parsed = parseAiVisionPayload(textOut);
+  if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
+    throw Object.assign(new Error('insufficient_ai_tags'), { code: 'insufficient_ai_tags' });
+  }
   return {
     ...parsed,
     model,
@@ -261,6 +264,7 @@ export class AiVisionQueue {
     this.queue = [];
     this.queuedIds = new Set();
     this.running = false;
+    this.userPaused = false;
     this.pausedReason = null;
     this.currentId = null;
     this.currentTitle = '';
@@ -271,6 +275,7 @@ export class AiVisionQueue {
   getStatus() {
     return {
       running: this.running,
+      userPaused: this.userPaused,
       pending: this.queue.length,
       processed: this.processed,
       failed: this.failed,
@@ -278,6 +283,19 @@ export class AiVisionQueue {
       currentTitle: this.currentTitle,
       pausedReason: this.pausedReason
     };
+  }
+
+  pause() {
+    this.userPaused = true;
+    this.pausedReason = 'user_paused';
+    this.emitStatus();
+  }
+
+  resume() {
+    this.userPaused = false;
+    this.pausedReason = null;
+    this.emitStatus();
+    this.kick();
   }
 
   emitStatus() {
@@ -321,7 +339,7 @@ export class AiVisionQueue {
   }
 
   async kick() {
-    if (this.running) return;
+    if (this.running || this.userPaused) return;
     const cfg = getAiVisionConfig();
     if (!isAiVisionReady(cfg) || this.queue.length === 0) return;
 
@@ -330,6 +348,14 @@ export class AiVisionQueue {
     this.emitStatus();
 
     while (this.queue.length > 0) {
+      if (this.userPaused) {
+        this.pausedReason = 'user_paused';
+        break;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        this.pausedReason = 'offline';
+        break;
+      }
       const liveCfg = getAiVisionConfig();
       if (!isAiVisionReady(liveCfg)) {
         this.pausedReason = 'not_configured';
@@ -365,12 +391,32 @@ export class AiVisionQueue {
             this.emitStatus();
             return;
           }
-          if (err?.code === 'rate_limited' && attempts < 2) {
-            const backoff = Math.max(12000, Number(err.retryAfterMs) || 16000);
-            this.pausedReason = 'rate_limit_wait';
+          if (err?.code === 'rate_limited') {
+            if (attempts < 2) {
+              const backoff = Math.max(15000, Number(err.retryAfterMs) || 20000);
+              this.pausedReason = 'rate_limit_wait';
+              this.emitStatus();
+              await new Promise((r) => setTimeout(r, backoff));
+              this.pausedReason = null;
+            } else {
+              this.queue.unshift(item);
+              this.queuedIds.add(item.id);
+              this.pausedReason = 'quota_wait';
+              this.running = false;
+              this.currentId = null;
+              this.currentTitle = '';
+              this.emitStatus();
+              return;
+            }
+          } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            this.queue.unshift(item);
+            this.queuedIds.add(item.id);
+            this.pausedReason = 'offline';
+            this.running = false;
+            this.currentId = null;
+            this.currentTitle = '';
             this.emitStatus();
-            await new Promise((r) => setTimeout(r, backoff));
-            this.pausedReason = null;
+            return;
           } else {
             this.failed++;
             done = true;
