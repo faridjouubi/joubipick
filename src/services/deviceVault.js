@@ -141,7 +141,9 @@ export async function saveVaultItem(item) {
     baseW: Number(item.baseW) || 185,
     baseH: Number(item.baseH) || 140,
     sourceSignature: item.sourceSignature || null,
+    sourceMetadata: item.sourceMetadata || null,
     technicalBreakdown: item.technicalBreakdown || null,
+    compositionMetrics: item.compositionMetrics || null,
     technicalCapApplied: Boolean(item.technicalCapApplied),
     rot: Number(item.rot) || 0,
     clusterKc: Number(item.clusterKc) || 1,
@@ -669,9 +671,9 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   const resSharpCap = resolucion < 0.50 ? (0.58 + 0.60 * resolucion) : 1.0;
   const nitidez = clamp01Local(rawNitidez * resSharpCap);
 
-  // 4. Limpieza de ruido e integridad de captura (20%) — detecta franjas opuestas reales, no cielos claros
+  // 4. Limpieza de ruido e integridad de captura (20%) — tolera texturas finas (follaje/trama) sin caer a 0%
   const avgFlatNoise = flatCount > 20 ? flatNoiseSum / flatCount : 2.5;
-  const noiseScore = clamp01Local(1 - Math.max(0, avgFlatNoise - 2.2) / 9.5);
+  const noiseScore = Math.max(0.15, clamp01Local(1 - Math.max(0, avgFlatNoise - 3.2) / 14.5));
 
   const checkFlatBorder = (startX, endX, startY, endY) => {
     let dark = 0;
@@ -876,7 +878,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.4',
+      calibrationVersion: 'v3.5',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

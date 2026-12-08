@@ -83,6 +83,7 @@ export class IDU {
     this.omega = data.omega ?? 0.5;
     this.technicalCapApplied = Boolean(data.technicalCapApplied);
     this.technicalBreakdown = data.technicalBreakdown || null;
+    this.compositionMetrics = data.compositionMetrics || null;
     this.jpk = data.jpk ?? null;
     this.vfUsd = data.vfUsd ?? null;
     this.baseVfUsd = data.baseVfUsd ?? null;
