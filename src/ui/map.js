@@ -225,18 +225,24 @@ export class MapExplorer {
 
     this.map = L.map(this.mapHost, {
       zoomControl: false,
-      attributionControl: true
+      attributionControl: true,
+      preferCanvas: true
     }).setView([15, -35], 3);
 
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
+      maxZoom: 20,
+      attribution: '&copy; OpenStreetMap &copy; CARTO'
     }).addTo(this.map);
 
     this.hubLayer = L.layerGroup().addTo(this.map);
     this.atlasLayer = L.layerGroup().addTo(this.map);
+
+    this.map.on('zoomend moveend', () => {
+      if (this.mode === 'atlas') this.renderAtlasMarkers();
+    });
 
     this.map.on('click', async (e) => {
       this.suggestionsEl.style.display = 'none';
@@ -296,13 +302,45 @@ export class MapExplorer {
     const showEvents = this.atlasFilter === 'all' || this.atlasFilter === 'events';
 
     if (showUf) {
-      this.allItems.forEach((item, idx) => {
+      const zoom = this.map ? this.map.getZoom() : 3;
+      const bounds = this.map ? this.map.getBounds()?.pad(0.25) : null;
+      const showThumbnails = zoom >= 12;
+      const dotRadius = zoom <= 5 ? 2.8 : zoom <= 8 ? 3.8 : 5;
+      let thumbCount = 0;
+
+      for (let idx = 0; idx < this.allItems.length; idx++) {
+        const item = this.allItems[idx];
         const isGp = this.savedIds.has(item.id);
-        if (this.atlasFilter === 'gp' && !isGp) return;
+        if (this.atlasFilter === 'gp' && !isGp) continue;
         const thumb = item.thumbnailUrl || item.mediaUrl;
-        if (!thumb) return;
+        if (!thumb) continue;
 
         const coords = resolveMacroCoordinates(item, idx);
+        if (bounds && !bounds.contains([coords.lat, coords.lng])) continue;
+
+        if (!showThumbnails || thumbCount >= 160) {
+          const pointColor = isGp ? '#FBBF24' : '#22D3EE';
+          const dot = L.circleMarker([coords.lat, coords.lng], {
+            radius: dotRadius,
+            color: '#0D1117',
+            weight: 1,
+            opacity: 0.9,
+            fillColor: pointColor,
+            fillOpacity: 0.92
+          });
+          dot.on('click', (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            if (zoom < 12) {
+              this.map.flyTo([coords.lat, coords.lng], 13, { duration: 0.6 });
+            } else {
+              this.onSelectIdu?.(item);
+            }
+          });
+          dot.addTo(this.atlasLayer);
+          continue;
+        }
+
+        thumbCount++;
         const icon = L.divIcon({
           className: 'atlas-marker-wrap',
           html: `<div class="atlas-thumb-marker ${isGp ? 'is-gp' : ''}" title="${item.title || item.id}"><img src="${thumb}" alt="${item.title || ''}" /></div>`,
@@ -316,7 +354,13 @@ export class MapExplorer {
           this.onSelectIdu?.(item);
         });
         marker.addTo(this.atlasLayer);
-      });
+      }
+
+      if (this.hintEl && !this.activeDetail) {
+        this.hintEl.textContent = showThumbnails
+          ? 'Toca una miniatura AD para abrir su ficha IDU y análisis 6D'
+          : 'Vista oscura · Acércate (zoom in) o toca un punto para separar y ver miniaturas AD';
+      }
     }
 
     if (showCc) {

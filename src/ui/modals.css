@@ -907,13 +907,13 @@
   border-radius: 10px;
 }
 
-/* Modo Mapa Interactivo (#map-layer) */
+/* Modo Mapa Interactivo (#map-layer) — Vista oscura */
 #map-layer {
   position: absolute;
   inset: 0;
   z-index: 35;
   display: none;
-  background: var(--md-bg-canvas);
+  background: #0D1117;
 }
 
 #map-layer.is-active {
@@ -924,6 +924,26 @@
   position: absolute;
   inset: 0;
   z-index: 1;
+  background: #0D1117;
+}
+
+#map-layer .leaflet-container {
+  background: #0D1117;
+}
+
+#map-layer .leaflet-control-zoom a {
+  background: rgba(17, 24, 39, 0.92);
+  color: #E5E7EB;
+  border-color: #30363D;
+}
+
+#map-layer .leaflet-control-attribution {
+  background: rgba(13, 17, 23, 0.78);
+  color: #9CA3AF;
+}
+
+#map-layer .leaflet-control-attribution a {
+  color: #67E8F9;
 }
 
 .map-top-panel {
@@ -946,11 +966,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--md-surface);
-  border: 1px solid var(--md-outline);
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid #30363D;
   border-radius: var(--radius-pill);
   padding: 6px 12px;
-  box-shadow: var(--md-shadow-md);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
 .map-search-input {
@@ -958,12 +978,16 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--md-text-primary);
+  color: #F3F4F6;
   font-family: inherit;
   font-size: 0.84rem;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.map-search-input::placeholder {
+  color: #9CA3AF;
 }
 
 .map-clear-btn {
@@ -1043,18 +1067,18 @@
   gap: 6px;
   padding: 5px 10px;
   border-radius: var(--radius-pill);
-  background: var(--md-surface);
-  border: 1px solid var(--md-outline);
-  box-shadow: var(--md-shadow-sm);
+  background: rgba(17, 24, 39, 0.92);
+  border: 1px solid #30363D;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--md-text-primary);
+  color: #E5E7EB;
 }
 
 .map-chip.is-loc {
-  background: var(--md-primary-container);
-  border-color: transparent;
-  color: var(--md-on-primary-container);
+  background: rgba(34, 211, 238, 0.18);
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #67E8F9;
 }
 
 .map-chip button {
@@ -1072,11 +1096,11 @@
   right: 10px;
   bottom: 10px;
   z-index: 400;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid var(--md-outline);
+  background: rgba(17, 24, 39, 0.94);
+  border: 1px solid #30363D;
   border-radius: 20px;
   padding: 10px 12px;
-  box-shadow: var(--md-shadow-md);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1084,7 +1108,7 @@
 
 .map-hint {
   font-size: 0.73rem;
-  color: var(--md-text-secondary);
+  color: #D1D5DB;
   text-align: center;
 }
 
@@ -1104,15 +1128,15 @@
   height: 40px;
   border-radius: 12px;
   overflow: hidden;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 3px 10px rgba(32, 33, 36, 0.28);
-  background: #E8EAED;
+  border: 2px solid #22D3EE;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
+  background: #111827;
   position: relative;
   cursor: pointer;
 }
 
 .atlas-thumb-marker.is-gp {
-  border-color: var(--md-warning);
+  border-color: #FBBF24;
 }
 
 .atlas-thumb-marker img {
