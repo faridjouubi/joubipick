@@ -33,7 +33,8 @@ const SPANISH_NON_CONTENT_WORDS = new Set([
   'pueden', 'puedo', 'porfavor', 'favor', 'hola', 'imagen', 'imagenes', 'foto', 'fotos',
   // Metadatos temporales/archivo sin valor descriptivo + conectores en inglés
   'am', 'pm', 'at', 'by', 'on', 'in', 'to', 'of', 'the', 'an', 'and', 'or', 'for', 'with',
-  'from', 'is', 'are', 'show', 'find', 'search', 'screenshot', 'scaled', 'edited', 'whatsapp', 'copy', 'copia'
+  'from', 'is', 'are', 'show', 'find', 'search', 'screenshot', 'scaled', 'edited', 'whatsapp', 'copy', 'copia',
+  'image', 'photo', 'pic', 'picture', 'file', 'archivo', 'media', 'unnamed', 'download', 'descarga', 'captura'
 ]);
 
 export function isNonContentWord(term) {

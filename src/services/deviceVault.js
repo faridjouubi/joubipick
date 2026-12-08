@@ -473,7 +473,7 @@ export function normalizeAtomicTermLocal(rawTerm) {
   return cleaned;
 }
 
-const FILENAME_NOISE_RE = /^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|screenshot|captura|photo|foto|image)$/i;
+const FILENAME_NOISE_RE = /^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|screenshot|captura|photo|foto|image|imagen|pic|picture|file|archivo|media|unnamed|download|descarga)$/i;
 
 /**
  * Extrae metadatos de nombres tipo mensajería/cámara (ej. IMG-20251013-WA0005.jpg)
@@ -777,31 +777,45 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
 
   const visualTags = [];
   const addVis = (t) => {
-    if (t && !visualTags.includes(t)) visualTags.push(t);
+    const clean = normalizeAtomicTermLocal(t);
+    if (!clean || FILENAME_NOISE_RE.test(clean)) return;
+    for (const part of clean.split(/[^a-z0-9]+/)) {
+      if (part && part.length >= 2 && !visualTags.includes(part)) visualTags.push(part);
+    }
   };
 
-  // Orientación y formato
+  // Orientación y formato (POND/)
   const ratioWH = natW / natH;
   if (Math.abs(ratioWH - 1) <= 0.12) addVis('cuadrado');
   else if (ratioWH >= 1.65) { addVis('panoramico'); addVis('horizontal'); }
   else addVis(natH > natW ? 'vertical' : 'horizontal');
 
-  // Luminancia y atmósfera lumínica
+  // Luminancia, atmósfera emocional y tono (POND+)
   if (meanY < 78) {
     addVis('oscuro'); addVis('nocturno'); addVis('penumbra'); addVis('sombras');
+    addVis('misterio'); addVis('intimidad'); addVis('sobriedad');
   } else if (meanY > 178) {
     addVis('claro'); addVis('luminoso'); addVis('iluminado');
+    addVis('frescura'); addVis('pureza'); addVis('amplitud');
   } else {
-    addVis('neutro'); addVis('equilibrado');
+    addVis('neutro'); addVis('equilibrado'); addVis('serenidad'); addVis('estabilidad');
   }
-  if (avgR > avgB + 14) { addVis('calido'); addVis('dorado'); }
-  else if (avgB > avgR + 14) { addVis('frio'); addVis('tenue'); }
-  else { addVis('beige'); addVis('tonal'); }
+  if (avgR > avgB + 14) {
+    addVis('calido'); addVis('dorado'); addVis('calidez'); addVis('acogedor');
+  } else if (avgB > avgR + 14) {
+    addVis('frio'); addVis('tenue'); addVis('calma'); addVis('nostalgia');
+  } else {
+    addVis('beige'); addVis('tonal'); addVis('armonia'); addVis('suavidad');
+  }
 
-  // Paleta cromática real
-  if (avgSat < 0.14) { addVis('gris'); addVis('monocromo'); }
-  else if (avgSat > 0.42) { addVis('vibrante'); addVis('saturado'); }
-  else addVis('pastel');
+  // Paleta cromática y carácter expresivo (POND+)
+  if (avgSat < 0.14) {
+    addVis('gris'); addVis('monocromo'); addVis('minimalista'); addVis('sobrio');
+  } else if (avgSat > 0.42) {
+    addVis('vibrante'); addVis('saturado'); addVis('energia'); addVis('dinamismo'); addVis('expresivo');
+  } else {
+    addVis('pastel'); addVis('delicado'); addVis('suave');
+  }
 
   if (whitePaperRatio > 0.25) addVis('blanco');
   if (darkRatio > 0.22) addVis('negro');
@@ -814,37 +828,42 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   if (purpleCount / sampled > 0.03) { addVis('morado'); addVis('violeta'); }
   if (pinkCount / sampled > 0.03) addVis('rosa');
 
-  // Calidad óptica y textura superficial
+  // Calidad óptica, grafismo y textura pictórica (POND/ y POND+)
   if (nitidez >= 0.6) { addVis('nitida'); addVis('definida'); addVis('detalle'); }
   else { addVis('difusa'); addVis('suave'); }
-  if (rangoDinamico >= 0.6) { addVis('contraste'); addVis('dramatico'); }
-  else addVis('mate');
-  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); addVis('superficie'); }
+  if (rangoDinamico >= 0.6) { addVis('contraste'); addVis('dramatico'); addVis('dramatismo'); addVis('relieve'); }
+  else { addVis('mate'); addVis('uniforme'); }
+  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); addVis('superficie'); addVis('riqueza'); addVis('objetos'); }
+  else if (detailRatio > 0.15) { addVis('superficie'); addVis('forma'); }
   if (mp >= 2.0) addVis('fotografia');
 
-  // Escena / estructura observable (documento gráfico vs exterior vs retrato/foco)
+  // Escena, sujetos y objetos descriptivos (POND*)
   if (whitePaperRatio > 0.42 && detailRatio > 0.12) {
-    addVis('documento'); addVis('texto'); addVis('grafico'); addVis('diseno'); addVis('pantalla'); addVis('digital');
+    addVis('documento'); addVis('texto'); addVis('grafico'); addVis('diseno');
+    addVis('pantalla'); addVis('digital'); addVis('informacion'); addVis('lectura'); addVis('tabla');
   } else {
     addVis('fotografia');
     if (topSkyRatio > 0.28 && (topSkyBlueRatio > 0.10 || greenCount / sampled > 0.06)) {
-      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente');
-      if (greenCount / sampled > 0.06) addVis('vegetacion');
-      if (orangeCount / sampled > 0.03 || warmRatio > 0.25) addVis('tierra');
+      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente'); addVis('entorno');
+      if (greenCount / sampled > 0.06) { addVis('vegetacion'); addVis('naturaleza'); }
+      if (orangeCount / sampled > 0.03 || warmRatio > 0.25) { addVis('tierra'); addVis('terreno'); }
     } else if (meanY >= 80 && meanY <= 175 && warmRatio > 0.18) {
-      addVis('interior'); addVis('ambiente'); addVis('escena');
+      addVis('interior'); addVis('ambiente'); addVis('escena'); addVis('espacio'); addVis('mobiliario');
+    } else {
+      addVis('escena'); addVis('entorno');
     }
   }
 
   if (focalSubjectScore >= 0.58) {
-    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio');
+    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio'); addVis('atencion'); addVis('protagonista');
     if (centerMeanLap > outerMeanLap * 1.32) {
-      addVis('retrato'); addVis('profundidad'); addVis('desenfoque');
+      addVis('retrato'); addVis('figura'); addVis('presencia'); addVis('profundidad'); addVis('desenfoque'); addVis('volumen');
     }
   } else {
-    addVis('encuadre'); addVis('estructura'); addVis('geometria');
+    addVis('encuadre'); addVis('estructura'); addVis('geometria'); addVis('perspectiva'); addVis('lineas');
   }
-  if (warmRatio > 0.14 && coolRatio > 0.12) addVis('armonia');
+  if (warmRatio > 0.14 && coolRatio > 0.12) { addVis('armonia'); addVis('equilibrio'); }
+  addVis('iluminacion');
 
   return {
     tecnica,
@@ -857,7 +876,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.3',
+      calibrationVersion: 'v3.4',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),
@@ -961,28 +980,35 @@ export function classifyAtomicTagsByDimension(tags = [], geoTerms = [], visualTa
 
   const techVocab = new Set([
     'vertical', 'horizontal', 'cuadrado', 'panoramico', 'nitida', 'definida', 'detalle',
-    'difusa', 'suave', 'contraste', 'dramatico', 'mate', 'luminoso', 'iluminado',
-    'penumbra', 'oscuro', 'nocturno', 'claro', 'neutro', 'equilibrado', 'movil',
-    'camara', 'fotografia', 'digital', 'enfoque', 'desenfoque', 'profundidad',
-    'resolucion', 'captura', 'encuadre', 'formato', 'brillo', 'exposicion', 'optica'
+    'difusa', 'resolucion', 'captura', 'encuadre', 'formato', 'brillo', 'exposicion',
+    'optica', 'camara', 'movil', 'fotografia', 'digital'
   ]);
   const artVocab = new Set([
     'calido', 'frio', 'beige', 'rojo', 'azul', 'amarillo', 'verde', 'turquesa',
     'cian', 'celeste', 'naranja', 'terroso', 'morado', 'violeta', 'rosa', 'blanco',
     'negro', 'gris', 'monocromo', 'dorado', 'pastel', 'vibrante', 'saturado',
-    'composicion', 'armonia', 'contraste', 'suave', 'luz', 'sombra', 'sombras',
-    'reflejo', 'reflejos', 'textura', 'trama', 'simetria', 'tercio', 'tonal',
-    'geometria', 'silueta', 'dramatico', 'enfoque', 'desenfoque', 'profundidad',
-    'diseno', 'grafico', 'ilustracion', 'arte', 'minimalista'
+    'composicion', 'armonia', 'contraste', 'suave', 'suavidad', 'tenue', 'mate',
+    'uniforme', 'luz', 'sombra', 'sombras', 'reflejo', 'reflejos', 'textura',
+    'trama', 'simetria', 'tercio', 'tonal', 'geometria', 'silueta', 'dramatico',
+    'dramatismo', 'enfoque', 'desenfoque', 'profundidad', 'diseno', 'grafico',
+    'ilustracion', 'arte', 'minimalista', 'misterio', 'intimidad', 'sobriedad',
+    'sobrio', 'frescura', 'pureza', 'amplitud', 'serenidad', 'estabilidad',
+    'calidez', 'acogedor', 'calma', 'nostalgia', 'energia', 'dinamismo',
+    'expresivo', 'delicado', 'relieve', 'riqueza', 'volumen', 'perspectiva',
+    'lineas', 'equilibrio', 'luminoso', 'iluminado', 'oscuro', 'nocturno',
+    'penumbra', 'claro', 'neutro', 'equilibrado'
   ]);
 
-  return {
-    social: all.filter((t) => !techVocab.has(t) && !geoSet.has(t) && !CULTURAL_HINT_RE.test(t)),
-    tecnica: all.filter((t) => techVocab.has(t) || visSet.has(t)),
-    artistica: all.filter((t) => artVocab.has(t) && !geoSet.has(t)),
-    comercial: all.filter((t) => COMMERCIAL_HINT_RE.test(t) || (!geoSet.has(t) && !techVocab.has(t))).slice(0, 8),
-    cultural: Array.from(new Set([...all.filter((t) => geoSet.has(t) || CULTURAL_HINT_RE.test(t))]))
-  };
+  const cultural = Array.from(new Set(all.filter((t) => geoSet.has(t) || CULTURAL_HINT_RE.test(t))));
+  const culturalSet = new Set(cultural);
+  const tecnica = all.filter((t) => !culturalSet.has(t) && (techVocab.has(t) || visSet.has(t) && techVocab.has(t)));
+  const techSet = new Set(tecnica);
+  const artistica = all.filter((t) => !culturalSet.has(t) && !techSet.has(t) && artVocab.has(t));
+  const artSet = new Set(artistica);
+  const social = all.filter((t) => !culturalSet.has(t) && !techSet.has(t) && !artSet.has(t));
+  const comercial = all.filter((t) => COMMERCIAL_HINT_RE.test(t)).slice(0, 8);
+
+  return { social, tecnica, artistica, comercial, cultural };
 }
 
 /**

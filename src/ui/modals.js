@@ -1445,22 +1445,26 @@ export class ModalManager {
       }
     }
     const placeRe = /^(calle|avenida|av|plaza|parque|ciudad|pais|estado|municipio|sector|zona|barrio|urbanizacion|lugar|sitio|ubicacion|gps|atlas|playa|rio|lago|laguna|montana|costa|ribere|centro|norte|sur|este|oeste)$/;
+    const culturalRe = /^(cultural|patrimonio|tradicion|urbano|rural|cotidiano|ribere)/;
     const techSet = new Set([
       'horizontal', 'vertical', 'cuadrado', 'panoramico', 'nitida', 'definida', 'detalle',
-      'difusa', 'suave', 'contraste', 'dramatico', 'mate', 'luminoso', 'iluminado',
-      'penumbra', 'oscuro', 'nocturno', 'claro', 'neutro', 'equilibrado', 'movil',
-      'camara', 'fotografia', 'digital', 'enfoque', 'desenfoque', 'profundidad',
-      'resolucion', 'megapixeles', 'captura', 'encuadre', 'formato', 'brillo',
-      'exposicion', 'optica', 'rgb', 'hd', '4k', 'exif', 'pixel', 'lente'
+      'difusa', 'resolucion', 'megapixeles', 'captura', 'camara', 'movil', 'fotografia',
+      'digital', 'formato', 'brillo', 'exposicion', 'optica', 'rgb', 'hd', '4k', 'exif',
+      'pixel', 'lente'
     ]);
     const artSet = new Set([
       'composicion', 'armonia', 'estetica', 'expresivo', 'contraste', 'reflejo', 'reflejos',
       'textura', 'trama', 'simetria', 'tercio', 'dorado', 'calido', 'frio', 'pastel',
-      'vibrante', 'saturado', 'dramatico', 'silueta', 'sombra', 'sombras', 'tonal',
-      'geometria', 'luz', 'enfoque', 'desenfoque', 'profundidad', 'monocromo',
+      'vibrante', 'saturado', 'dramatico', 'dramatismo', 'silueta', 'sombra', 'sombras',
+      'tonal', 'geometria', 'luz', 'enfoque', 'desenfoque', 'profundidad', 'monocromo',
       'rojo', 'azul', 'amarillo', 'verde', 'turquesa', 'cian', 'celeste', 'naranja',
       'terroso', 'morado', 'violeta', 'rosa', 'beige', 'blanco', 'negro', 'gris',
-      'diseno', 'grafico', 'ilustracion', 'arte', 'minimalista'
+      'diseno', 'grafico', 'ilustracion', 'arte', 'minimalista', 'misterio', 'intimidad',
+      'sobriedad', 'sobrio', 'frescura', 'pureza', 'amplitud', 'serenidad', 'estabilidad',
+      'calidez', 'acogedor', 'calma', 'nostalgia', 'energia', 'dinamismo', 'delicado',
+      'suave', 'suavidad', 'tenue', 'mate', 'uniforme', 'relieve', 'riqueza', 'volumen',
+      'perspectiva', 'lineas', 'equilibrio', 'encuadre', 'luminoso', 'iluminado',
+      'oscuro', 'nocturno', 'penumbra', 'claro', 'neutro', 'equilibrado'
     ]);
 
     const orderedTags = [...(item.tags || [])]
@@ -1468,13 +1472,15 @@ export class ModalManager {
       .filter((t) => Boolean(t?.termino))
       .sort((a, b) => Number(b.peso ?? 0) - Number(a.peso ?? 0));
 
+    // Descomponer siempre en palabras únicas atómicas (nunca frases compuestas)
     const allUnique = [];
     const seen = new Set();
     for (const t of orderedTags) {
-      const n = norm(t.termino);
-      if (!n || seen.has(n) || isNonContentWord(n) || isHashOrGarbageToken(n) || /^\d+$/.test(n)) continue;
-      seen.add(n);
-      allUnique.push(n);
+      for (const atom of norm(t.termino).split(/[^a-z0-9]+/)) {
+        if (!atom || atom.length < 2 || seen.has(atom) || isNonContentWord(atom) || isHashOrGarbageToken(atom) || /^\d+$/.test(atom)) continue;
+        seen.add(atom);
+        allUnique.push(atom);
+      }
     }
 
     const entryTokens = Array.from(new Set([
@@ -1492,20 +1498,35 @@ export class ModalManager {
       return [...matched, ...rest];
     };
 
-    const isGeo = (t) => geoWords.has(t) || placeRe.test(t);
-    const socialCandidates = allUnique.filter((t) => !isGeo(t) && !techSet.has(t));
-    const socialTerms = prioritizeEntry(socialCandidates).slice(0, 16);
+    const isGeoOrCultural = (t) => geoWords.has(t) || placeRe.test(t) || culturalRe.test(t);
+    const assigned = new Set();
+    const claim = (list, limit) => {
+      const out = [];
+      for (const t of list) {
+        if (assigned.has(t)) continue;
+        assigned.add(t);
+        out.push(t);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
 
-    const artCandidates = allUnique.filter((t) => artSet.has(t) && !isGeo(t));
-    const artisticTerms = prioritizeEntry(artCandidates).slice(0, 12);
+    // 1. POND# Cultural (lugares, sitios, contexto territorial + Atlas)
+    const culturalTerms = claim(allUnique.filter(isGeoOrCultural), 8);
+    // 2. POND/ Técnica (parámetros ópticos/formato reservados fuera de Social y Artística)
+    claim(allUnique.filter((t) => !assigned.has(t) && techSet.has(t)), 16);
+    // 3. POND+ Artística (conceptos, emociones, descripción gráfica/pictórica/color)
+    const artisticTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t) && artSet.has(t))), 14);
+    // 4. POND* Social (acción principal, sujeto, objetos secundarios y características descriptivas restantes)
+    const socialTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t))), 16);
 
     const industryRules = [
-      { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete)$/ },
+      { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete|mobiliario)$/ },
       { label: 'Automotriz, logística y transporte', re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
       { label: 'Retail, e-commerce y publicidad', re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },
-      { label: 'Tecnología, software y educación', re: /^(documento|texto|grafico|teclado|pantalla|digital|software|tabla|codigo|ejercicio)$/ },
-      { label: 'Turismo, ecología y editorial', re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte)$/ },
-      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social)$/ }
+      { label: 'Tecnología, software y educación', re: /^(documento|texto|grafico|teclado|pantalla|digital|software|tabla|codigo|ejercicio|informacion)$/ },
+      { label: 'Turismo, ecología y editorial', re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte|naturaleza)$/ },
+      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social|presencia)$/ }
     ];
     const industries = [];
     for (const rule of industryRules) {
@@ -1513,7 +1534,7 @@ export class ModalManager {
     }
     if (industries.length === 0) industries.push('Editorial, documental y archivo visual');
 
-    const extraCultural = allUnique.filter((t) => (isGeo(t) || /^(cultural|patrimonio|tradicion|urbano|rural|cotidiano|ribere)/.test(t)) && !geoWords.has(t));
+    const extraCultural = culturalTerms.filter((t) => !geoWords.has(t));
     const hasCoords = Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng));
     const atlasPart = hasCoords ? `Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : '';
     const culturalParts = [geoText || 'Ubicación relativa pendiente', extraCultural.slice(0, 4).join(', '), atlasPart].filter(Boolean);
@@ -1521,7 +1542,7 @@ export class ModalManager {
     const dateStr = item.sourceMetadata?.capturedOrIngestedDate || (item.createdAt ? String(item.createdAt).slice(0, 10) : null);
 
     return {
-      totalTagsCount: Math.max(orderedTags.length, Number(item.atomicTagsCount || 0)),
+      totalTagsCount: Math.max(allUnique.length, Number(item.atomicTagsCount || 0)),
       socialTerms,
       artisticTerms: artisticTerms.length > 0 ? artisticTerms : ['composicion', 'tonalidad', 'contraste', 'encuadre'],
       industries: industries.slice(0, 3),

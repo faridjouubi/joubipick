@@ -1373,7 +1373,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => it.isUserUpload && it.technicalBreakdown?.calibrationVersion !== 'v3.3' && (it.thumbnailUrl || it.mediaUrl)
+    (it) => it.isUserUpload && it.technicalBreakdown?.calibrationVersion !== 'v3.4' && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
