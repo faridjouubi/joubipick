@@ -135,6 +135,7 @@ export class MapExplorer {
     this.map = null;
     this.mapHost = null;
     this.selectedMarker = null;
+    this.userLocationMarker = null;
     this.hubLayer = null;
     this.atlasLayer = null;
 
@@ -173,6 +174,14 @@ export class MapExplorer {
 
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
+      <button type="button" class="map-locate-btn" id="jp-map-locate" title="Ir a mi ubicación real" aria-label="Ir a mi ubicación real">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.5"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+          <circle cx="12" cy="12" r="8" stroke-opacity="0.35"/>
+        </svg>
+      </button>
+
       <div class="map-bottom-panel" id="jp-map-bottom">
         <div class="map-hint" id="jp-map-hint">Navega o toca un punto del mapa para sumar la ubicación a tu búsqueda</div>
         <div class="map-bottom-actions">
@@ -193,6 +202,12 @@ export class MapExplorer {
     this.hintEl = this.layerEl.querySelector('#jp-map-hint');
     this.applyBtn = this.layerEl.querySelector('#jp-map-apply');
     this.backBtn = this.layerEl.querySelector('#jp-map-back');
+    this.locateBtn = this.layerEl.querySelector('#jp-map-locate');
+
+    this.locateBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.locateUser();
+    });
 
     this.searchInput.addEventListener('input', () => {
       const val = this.searchInput.value.trim();
@@ -666,6 +681,39 @@ export class MapExplorer {
       fillColor: '#0B57D0',
       fillOpacity: 1
     }).addTo(this.map);
+  }
+
+  locateUser() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      this.onShowToast?.('Geolocalización no disponible en este dispositivo');
+      return;
+    }
+    this.locateBtn?.classList.add('is-locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.locateBtn?.classList.remove('is-locating');
+        const lat = Number(pos?.coords?.latitude);
+        const lng = Number(pos?.coords?.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || !this.map) return;
+
+        if (this.userLocationMarker) this.map.removeLayer(this.userLocationMarker);
+        this.userLocationMarker = L.circleMarker([lat, lng], {
+          radius: 8,
+          color: '#FFFFFF',
+          weight: 2.5,
+          fillColor: '#3B82F6',
+          fillOpacity: 1
+        }).bindTooltip('Tu ubicación actual', { direction: 'top' }).addTo(this.map);
+
+        this.map.flyTo([lat, lng], 14, { duration: 0.75 });
+        this.onShowToast?.('Mapa centrado en tu ubicación real');
+      },
+      () => {
+        this.locateBtn?.classList.remove('is-locating');
+        this.onShowToast?.('No se pudo obtener tu GPS (verifica permisos o HTTPS)');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
   }
 
   open({
