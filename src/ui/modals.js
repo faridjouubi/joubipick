@@ -31,6 +31,7 @@ export class ModalManager {
     onFilterMyGallery,
     onSelectLicense,
     onInspectCenter,
+    onInspectCenterAd,
     onUploadClick,
     onCameraClick,
     onToggleSavedCp,
@@ -44,7 +45,8 @@ export class ModalManager {
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
-    onSyncLinkedDirectory
+    onSyncLinkedDirectory,
+    adAccessPoints = null
   }) {
     this.floatingLayer = floatingLayer;
     this.btnMenu = btnMenu;
@@ -60,6 +62,7 @@ export class ModalManager {
     this.onFilterMyGallery = onFilterMyGallery;
     this.onSelectLicense = onSelectLicense;
     this.onInspectCenter = onInspectCenter;
+    this.onInspectCenterAd = onInspectCenterAd;
     this.onUploadClick = onUploadClick;
     this.onCameraClick = onCameraClick;
     this.onToggleSavedCp = onToggleSavedCp;
@@ -75,7 +78,14 @@ export class ModalManager {
     this.onLinkDirectory = onLinkDirectory;
     this.onSyncLinkedDirectory = onSyncLinkedDirectory;
 
-    this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'notif' | 'account' | 'share' | 'auth' | 'vault'
+    this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'account' | 'share' | 'auth' | 'vault'
+    this.adReturnOverlay = null;
+    this.adAccessPoints = {
+      vault: true,
+      card6d: true,
+      menu: true,
+      ...(adAccessPoints || {})
+    };
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
@@ -149,6 +159,7 @@ export class ModalManager {
     this.stopVoiceCapture();
     this.pickScrollTop = 0;
     this.activeOverlay = null;
+    this.adReturnOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
     this.floatingLayer.classList.remove('is-active');
@@ -156,8 +167,24 @@ export class ModalManager {
     this.syncBarStates();
   }
 
+  /** Configura dinámicamente en qué partes de la app se muestra el acceso al análisis AD completo. */
+  setAdAccessPoints(points = {}) {
+    this.adAccessPoints = { ...this.adAccessPoints, ...points };
+  }
+
+  /** Abre la vista detallada del AD para cualquier UF desde cualquier punto de acceso. */
+  openAdDetail(item, returnOverlay = null) {
+    if (!item) return;
+    this.adReturnOverlay = returnOverlay;
+    this.currentCardItem = item;
+    this.activeOverlay = 'adDetail';
+    this.floatingLayer.classList.add('is-active');
+    this.syncBarStates();
+    this.render();
+  }
+
   open(mode, defaultExpanded = null, item = null) {
-    if (this.activeOverlay === mode && mode !== '6d') {
+    if (this.activeOverlay === mode && mode !== '6d' && mode !== 'adDetail') {
       this.close();
       return;
     }
@@ -203,6 +230,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
     else if (this.activeOverlay === '6d') this.render6DOverlay();
+    else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
   }
 
   renderVaultOverlay() {
@@ -280,6 +308,7 @@ export class ModalManager {
                 </div>
                 <div class="vault-item-btns">
                   <button type="button" class="vault-mini-btn" data-vault-6d="${it.id}">Ver 6D</button>
+                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-vault-ad="${it.id}">Análisis AD</button>` : ''}
                 </div>
               </div>
             `;
@@ -344,6 +373,13 @@ export class ModalManager {
         e.stopPropagation();
         const found = userItems.find((x) => x.id === btn.dataset.vault6d);
         if (found) this.open('6d', null, found);
+      });
+    });
+    stack.querySelectorAll('[data-vault-ad]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.vaultAd);
+        if (found) this.openAdDetail(found, 'vault');
       });
     });
 
@@ -817,6 +853,7 @@ export class ModalManager {
         profiles: ['PI', 'PE', 'PP'],
         functions: [
           { label: 'Inspeccionar UF central (5 POND + OPOND)', act: 'inspectCenter' },
+          ...(this.adAccessPoints.menu ? [{ label: 'Ver análisis AD completo (foco central)', act: 'inspectCenterAd' }] : []),
           { label: '* POND* Social · / POND/ Técnica · + POND+ Artística', act: 'info6d' },
           { label: '$ POND$ Comercial · # POND# Cultural · & OPOND', act: 'info6d' }
         ]
@@ -952,6 +989,8 @@ export class ModalManager {
                 this.onShareCp?.();
               } else if (fn.act === 'inspectCenter') {
                 this.onInspectCenter?.();
+              } else if (fn.act === 'inspectCenterAd') {
+                this.onInspectCenterAd?.();
               } else if (fn.act === 'info6d') {
                 this.onShowToast?.('Toca cualquier UF del lienzo para abrir sus 5 POND + OPOND');
               } else if (fn.act === 'toast') {
@@ -1586,6 +1625,7 @@ export class ModalManager {
           <button type="button" class="sub-fn-btn" id="btn-share-idu" style="width:auto;padding:9px 14px;justify-content:center;">
             Compartir UF
           </button>
+          ${this.adAccessPoints.card6d ? `<button type="button" class="sub-fn-btn" id="btn-open-ad-6d" style="width:auto;padding:9px 12px;justify-content:center;">AD</button>` : ''}
         </div>
       </div>
 
@@ -1682,12 +1722,157 @@ export class ModalManager {
       e.stopPropagation();
       this.onShareIdu?.(item);
     });
+    document.getElementById('btn-open-ad-6d')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openAdDetail(item, '6d');
+    });
 
     stack.querySelectorAll('.lic-btn-pdf').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onSelectLicense?.(item, btn.dataset.type);
       });
+    });
+  }
+
+  renderAdDetailOverlay() {
+    const item = this.currentCardItem;
+    if (!item) return;
+    const src = item.sourceMetadata || {};
+    const tb = item.technicalBreakdown || {};
+    const cm = item.compositionMetrics || {};
+    const dims = item.dimensions || {};
+    const macro = item.geografia?.macro || {};
+    const cardData = this.build6DCardData(item);
+    const orderedTags = [...(item.tags || [])]
+      .map((t) => (typeof t === 'string' ? { termino: t, peso: 0.8 } : t))
+      .filter((t) => Boolean(t?.termino))
+      .sort((a, b) => Number(b.peso ?? 0) - Number(a.peso ?? 0));
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(item.title || item.id)}</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Origen y archivo (sourceMetadata)</div>
+          <div class="ad-kv-grid">
+            <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
+            <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.4')}</strong></div>
+            <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
+            <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
+            <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
+            <div>Origen fecha: <strong>${this.escAttr(src.dateOrigin || 'ingesta')}</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Métricas técnicas y composición</div>
+          <div class="ad-kv-grid">
+            <div>Nitidez: <strong>${tb.nitidez ?? 'n/d'}%</strong></div>
+            <div>Rango din.: <strong>${tb.rangoDinamico ?? 'n/d'}%</strong></div>
+            <div>Resolución: <strong>${tb.resolucion ?? 'n/d'}% (${tb.megapixels ?? 'n/d'} MP)</strong></div>
+            <div>Limpieza: <strong>${tb.limpieza ?? 'n/d'}%</strong></div>
+            <div>Foco sujeto: <strong>${cm.focalSubjectScore ?? 'n/d'}</strong></div>
+            <div>Balance C/F: <strong>${cm.warmCoolBalance ?? 'n/d'}</strong></div>
+            <div>Saturación: <strong>${cm.avgSaturation ?? 'n/d'}</strong></div>
+            <div>Tope técnico: <strong>${tb.antiCheatCapped ? 'Sí' : 'No'}</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Ponderaciones 6D y valoración</div>
+          <div class="ad-kv-grid">
+            <div>* Social: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></div>
+            <div>/ Técnica: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></div>
+            <div>+ Artística: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></div>
+            <div>$ Comercial: <strong>${Number(dims.comercial ?? 0).toFixed(2)}</strong></div>
+            <div># Cultural: <strong>${Number(dims.cultural ?? 0).toFixed(2)}</strong></div>
+            <div>&amp; OPOND: <strong>${Number(dims.control ?? dims.opond ?? 0).toFixed(2)}</strong></div>
+            <div>Ω (UVF): <strong>${Number(item.omega ?? 0).toFixed(4)}</strong></div>
+            <div>JPK / VF: <strong>${Number(item.jpk ?? 0).toFixed(2)} / $${Number(item.vfUsd ?? item.priceUSDT ?? 0).toFixed(2)}</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">4. Reparto sin redundancia en fichas</div>
+          <div class="ad-kv-grid" style="grid-template-columns:1fr;">
+            <div><strong>* Social:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
+            <div><strong>+ Artística:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
+            <div><strong>$ Comercial:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
+            <div><strong># Cultural:</strong> ${this.escAttr(cardData.culturalLine)}</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">5. Todas las etiquetas atómicas (${orderedTags.length})</div>
+          <div class="ad-tags-wrap">
+            ${orderedTags.map((t) => `<span class="ad-tag-chip">${this.escAttr(t.termino)}<small>${Number(t.peso ?? 0).toFixed(2)}</small></span>`).join('') || '<span class="ad-tag-chip">Sin etiquetas</span>'}
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">6. Geografía macro y privacidad</div>
+          <div class="ad-kv-grid">
+            <div>País/Región: <strong>${this.escAttr([macro.region, macro.pais].filter(Boolean).join(', ') || 'n/d')}</strong></div>
+            <div>Ciudad/Sector: <strong>${this.escAttr([macro.sector, macro.ciudad].filter(Boolean).join(', ') || 'n/d')}</strong></div>
+            <div>Atlas macro: <strong>${Number.isFinite(Number(macro.lat)) ? `${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : 'n/d'}</strong></div>
+            <div>geoExact: <strong>null (aislado)</strong></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn primary-md" id="ad-copy-json-btn" style="flex:1;justify-content:center;">Copiar JSON</button>
+          ${this.adReturnOverlay !== '6d' ? '<button type="button" class="sub-fn-btn" id="ad-open-6d-btn" style="width:auto;padding:8px 12px;">Ver 6D</button>' : ''}
+          <button type="button" class="sub-fn-btn" id="ad-back-btn" style="width:auto;padding:8px 12px;">Volver</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('ad-copy-json-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const exportObj = {
+        id: item.id,
+        title: item.title,
+        sourceMetadata: item.sourceMetadata || null,
+        technicalBreakdown: item.technicalBreakdown || null,
+        compositionMetrics: item.compositionMetrics || null,
+        dimensions: item.dimensions || null,
+        omega: item.omega ?? null,
+        jpk: item.jpk ?? null,
+        vfUsd: item.vfUsd ?? null,
+        geografia: item.geografia || null,
+        reservedData: { geoExact: null },
+        atomicTagsByDimension: item.atomicTagsByDimension || null,
+        tags: orderedTags
+      };
+      const text = JSON.stringify(exportObj, null, 2);
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          this.onShowToast?.(`JSON de ${item.id} copiado (${orderedTags.length} etiquetas)`);
+        } else {
+          this.onShowToast?.('Portapapeles no disponible en este contexto');
+        }
+      } catch {
+        this.onShowToast?.('No se pudo copiar al portapapeles');
+      }
+    });
+
+    document.getElementById('ad-open-6d-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('6d', null, item);
+    });
+
+    document.getElementById('ad-back-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.adReturnOverlay) this.open(this.adReturnOverlay, null, item);
+      else this.close();
     });
   }
 }

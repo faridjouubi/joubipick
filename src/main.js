@@ -615,6 +615,10 @@ const modals = new ModalManager({
     const center = canvas.getCenterFocalItem();
     if (center) modals.open('6d', null, center);
   },
+  onInspectCenterAd: () => {
+    const center = canvas.getCenterFocalItem();
+    if (center) modals.openAdDetail(center, 'menu');
+  },
   onUploadClick: async () => {
     if (!currentConsent?.accepted) {
       modals.open('auth');
