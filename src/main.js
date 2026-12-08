@@ -564,7 +564,7 @@ const aiQueue = new AiVisionQueue({
     for (const gt of geoTerms) {
       for (const atom of String(gt).split(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]+/)) {
         const clean = normalizeAtomicTermLocal(atom);
-        if (clean && !isHashOrGarbageToken(clean) && !tagMap.has(clean)) tagMap.set(clean, 0.78);
+        if (clean && !isNonContentWord(clean) && !isHashOrGarbageToken(clean) && !tagMap.has(clean)) tagMap.set(clean, 0.78);
       }
     }
     const mergedTags = Array.from(tagMap.entries())
@@ -1537,7 +1537,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.7' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
+    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.8' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
@@ -1597,7 +1597,7 @@ async function reevaluateLegacyItems() {
     }
     for (const gt of geoTerms) {
       const atom = normalizeAtomicTermLocal(gt);
-      if (atom && !isHashOrGarbageToken(atom) && !cleanedTags.some((r) => r.termino === atom)) {
+      if (atom && !isNonContentWord(atom) && !isHashOrGarbageToken(atom) && !cleanedTags.some((r) => r.termino === atom)) {
         cleanedTags.push({ termino: atom, peso: 0.78 });
       }
     }

@@ -1581,7 +1581,7 @@ export class ModalManager {
     const socialTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t))), 16);
 
     const industryRules = [
-      { label: 'Ilustración, diseño gráfico y editorial', re: /^(ilustracion|dibujo|puntillismo|trazo|conejo|rabbit|cartel|tipografia|grafico|minimalista|infantil)$/ },
+      { label: 'Ilustración, diseño gráfico y editorial', re: /^(ilustracion|dibujo|puntillismo|trazo|conejo|rabbit|cartel|tipografia|grafico|infantil)$/ },
       { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete|mobiliario)$/ },
       { label: 'Automotriz, logística y transporte', re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
       { label: 'Retail, e-commerce y publicidad', re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },

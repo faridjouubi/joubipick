@@ -830,11 +830,12 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   }
 
   // Paleta cromática y carácter expresivo (POND+)
-  if (avgSat < 0.14) {
-    addVis('gris'); addVis('monocromo'); addVis('minimalista'); addVis('sobrio');
+  if (avgSat < 0.10) {
+    addVis('gris'); addVis('monocromo');
+    if (detailRatio < 0.14) addVis('minimalista');
   } else if (avgSat > 0.42) {
     addVis('vibrante'); addVis('saturado'); addVis('energia'); addVis('dinamismo'); addVis('expresivo');
-  } else {
+  } else if (avgSat >= 0.14) {
     addVis('pastel'); addVis('delicado'); addVis('suave');
   }
 
@@ -856,28 +857,21 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   else addVis('mate');
   if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); }
 
-  // Escena / tipo de medio observable (ilustración/gráfico/documento vs fotografía)
-  const isFlatMonochrome = avgSat < 0.10 && (whitePaperRatio > 0.30 || detailRatio < 0.25);
-  if (whitePaperRatio > 0.42 && detailRatio > 0.12) {
-    addVis('documento'); addVis('texto'); addVis('grafico'); addVis('diseno');
-    addVis('pantalla'); addVis('digital'); addVis('lectura');
-  } else if (isFlatMonochrome) {
-    addVis('ilustracion'); addVis('dibujo'); addVis('grafico'); addVis('trazo');
-  } else {
-    if (mp >= 2.0) addVis('fotografia');
-    if (topSkyRatio > 0.28 && (topSkyBlueRatio > 0.10 || greenCount / sampled > 0.06)) {
-      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente');
-      if (greenCount / sampled > 0.06) { addVis('vegetacion'); addVis('naturaleza'); }
-      if (orangeCount / sampled > 0.03 || warmRatio > 0.25) { addVis('tierra'); addVis('terreno'); }
-    } else if (meanY >= 75 && meanY <= 185 && (warmRatio > 0.18 || (topSkyBlueRatio < 0.06 && greenCount / sampled < 0.05))) {
-      addVis('interior'); addVis('ambiente'); addVis('espacio'); addVis('mobiliario');
-    }
+  // Solo elementos empíricamente medibles en píxeles (sin asumir interior, mobiliario ni medio por heurística)
+  const isFlatMonochrome = avgSat < 0.08 && (whitePaperRatio > 0.45 && detailRatio < 0.20);
+  if (whitePaperRatio > 0.48 && detailRatio > 0.12) {
+    addVis('documento'); addVis('texto');
+  } else if (topSkyRatio > 0.28 && topSkyBlueRatio > 0.12) {
+    addVis('cielo'); addVis('horizonte');
+    if (greenCount / sampled > 0.06) addVis('vegetacion');
+  } else if (greenCount / sampled > 0.08) {
+    addVis('vegetacion');
   }
 
   if (focalSubjectScore >= 0.58) {
     addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio');
     if (!isFlatMonochrome && centerMeanLap > outerMeanLap * 1.32) {
-      addVis('retrato'); addVis('figura'); addVis('profundidad'); addVis('desenfoque');
+      addVis('desenfoque');
     }
   } else {
     addVis('encuadre'); addVis('estructura'); addVis('geometria'); addVis('perspectiva'); addVis('lineas');
@@ -895,7 +889,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.7',
+      calibrationVersion: 'v3.8',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

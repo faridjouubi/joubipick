@@ -10,6 +10,7 @@
  *   Las coordenadas se redondean de inmediato a cuadrícula macro (~1.1 km, 2 decimales).
  *   Nunca se expone ni almacena geoExact.
  */
+import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 const TIMEZONE_FALLBACKS = {
   'America/Caracas': { pais: 'Venezuela', region: 'Capital', ciudad: 'Caracas', lat: 10.48, lng: -66.90 },
@@ -46,7 +47,7 @@ export function extractGeoAtomicTerms(macro = {}) {
   for (const field of fields) {
     const clean = normalizeAtomicGeoWord(field);
     for (const part of clean.split(/\s+/)) {
-      if (part.length >= 2 && !seen.has(part)) {
+      if (part.length >= 2 && !isNonContentWord(part) && !isHashOrGarbageToken(part) && !seen.has(part)) {
         seen.add(part);
         terms.push(part);
       }
