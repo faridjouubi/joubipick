@@ -98,6 +98,23 @@
   flex-shrink: 0;
 }
 
+.pick-help-guide {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--md-outline-subtle);
+  background: var(--md-surface-2, #F8FAFD);
+  font-size: 0.69rem;
+  line-height: 1.38;
+  color: var(--md-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.pick-help-guide strong {
+  color: var(--md-text-primary);
+}
+
 .pick-active-strip {
   padding: 7px 10px;
   border-bottom: 1px solid var(--md-outline-subtle);

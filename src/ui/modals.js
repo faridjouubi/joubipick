@@ -1494,6 +1494,11 @@ export class ModalManager {
           <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
         </div>
       </div>
+      <div class="pick-help-guide">
+        <div>• <strong>Número a la derecha:</strong> cuántas UF del foco actual contienen esa etiqueta.</div>
+        <div>• <strong>Tocar una o más (✓):</strong> perfila y acota tu búsqueda en vivo sobre el mosaico.</div>
+        <div>• <strong>Listo / Limpiar:</strong> cierra conservando el perfilado o quita los filtros elegidos.</div>
+      </div>
       ${activeSelected.length > 0 ? `
         <div class="pick-active-strip" id="pick-active-strip">
           ${activeSelected.map((t) => `
