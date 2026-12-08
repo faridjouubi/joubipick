@@ -1400,12 +1400,29 @@
   cursor: pointer;
 }
 
-.auth-check-row input {
+.auth-check-row input[type="checkbox"] {
   margin-top: 2px;
   width: 16px;
   height: 16px;
   accent-color: var(--md-primary);
   flex-shrink: 0;
+}
+
+.auth-key-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 0.78rem;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-text-primary);
+  outline: none;
+}
+
+.auth-key-input:focus {
+  border-color: var(--md-primary);
 }
 
 .auth-legal-panel {

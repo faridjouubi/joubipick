@@ -484,7 +484,7 @@ export class ModalManager {
               <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
               <span><strong>Visión IA del usuario (Gemini):</strong> una sola aprobación inicial para analizar automáticamente toda tu galería en cola secuencial racionada (~1 foto cada 4 s) y extraer sujetos, objetos y rasgos (<code>hombre</code>, <code>lentes</code>, <code>barba</code>, <code>arbol</code>, etc.).</span>
             </label>
-            <input id="inp-auth-ai-key" type="password" class="entry-input" style="font-size:0.75rem;padding:7px 10px;" placeholder="Tu clave API de Google Gemini (AIza...)" value="${this.escAttr(this.state.aiConfig?.apiKey || '')}" />
+            <input id="inp-auth-ai-key" type="password" class="auth-key-input" placeholder="Pega aquí tu clave API de Google Gemini (AIza...)" value="${this.escAttr(this.state.aiConfig?.apiKey || '')}" />
           </div>
         </div>
 
