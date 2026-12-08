@@ -477,6 +477,16 @@ export function normalizeAtomicTermLocal(rawTerm) {
 
 const FILENAME_NOISE_RE = /^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|screenshot|captura|photo|foto|image|imagen|pic|picture|file|archivo|media|unnamed|download|descarga)$/i;
 
+export const GENERIC_FILLER_WORDS = new Set([
+  'superficie', 'forma', 'escena', 'entorno', 'atencion', 'protagonista', 'presencia',
+  'frescura', 'pureza', 'amplitud', 'riqueza', 'uniforme', 'estabilidad', 'objeto',
+  'objetos', 'iluminacion', 'fondo'
+]);
+
+export function isGenericFillerWord(term) {
+  return GENERIC_FILLER_WORDS.has(normalizeAtomicTermLocal(term));
+}
+
 /**
  * Extrae metadatos de nombres tipo mensajería/cámara (ej. IMG-20251013-WA0005.jpg)
  * y separa únicamente palabras descriptivas limpias sin contaminar las etiquetas atómicas.
@@ -810,16 +820,13 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     addVis('misterio'); addVis('intimidad'); addVis('sobriedad');
   } else if (meanY > 178) {
     addVis('claro'); addVis('luminoso'); addVis('iluminado');
-    addVis('frescura'); addVis('pureza'); addVis('amplitud');
   } else {
-    addVis('neutro'); addVis('equilibrado'); addVis('serenidad'); addVis('estabilidad');
+    addVis('neutro'); addVis('equilibrado'); addVis('serenidad');
   }
-  if (avgR > avgB + 14) {
-    addVis('calido'); addVis('dorado'); addVis('calidez'); addVis('acogedor');
-  } else if (avgB > avgR + 14) {
-    addVis('frio'); addVis('tenue'); addVis('calma'); addVis('nostalgia');
-  } else {
-    addVis('beige'); addVis('tonal'); addVis('armonia'); addVis('suavidad');
+  if (avgSat >= 0.14) {
+    if (avgR > avgB + 14) { addVis('calido'); addVis('dorado'); addVis('calidez'); addVis('acogedor'); }
+    else if (avgB > avgR + 14) { addVis('frio'); addVis('tenue'); addVis('calma'); addVis('nostalgia'); }
+    else { addVis('beige'); addVis('tonal'); addVis('armonia'); addVis('suavidad'); }
   }
 
   // Paleta cromática y carácter expresivo (POND+)
@@ -846,38 +853,36 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
   if (nitidez >= 0.6) { addVis('nitida'); addVis('definida'); addVis('detalle'); }
   else { addVis('difusa'); addVis('suave'); }
   if (rangoDinamico >= 0.6) { addVis('contraste'); addVis('dramatico'); addVis('dramatismo'); addVis('relieve'); }
-  else { addVis('mate'); addVis('uniforme'); }
-  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); addVis('superficie'); addVis('riqueza'); addVis('objetos'); }
-  else if (detailRatio > 0.15) { addVis('superficie'); addVis('forma'); }
-  if (mp >= 2.0) addVis('fotografia');
+  else addVis('mate');
+  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); }
 
-  // Escena, sujetos y objetos descriptivos (POND*)
+  // Escena / tipo de medio observable (ilustración/gráfico/documento vs fotografía)
+  const isFlatMonochrome = avgSat < 0.10 && (whitePaperRatio > 0.30 || detailRatio < 0.25);
   if (whitePaperRatio > 0.42 && detailRatio > 0.12) {
     addVis('documento'); addVis('texto'); addVis('grafico'); addVis('diseno');
-    addVis('pantalla'); addVis('digital'); addVis('informacion'); addVis('lectura'); addVis('tabla');
+    addVis('pantalla'); addVis('digital'); addVis('lectura');
+  } else if (isFlatMonochrome) {
+    addVis('ilustracion'); addVis('dibujo'); addVis('grafico'); addVis('trazo');
   } else {
-    addVis('fotografia');
+    if (mp >= 2.0) addVis('fotografia');
     if (topSkyRatio > 0.28 && (topSkyBlueRatio > 0.10 || greenCount / sampled > 0.06)) {
-      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente'); addVis('entorno');
+      addVis('exterior'); addVis('paisaje'); addVis('cielo'); addVis('horizonte'); addVis('ambiente');
       if (greenCount / sampled > 0.06) { addVis('vegetacion'); addVis('naturaleza'); }
       if (orangeCount / sampled > 0.03 || warmRatio > 0.25) { addVis('tierra'); addVis('terreno'); }
     } else if (meanY >= 75 && meanY <= 185 && (warmRatio > 0.18 || (topSkyBlueRatio < 0.06 && greenCount / sampled < 0.05))) {
-      addVis('interior'); addVis('ambiente'); addVis('escena'); addVis('espacio'); addVis('mobiliario');
-    } else {
-      addVis('escena'); addVis('entorno');
+      addVis('interior'); addVis('ambiente'); addVis('espacio'); addVis('mobiliario');
     }
   }
 
   if (focalSubjectScore >= 0.58) {
-    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio'); addVis('atencion'); addVis('protagonista');
-    if (centerMeanLap > outerMeanLap * 1.32) {
-      addVis('retrato'); addVis('figura'); addVis('presencia'); addVis('profundidad'); addVis('desenfoque'); addVis('volumen');
+    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio');
+    if (!isFlatMonochrome && centerMeanLap > outerMeanLap * 1.32) {
+      addVis('retrato'); addVis('figura'); addVis('profundidad'); addVis('desenfoque');
     }
   } else {
     addVis('encuadre'); addVis('estructura'); addVis('geometria'); addVis('perspectiva'); addVis('lineas');
   }
-  if (warmRatio > 0.14 && coolRatio > 0.12) { addVis('armonia'); addVis('equilibrio'); }
-  addVis('iluminacion');
+  if (avgSat >= 0.14 && warmRatio > 0.14 && coolRatio > 0.12) { addVis('armonia'); addVis('equilibrio'); }
 
   return {
     tecnica,
@@ -890,7 +895,7 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       avgSaturation: Number(avgSat.toFixed(2))
     },
     technicalBreakdown: {
-      calibrationVersion: 'v3.6',
+      calibrationVersion: 'v3.7',
       nitidez: Math.round(nitidez * 100),
       rangoDinamico: Math.round(rangoDinamico * 100),
       resolucion: Math.round(resolucion * 100),

@@ -46,6 +46,7 @@ export function isHashOrGarbageToken(term) {
   if (!s || s.length < 2) return true;
   if (/^[0-9a-f]{8,}$/.test(s) && !/^\d{4}$/.test(s)) return true; // hashes hexadecimales o IDs largos
   if (s.length >= 10 && /\d/.test(s) && /[a-z]/.test(s)) return true; // códigos mixtos largos (wa0058..., 101611...)
+  if (/^[a-z]{1,2}\d{1,3}$/.test(s)) return true; // códigos cortos de archivo (a06, v2, p01)
   return false;
 }
 

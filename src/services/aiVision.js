@@ -4,37 +4,39 @@
  * separación observación/estimación, pesos canónicos y JSON estricto) usando la clave API
  * aprobada una sola vez por el usuario al inicio.
  */
-import { normalizeAtomicTermLocal } from './deviceVault.js';
+import { normalizeAtomicTermLocal, isGenericFillerWord } from './deviceVault.js';
 import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const DEFAULT_INTERVAL_MS = 4200;
 
-export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v1.1).
-Examina la fotografía real y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
+export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.0).
+Examina la imagen (fotografía, ilustración, gráfico o documento) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
 
 Directrices mandatorias:
 1. Todo el contenido debe estar en idioma español.
-2. Términos atómicos simples: cada etiqueta en "termino" debe ser una ÚNICA palabra en minúsculas, sin tildes, sin espacios, sin guiones ni guiones bajos. Sustantivos en singular y verbos en infinitivo. Sin adjetivos vacíos (bonito, hermoso, increíble).
-3. Observación literal y exhaustiva: identifica sujetos principales (hombre, mujer, persona, arbol, vehiculo, etc.), rasgos visibles (lentes, barba, camisa, sombrero, cabello), objetos secundarios (hamaca, reflejo, ramas, hojas, cielo, mesa, vaso), acciones y entorno.
-4. Prohibido alucinar metadatos GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
-5. Pesos [0.0 - 1.0]: Primarias (1.0 - 0.8), Secundarias (0.7 - 0.5), Periféricas (0.4 - 0.2).
+2. Términos atómicos simples: cada "termino" debe ser una ÚNICA palabra en minúsculas, sin tildes, sin espacios, sin guiones ni guiones bajos. Sustantivos en singular y verbos en infinitivo.
+3. PROHIBIDO usar palabras genéricas de relleno o vacías: nunca devuelvas "escena", "entorno", "superficie", "forma", "objeto", "objetos", "atencion", "protagonista", "presencia", "frescura", "pureza", "amplitud", "riqueza", "uniforme", "estabilidad", "bonito", "hermoso", "increible".
+4. Clasificación directa y precisa:
+   - "tipo_medio": fotografia | ilustracion | grafico | documento | captura (no llames fotografia a un dibujo).
+   - "social": sujeto principal, sujetos secundarios, objetos tangibles, vestimenta, acciones en infinitivo y texto visible/OCR (ej. hombre, lentes, barba, hamaca, conejo, orejas, rabbit, uniforme, local, pared).
+   - "artistica": estilo visual, técnica gráfica/pictórica, emoción/atmósfera y paleta cromática real (ej. puntillismo, trazo, minimalista, monocromo, blanco, negro, gris, calma, dramatismo).
+   - "cultural": solo si hay lugar, arquitectura o tradición identificable.
+   - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
+5. Prohibido alucinar GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
 6. Dimensiones propuestas en [0.0, 1.0]: social, tecnica, artistica, comercial, cultural, opond (0.0 = legítimo).
 
 Esquema JSON exacto:
 {
+  "tipo_medio": "fotografia | ilustracion | grafico | documento | captura",
   "observacion": {
-    "descripcion_literal": "Descripción concisa en español de los elementos visibles.",
-    "sujetos_principales": [{ "termino": "palabra", "peso": 0.95 }],
-    "entorno_y_fondo": [{ "termino": "palabra", "peso": 0.65 }],
+    "descripcion_literal": "Descripción concisa en español de lo que realmente se ve.",
+    "social": [{ "termino": "palabra", "peso": 0.95 }],
+    "artistica": [{ "termino": "palabra", "peso": 0.80 }],
+    "cultural": [{ "termino": "palabra", "peso": 0.60 }],
     "detalles_perifericos": [{ "termino": "palabra", "peso": 0.35 }],
-    "atributos_tecnicos": {
-      "tipo_plano": "detalle | primer | medio | americano | general | panoramico",
-      "iluminacion": "natural | artificial | difusa | directa | contraluz | nocturna",
-      "contraste": "bajo | medio | alto",
-      "paleta_dominante": ["color1", "color2"]
-    }
+    "industrias_comerciales": ["Industria 1", "Industria 2"]
   },
   "dimensiones_propuestas": {
     "social": 0.0,
@@ -90,7 +92,7 @@ export function isAiVisionReady(cfg = getAiVisionConfig()) {
 function pushAtomicTags(targetMap, rawTerm, defaultWeight) {
   for (const part of String(rawTerm || '').split(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]+/)) {
     const atom = normalizeAtomicTermLocal(part);
-    if (!atom || atom.length < 2 || isNonContentWord(atom) || isHashOrGarbageToken(atom) || /^\d+$/.test(atom)) continue;
+    if (!atom || atom.length < 2 || isNonContentWord(atom) || isHashOrGarbageToken(atom) || isGenericFillerWord(atom) || /^\d+$/.test(atom)) continue;
     const w = Math.max(0.15, Math.min(1, Number(defaultWeight) || 0.7));
     const prev = targetMap.get(atom);
     if (prev === undefined || w > prev) targetMap.set(atom, Number(w.toFixed(2)));
@@ -101,16 +103,30 @@ export function parseAiVisionPayload(rawJson) {
   const data = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
   const obs = data?.observacion || {};
   const tagMap = new Map();
+  const byDimRaw = { social: [], artistica: [], cultural: [] };
 
-  for (const item of Array.isArray(obs.sujetos_principales) ? obs.sujetos_principales : []) {
-    pushAtomicTags(tagMap, item?.termino ?? item, item?.peso ?? 0.9);
-  }
-  for (const item of Array.isArray(obs.entorno_y_fondo) ? obs.entorno_y_fondo : []) {
-    pushAtomicTags(tagMap, item?.termino ?? item, item?.peso ?? 0.65);
-  }
-  for (const item of Array.isArray(obs.detalles_perifericos) ? obs.detalles_perifericos : []) {
-    pushAtomicTags(tagMap, item?.termino ?? item, item?.peso ?? 0.35);
-  }
+  const pushDim = (dimKey, arr, defaultW) => {
+    for (const item of Array.isArray(arr) ? arr : []) {
+      const rawT = item?.termino ?? item;
+      const w = item?.peso ?? defaultW;
+      pushAtomicTags(tagMap, rawT, w);
+      for (const part of String(rawT || '').split(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]+/)) {
+        const atom = normalizeAtomicTermLocal(part);
+        if (atom && atom.length >= 2 && !isNonContentWord(atom) && !isHashOrGarbageToken(atom) && !isGenericFillerWord(atom) && !/^\d+$/.test(atom)) {
+          if (!byDimRaw[dimKey].includes(atom)) byDimRaw[dimKey].push(atom);
+        }
+      }
+    }
+  };
+
+  // Compatibilidad con esquema v2.0 (social/artistica/cultural) y v1.1 (sujetos_principales/entorno_y_fondo)
+  pushAtomicTags(tagMap, data?.tipo_medio, 0.82);
+  pushDim('social', obs.social, 0.92);
+  pushDim('artistica', obs.artistica, 0.78);
+  pushDim('cultural', obs.cultural, 0.70);
+  pushDim('social', obs.sujetos_principales, 0.92);
+  pushDim('social', obs.entorno_y_fondo, 0.65);
+  pushAtomicTags(tagMap, obs.detalles_perifericos, 0.38);
 
   const atr = obs.atributos_tecnicos || {};
   pushAtomicTags(tagMap, atr.tipo_plano, 0.55);
@@ -120,7 +136,6 @@ export function parseAiVisionPayload(rawJson) {
     pushAtomicTags(tagMap, c, 0.6);
   }
 
-  // Respaldo: extraer sustantivos/adjetivos clave desde la descripción literal si faltaron arrays
   if (tagMap.size < 4 && obs.descripcion_literal) {
     pushAtomicTags(tagMap, obs.descripcion_literal, 0.75);
   }
@@ -129,12 +144,19 @@ export function parseAiVisionPayload(rawJson) {
     .map(([termino, peso]) => ({ termino, peso }))
     .sort((a, b) => b.peso - a.peso);
 
+  const industries = Array.isArray(obs.industrias_comerciales)
+    ? obs.industrias_comerciales.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+    : [];
+
   const dp = data?.dimensiones_propuestas || {};
   const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 
   return {
+    mediaType: normalizeAtomicTermLocal(data?.tipo_medio || ''),
     description: String(obs.descripcion_literal || '').trim(),
     tags,
+    aiDimensionsTags: byDimRaw,
+    industries,
     dimensions: {
       social: clamp01(dp.social),
       tecnica: clamp01(dp.tecnica),

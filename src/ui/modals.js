@@ -8,6 +8,7 @@ import {
   isNonContentWord,
   isHashOrGarbageToken
 } from '../services/speechSearch.js';
+import { isGenericFillerWord } from '../services/deviceVault.js';
 
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
 const PROFILE_LABELS = {
@@ -1535,7 +1536,7 @@ export class ModalManager {
     const seen = new Set();
     for (const t of orderedTags) {
       for (const atom of norm(t.termino).split(/[^a-z0-9]+/)) {
-        if (!atom || atom.length < 2 || seen.has(atom) || isNonContentWord(atom) || isHashOrGarbageToken(atom) || /^\d+$/.test(atom)) continue;
+        if (!atom || atom.length < 2 || seen.has(atom) || isNonContentWord(atom) || isHashOrGarbageToken(atom) || isGenericFillerWord(atom) || /^\d+$/.test(atom)) continue;
         seen.add(atom);
         allUnique.push(atom);
       }
@@ -1570,25 +1571,30 @@ export class ModalManager {
     };
 
     // 1. POND# Cultural (lugares, sitios, contexto territorial + Atlas)
-    const culturalTerms = claim(allUnique.filter(isGeoOrCultural), 8);
+    const culturalTerms = claim(allUnique.filter(isGeoOrCultural), 12);
     // 2. POND/ Técnica (parámetros ópticos/formato reservados fuera de Social y Artística)
-    claim(allUnique.filter((t) => !assigned.has(t) && techSet.has(t)), 16);
-    // 3. POND+ Artística (conceptos, emociones, descripción gráfica/pictórica/color)
-    const artisticTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t) && artSet.has(t))), 14);
-    // 4. POND* Social (acción principal, sujeto, objetos secundarios y características descriptivas restantes)
+    claim(allUnique.filter((t) => !assigned.has(t) && techSet.has(t)), 32);
+    // 3. POND+ Artística (todos los términos artísticos se reclaman completos para no desbordar hacia Social)
+    const artisticAll = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t) && artSet.has(t))), 40);
+    const artisticTerms = artisticAll.slice(0, 14);
+    // 4. POND* Social (solo acción principal, sujeto, objetos secundarios y características descriptivas reales)
     const socialTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t))), 16);
 
     const industryRules = [
+      { label: 'Ilustración, diseño gráfico y editorial', re: /^(ilustracion|dibujo|puntillismo|trazo|conejo|rabbit|cartel|tipografia|grafico|minimalista|infantil)$/ },
       { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete|mobiliario)$/ },
       { label: 'Automotriz, logística y transporte', re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
       { label: 'Retail, e-commerce y publicidad', re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },
-      { label: 'Tecnología, software y educación', re: /^(documento|texto|grafico|teclado|pantalla|digital|software|tabla|codigo|ejercicio|informacion)$/ },
+      { label: 'Tecnología, software y educación', re: /^(documento|texto|teclado|pantalla|digital|software|tabla|codigo|ejercicio|informacion)$/ },
       { label: 'Turismo, ecología y editorial', re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte|naturaleza)$/ },
-      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social|presencia)$/ }
+      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social)$/ }
     ];
-    const industries = [];
-    for (const rule of industryRules) {
-      if (allUnique.some((t) => rule.re.test(t))) industries.push(rule.label);
+    const aiIndustries = Array.isArray(item.sourceMetadata?.aiIndustries) ? item.sourceMetadata.aiIndustries.filter(Boolean) : [];
+    const industries = [...aiIndustries];
+    if (industries.length === 0) {
+      for (const rule of industryRules) {
+        if (allUnique.some((t) => rule.re.test(t))) industries.push(rule.label);
+      }
     }
     if (industries.length === 0) industries.push('Editorial, documental y archivo visual');
 

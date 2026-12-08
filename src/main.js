@@ -33,6 +33,7 @@ import {
   computeDiscriminativeDimensions,
   classifyAtomicTagsByDimension,
   normalizeAtomicTermLocal,
+  isGenericFillerWord,
   isDirectoryPickerSupported,
   isNativeAndroidApp,
   isNativeFolderPickerSupported,
@@ -543,23 +544,34 @@ const aiQueue = new AiVisionQueue({
     if (idx === -1) return;
     const item = baseCatalog[idx];
 
+    // Reemplazo limpio: la Visión IA es la fuente semántica principal;
+    // solo se conserva formato técnico verificado y geografía macro real (sin rellenos previos).
     const tagMap = new Map();
     for (const t of aiRes.tags || []) {
-      if (t?.termino) tagMap.set(t.termino, Number(t.peso) || 0.75);
+      if (t?.termino && !isGenericFillerWord(t.termino)) {
+        tagMap.set(t.termino, Number(t.peso) || 0.75);
+      }
     }
+    const formatTerms = new Set(['horizontal', 'vertical', 'cuadrado', 'panoramico', 'nitida', 'definida', 'difusa']);
     for (const raw of item.tags || []) {
       const term = normalizeAtomicTermLocal(typeof raw === 'string' ? raw : raw?.termino);
-      if (!term || isNonContentWord(term) || isHashOrGarbageToken(term) || /^\d+$/.test(term)) continue;
-      const w = Number(typeof raw === 'object' ? raw?.peso : 0.7) || 0.7;
-      if (!tagMap.has(term) || w > tagMap.get(term)) tagMap.set(term, w);
+      if (term && formatTerms.has(term) && !tagMap.has(term)) {
+        tagMap.set(term, Number(typeof raw === 'object' ? raw?.peso : 0.72) || 0.72);
+      }
+    }
+    const macro = item.geografia?.macro || {};
+    const geoTerms = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean);
+    for (const gt of geoTerms) {
+      for (const atom of String(gt).split(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]+/)) {
+        const clean = normalizeAtomicTermLocal(atom);
+        if (clean && !isHashOrGarbageToken(clean) && !tagMap.has(clean)) tagMap.set(clean, 0.78);
+      }
     }
     const mergedTags = Array.from(tagMap.entries())
       .map(([termino, peso]) => ({ termino, peso: Number(peso.toFixed(2)) }))
       .sort((a, b) => b.peso - a.peso)
       .slice(0, 180);
 
-    const macro = item.geografia?.macro || {};
-    const geoTerms = [macro.sector, macro.ciudad, macro.region, macro.pais].filter(Boolean);
     const byDim = classifyAtomicTagsByDimension(mergedTags, geoTerms, []);
 
     const prevDims = item.dimensions || {};
@@ -594,7 +606,9 @@ const aiQueue = new AiVisionQueue({
         ...(item.sourceMetadata || {}),
         aiAnalyzedAt: aiRes.analyzedAt,
         aiModel: aiRes.model,
-        aiDescription: aiRes.description || ''
+        aiDescription: aiRes.description || '',
+        aiIndustries: Array.isArray(aiRes.industries) ? aiRes.industries : [],
+        mediaType: aiRes.mediaType || ''
       }
     });
     updated.isUserUpload = true;
@@ -1523,7 +1537,7 @@ document.addEventListener('visibilitychange', () => {
 
 async function reevaluateLegacyItems() {
   const needTech = baseCatalog.filter(
-    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.6' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
+    (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.7' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
   );
   const needGeo = baseCatalog.filter(
     (it) => it.isUserUpload && (!it.geografia?.macro?.ciudad && !it.geografia?.macro?.pais)
@@ -1562,6 +1576,8 @@ async function reevaluateLegacyItems() {
         atom &&
         !isNonContentWord(atom) &&
         !isHashOrGarbageToken(atom) &&
+        !isGenericFillerWord(atom) &&
+        !(atom === 'color' && (techRes.compositionMetrics?.avgSaturation ?? 1) < 0.14) &&
         !/^(img|dsc|pxl|vid|mvimg|dcim|wa\d+|\d+)$/i.test(atom) &&
         !cleanedTags.some((r) => r.termino === atom)
       ) {
@@ -1569,7 +1585,7 @@ async function reevaluateLegacyItems() {
       }
     }
     for (const mt of metaInfo.descriptiveTokens || []) {
-      if (mt && !cleanedTags.some((r) => r.termino === mt)) {
+      if (mt && !isGenericFillerWord(mt) && !(mt === 'color' && (techRes.compositionMetrics?.avgSaturation ?? 1) < 0.14) && !cleanedTags.some((r) => r.termino === mt)) {
         cleanedTags.push({ termino: mt, peso: 0.85 });
       }
     }
