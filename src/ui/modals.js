@@ -479,12 +479,46 @@ export class ModalManager {
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
             <span><strong>Consentimiento legal y mayoría de edad:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos y aceptar la privacidad por diseño (<code>geoExact: null</code>).</span>
           </label>
-          <div class="auth-check-row" style="flex-direction:column;align-items:stretch;gap:6px;background:var(--md-surface-2);padding:8px 10px;border-radius:10px;">
+          <div class="auth-ai-guide">
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
               <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
-              <span><strong>Visión IA del usuario (Gemini):</strong> una sola aprobación inicial para analizar automáticamente toda tu galería en cola secuencial racionada (~1 foto cada 4 s) y extraer sujetos, objetos y rasgos (<code>hombre</code>, <code>lentes</code>, <code>barba</code>, <code>arbol</code>, etc.).</span>
+              <span><strong>Visión IA con tu cuota gratuita (Gemini):</strong> descentralizada y sin costo para ti. Se configura una sola vez para analizar toda tu galería automáticamente.</span>
             </label>
-            <input id="inp-auth-ai-key" type="password" class="auth-key-input" placeholder="Pega aquí tu clave API de Google Gemini (AIza...)" value="${this.escAttr(this.state.aiConfig?.apiKey || '')}" />
+            <div class="auth-ai-steps">
+              <a
+                id="btn-auth-create-key"
+                class="auth-step-btn auth-step-btn-create"
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>1. Obtener mi clave gratis en Google</span>
+                <span>↗</span>
+              </a>
+              <div class="auth-step-hint">
+                Inicia sesión con tu Gmail, toca <strong>«Create API key»</strong> y luego <strong>«Copy»</strong>.
+              </div>
+              <button type="button" id="btn-auth-paste-key" class="auth-step-btn auth-step-btn-paste">
+                <span>2. Pegar clave copiada automáticamente</span>
+                <span>📋</span>
+              </button>
+              <div class="auth-key-row">
+                <input
+                  id="inp-auth-ai-key"
+                  type="password"
+                  class="auth-key-input"
+                  placeholder="Aquí aparecerá tu clave (AIza...)"
+                  value="${this.escAttr(this.state.aiConfig?.apiKey || '')}"
+                  autocomplete="off"
+                />
+                <button type="button" id="btn-auth-toggle-key" class="auth-key-toggle" title="Mostrar u ocultar clave">👁</button>
+              </div>
+              <div id="auth-ai-key-status" class="auth-key-status ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza') ? 'is-ready' : 'is-missing'}">
+                ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza')
+                  ? '✓ Clave detectada y lista. Toca «3. Aprobar y activar» abajo.'
+                  : 'Pendiente: sigue los pasos 1 y 2 para activar Visión IA.'}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -512,7 +546,7 @@ export class ModalManager {
 
         <div class="auth-actions">
           <button type="button" class="sub-fn-btn primary-md" id="btn-auth-approve">
-            ✓ Aprobar autorizaciones y activar Galeria JoubiPick
+            ✓ 3. Aprobar y activar Galeria JoubiPick + Visión IA
           </button>
           <div style="display:flex;gap:6px;">
             <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;">📷 Cargar mis fotos ahora</button>
@@ -525,6 +559,53 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
 
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    const keyInput = document.getElementById('inp-auth-ai-key');
+    const keyStatus = document.getElementById('auth-ai-key-status');
+    const syncKeyStatus = () => {
+      if (!keyInput || !keyStatus) return;
+      const val = String(keyInput.value || '').trim();
+      const valid = val.startsWith('AIza') && val.length >= 20;
+      keyStatus.className = `auth-key-status ${valid ? 'is-ready' : 'is-missing'}`;
+      if (valid) {
+        keyStatus.textContent = '✓ Clave detectada y lista. Toca «3. Aprobar y activar» abajo.';
+      } else if (val.length > 0) {
+        keyStatus.textContent = 'Revisa tu clave: debe comenzar por AIza...';
+      } else {
+        keyStatus.textContent = 'Pendiente: sigue los pasos 1 y 2 para activar Visión IA.';
+      }
+    };
+
+    keyInput?.addEventListener('input', syncKeyStatus);
+
+    document.getElementById('btn-auth-toggle-key')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!keyInput) return;
+      keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
+    });
+
+    document.getElementById('btn-auth-paste-key')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        const clip = await navigator.clipboard?.readText?.();
+        const cleaned = String(clip || '').trim();
+        if (!cleaned) {
+          this.onShowToast?.('El portapapeles está vacío. Copia primero tu clave en Google y vuelve aquí.');
+          keyInput?.focus();
+          return;
+        }
+        if (keyInput) {
+          keyInput.value = cleaned;
+          syncKeyStatus();
+          const chkAi = document.getElementById('chk-auth-ai');
+          if (chkAi) chkAi.checked = true;
+        }
+        this.onShowToast?.(cleaned.startsWith('AIza') ? '✓ Clave pegada correctamente' : 'Texto pegado. Verifica que empiece por AIza...');
+      } catch {
+        keyInput?.focus();
+        this.onShowToast?.('Mantén presionado el recuadro de abajo y toca «Pegar».');
+      }
+    });
 
     document.getElementById('btn-auth-toggle-details')?.addEventListener('click', (e) => {
       e.stopPropagation();

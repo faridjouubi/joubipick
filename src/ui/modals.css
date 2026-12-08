@@ -1408,12 +1408,78 @@
   flex-shrink: 0;
 }
 
-.auth-key-input {
+.auth-ai-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--md-surface-2);
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--md-primary) 28%, transparent);
+}
+
+.auth-ai-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+}
+
+.auth-step-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  border: none;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.auth-step-btn:active {
+  transform: scale(0.985);
+}
+
+.auth-step-btn-create {
+  background: linear-gradient(135deg, #0b57d0, #1a73e8);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(26, 115, 232, 0.28);
+}
+
+.auth-step-btn-paste {
+  background: #e8f0fe;
+  color: #0b57d0;
+  border: 1.5px solid #8ab4f8;
+}
+
+.auth-step-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--md-text-secondary);
+  padding: 0 2px;
+}
+
+.auth-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.auth-key-input {
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   font-family: inherit;
   font-size: 0.78rem;
-  padding: 8px 11px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--md-outline);
   background: var(--md-surface);
@@ -1423,6 +1489,35 @@
 
 .auth-key-input:focus {
   border-color: var(--md-primary);
+}
+
+.auth-key-toggle {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-key-status {
+  font-size: 0.73rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.auth-key-status.is-ready {
+  background: #e6f4ea;
+  color: #137333;
+}
+
+.auth-key-status.is-missing {
+  background: #fef7e0;
+  color: #b06000;
 }
 
 .auth-legal-panel {
