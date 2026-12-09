@@ -222,7 +222,7 @@ function buildLatticeTable(n) {
   homes.sort((a, b) => (a.d - b.d) || (a.ang - b.ang) || (a.v - b.v));
   const rank = new Int32Array(n);
   for (let i = 0; i < n; i++) rank[homes[i].v] = i;
-  return { s: bestS, rank, minRepeatPx: bestScore };
+  return { s: bestS, rank, homes, minRepeatPx: bestScore };
 }
 
 export function getLatticeInfo(poolLength) {
@@ -260,4 +260,143 @@ export function computeLatticeCellPosition(row, col) {
     y: row * MOSAIC_STEP_Y + jitterY,
     jitterRot
   };
+}
+
+function extractTagWeightMap(item) {
+  const map = new Map();
+  for (const raw of item?.tags || []) {
+    const term = typeof raw === 'string' ? raw : raw?.termino;
+    if (!term) continue;
+    const key = String(term).trim().toLowerCase();
+    if (key.length < 2) continue;
+    const weight = Number(typeof raw === 'object' ? raw?.peso : 0.75) || 0.75;
+    if (!map.has(key) || map.get(key) < weight) map.set(key, weight);
+  }
+  return map;
+}
+
+function tagMapSimilarity(a, b) {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  let union = 0;
+  for (const [k, wa] of a) {
+    const wb = b.get(k) || 0;
+    inter += Math.min(wa, wb);
+    union += Math.max(wa, wb);
+  }
+  for (const [k, wb] of b) {
+    if (!a.has(k)) union += wb;
+  }
+  return union > 0 ? inter / union : 0;
+}
+
+function angularDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d);
+}
+
+/**
+ * Reordena las UF del pool según afinidad temática hacia el ángulo cardinal de
+ * cada ranura `homes[i]` de la retícula anti-repetición, preservando intactos
+ * `bestS` y `minRepeatPx` (cero impacto en no-repetición por pantalla) y
+ * manteniendo el foco principal en el centro `(0,0)`.
+ */
+export function organizeDirectionalPool(pool) {
+  const list = Array.isArray(pool) ? pool : [];
+  const n = list.length;
+  if (n <= 4) return list;
+
+  const { homes } = getLatticeInfo(n);
+  if (!Array.isArray(homes) || homes.length !== n) return list;
+
+  const tagMaps = list.map(extractTagWeightMap);
+
+  // 1. Elegir hasta K=8 faros temáticos diversos desde las UF mejor posicionadas
+  const sampleLimit = Math.min(n, 72);
+  const targetK = Math.min(8, Math.max(3, Math.floor(Math.sqrt(n))));
+  const seeds = [0];
+  while (seeds.length < targetK) {
+    let bestIdx = -1;
+    let lowestMaxSim = Infinity;
+    for (let i = 1; i < sampleLimit; i++) {
+      if (seeds.includes(i)) continue;
+      let maxSim = 0;
+      for (const s of seeds) {
+        const sim = tagMapSimilarity(tagMaps[i], tagMaps[s]);
+        if (sim > maxSim) maxSim = sim;
+      }
+      if (maxSim < lowestMaxSim) {
+        lowestMaxSim = maxSim;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) break;
+    seeds.push(bestIdx);
+  }
+
+  // Ordenar los faros para que temas vecinos compartan transición suave en el círculo
+  const orderedSeeds = [seeds[0]];
+  const remainingSeeds = seeds.slice(1);
+  while (remainingSeeds.length > 0) {
+    const last = orderedSeeds[orderedSeeds.length - 1];
+    let bestPos = 0;
+    let bestSim = -1;
+    for (let i = 0; i < remainingSeeds.length; i++) {
+      const sim = tagMapSimilarity(tagMaps[last], tagMaps[remainingSeeds[i]]);
+      if (sim > bestSim) {
+        bestSim = sim;
+        bestPos = i;
+      }
+    }
+    orderedSeeds.push(remainingSeeds.splice(bestPos, 1)[0]);
+  }
+
+  const seedAngles = orderedSeeds.map((_, idx) => (2 * Math.PI * idx) / orderedSeeds.length - Math.PI);
+
+  // 2. Calcular el ángulo temático orgánico de cada UF
+  const itemAngles = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let sx = 0;
+    let sy = 0;
+    let totalW = 0;
+    for (let k = 0; k < orderedSeeds.length; k++) {
+      const sim = tagMapSimilarity(tagMaps[i], tagMaps[orderedSeeds[k]]);
+      const w = sim * sim + 0.001;
+      sx += w * Math.cos(seedAngles[k]);
+      sy += w * Math.sin(seedAngles[k]);
+      totalW += w;
+    }
+    itemAngles[i] = totalW > 0 ? Math.atan2(sy, sx) : ((i * 2.39996) % (2 * Math.PI)) - Math.PI;
+  }
+
+  // 3. Asignar ranura 0 al foco principal y emparejar ranuras 1..n-1 por ventana de relevancia + ángulo
+  const result = new Array(n);
+  result[0] = list[0];
+
+  const available = [];
+  for (let i = 1; i < n; i++) available.push(i);
+
+  const windowSize = Math.max(10, Math.min(48, Math.ceil(n * 0.25)));
+  for (let slot = 1; slot < n; slot++) {
+    const slotAng = homes[slot].ang;
+    const scanLen = Math.min(available.length, windowSize);
+    let bestPos = 0;
+    let bestCost = Infinity;
+    for (let p = 0; p < scanLen; p++) {
+      const itemIdx = available[p];
+      const angDist = angularDiff(itemAngles[itemIdx], slotAng);
+      const relPenalty = (p / scanLen) * 0.65;
+      const cost = angDist + relPenalty;
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestPos = p;
+      }
+    }
+    const chosenIdx = available.splice(bestPos, 1)[0];
+    result[slot] = list[chosenIdx];
+  }
+
+  return result;
 }

@@ -5,6 +5,7 @@
  */
 import {
   pickSemanticTileIndex,
+  organizeDirectionalPool,
   MOSAIC_STEP_X,
   MOSAIC_STEP_Y,
   computeLatticeCellPosition
@@ -78,7 +79,7 @@ export class Canvas {
   setItems(items) {
     this.items = items || [];
     if (Array.isArray(items?._sourcePool) && items._sourcePool.length > 0) {
-      this.pool = items._sourcePool;
+      this.pool = organizeDirectionalPool(items._sourcePool);
     } else {
       const seen = new Set();
       const unique = [];
@@ -88,7 +89,7 @@ export class Canvas {
         if (key) seen.add(key);
         unique.push(it);
       }
-      this.pool = unique;
+      this.pool = organizeDirectionalPool(unique);
     }
     this.seedCount = Math.max(1, Math.min(this.pool.length || 1, Number(items?._seedCount) || this.pool.length || 1));
     this.preload(this.pool.length > 0 ? this.pool : this.items);
