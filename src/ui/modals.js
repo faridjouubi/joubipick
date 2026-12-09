@@ -46,6 +46,7 @@ export class ModalManager {
     onShowToast,
     onApproveConsent,
     onExportVaultBackup,
+    onImportVaultBackup,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -80,6 +81,7 @@ export class ModalManager {
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
     this.onExportVaultBackup = onExportVaultBackup;
+    this.onImportVaultBackup = onImportVaultBackup;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -361,8 +363,10 @@ export class ModalManager {
           }).join('')}
         </div>
 
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar respaldo</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar</button>
+          <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;">⬆ Importar</button>
+          <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
           <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;">Cerrar</button>
         </div>
       </div>
@@ -436,6 +440,17 @@ export class ModalManager {
     document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onExportVaultBackup?.();
+    });
+    const importInput = document.getElementById('vault-import-file');
+    document.getElementById('vault-import-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      importInput?.click();
+    });
+    importInput?.addEventListener('change', async (e) => {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      importInput.value = '';
+      await this.onImportVaultBackup?.(file);
     });
     document.getElementById('vault-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

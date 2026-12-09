@@ -425,6 +425,78 @@ export async function exportVaultBackup() {
   return items.length;
 }
 
+/**
+ * Importa y fusiona un respaldo JSON soberano (.json) en la bóveda local sin
+ * duplicar IDUs ni sobrescribir análisis de Visión IA ya completados.
+ */
+export async function importVaultBackup(input) {
+  let rawObj = input;
+  if (typeof File !== 'undefined' && input instanceof File) {
+    rawObj = JSON.parse(await input.text());
+  } else if (typeof input === 'string') {
+    rawObj = JSON.parse(input);
+  }
+  const incoming = Array.isArray(rawObj) ? rawObj : (Array.isArray(rawObj?.items) ? rawObj.items : []);
+  if (!incoming.length) {
+    throw new Error('El archivo no contiene UF válidas para importar.');
+  }
+
+  const existing = await getAllVaultItems();
+  const byId = new Map();
+  const bySig = new Map();
+  for (const it of existing) {
+    if (it?.id) byId.set(it.id, it);
+    if (it?.sourceSignature) bySig.set(it.sourceSignature, it);
+  }
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  for (const raw of incoming) {
+    if (!raw || typeof raw !== 'object') continue;
+    const hasMedia = Boolean(raw.thumbnailUrl || raw.mediaUrl);
+    if (!raw.id || !hasMedia) {
+      skippedCount++;
+      continue;
+    }
+
+    const sanitized = {
+      ...raw,
+      isUserUpload: true,
+      geografia: raw.geografia ? { ...raw.geografia, geoExact: null } : raw.geografia,
+      reservedData: { ...(raw.reservedData || {}), geoExact: null }
+    };
+
+    const match = byId.get(sanitized.id) || (sanitized.sourceSignature ? bySig.get(sanitized.sourceSignature) : null);
+    if (!match) {
+      await saveVaultItem(sanitized);
+      byId.set(sanitized.id, sanitized);
+      if (sanitized.sourceSignature) bySig.set(sanitized.sourceSignature, sanitized);
+      addedCount++;
+      continue;
+    }
+
+    const matchAi = match.sourceMetadata?.aiAnalyzedAt || '';
+    const incAi = sanitized.sourceMetadata?.aiAnalyzedAt || '';
+    if (incAi && (!matchAi || incAi > matchAi)) {
+      const merged = { ...sanitized, id: match.id };
+      await saveVaultItem(merged);
+      byId.set(merged.id, merged);
+      updatedCount++;
+    } else {
+      skippedCount++;
+    }
+  }
+
+  return {
+    addedCount,
+    updatedCount,
+    skippedCount,
+    totalAfter: byId.size
+  };
+}
+
 export async function getCameraConfig() {
   const defaults = {
     directToVault: true,

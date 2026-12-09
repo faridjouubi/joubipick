@@ -25,6 +25,7 @@ import {
   getAllVaultItems,
   clearVaultItems,
   exportVaultBackup,
+  importVaultBackup,
   getCameraConfig,
   saveCameraConfig,
   analyzeOfflineIdu,
@@ -910,6 +911,35 @@ const modals = new ModalManager({
   onExportVaultBackup: async () => {
     const count = await exportVaultBackup();
     showToast(`Respaldo ${VAULT_FOLDER_NAME} exportado (${count} UF offline)`);
+  },
+  onImportVaultBackup: async (file) => {
+    try {
+      const res = await importVaultBackup(file);
+      const vaultItems = await getAllVaultItems();
+      const nonSeed = baseCatalog.filter((it) => !it.isUserUpload && !SEED_DATA.some((s) => s.id === it.id));
+      const mergedUser = vaultItems.map((raw) => {
+        const idu = new IDU(raw);
+        idu.isUserUpload = true;
+        idu.sourceSignature = raw.sourceSignature;
+        return idu;
+      });
+      const existingIds = new Set(mergedUser.map((x) => x.id));
+      baseCatalog = [
+        ...mergedUser,
+        ...nonSeed.filter((x) => !existingIds.has(x.id))
+      ];
+      if (baseCatalog.length === 0) baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+      tiledDeskItems = buildDeskGrid(baseCatalog);
+      canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
+      refreshCanvas();
+      saveSessionNow();
+      modals.setState({ catalog: baseCatalog });
+      modals.render();
+      enqueuePendingAiGallery();
+      showToast(`Respaldo fusionado: +${res.addedCount} nuevas · ${res.updatedCount} actualizadas (${res.totalAfter} UF)`);
+    } catch (err) {
+      showToast(`No se pudo importar el respaldo: ${err?.message || 'archivo inválido'}`);
+    }
   },
   onClearUserBatch: async () => {
     await clearVaultItems();
