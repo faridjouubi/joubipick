@@ -510,7 +510,7 @@ export class Canvas {
   }
 
   resolveTileFrameStyle(item, isFocal) {
-    if (isFocal) return { stroke: '#0B57D0', width: 2.5 };
+    if (isFocal) return { stroke: '#0B57D0', width: 2.6, isColored: true };
     const src = item?.sourceMetadata || {};
     const macro = item?.geografia?.macro || {};
     const geoSrc = String(macro.source || '');
@@ -522,26 +522,26 @@ export class Canvas {
 
     // 1. Amarillo: captura en vivo con cámara post-instalación + GPS
     if (hasLiveCameraGps && isPostInstall) {
-      return { stroke: '#F5B400', width: 1.7 };
+      return { stroke: '#F5B400', width: 2.1, isColored: true };
     }
     // 2. Rojo: únicamente imágenes con GPS propio incrustado en el archivo (EXIF)
     if (hasOwnExifGps) {
-      return { stroke: '#D93025', width: 1.5 };
+      return { stroke: '#D93025', width: 2.0, isColored: true };
     }
     // 3. Púrpura: participante en Evento / Concurso / Misión
     if (src.eventId || item?.eventId) {
-      return { stroke: '#7C3AED', width: 1.6 };
+      return { stroke: '#7C3AED', width: 2.0, isColored: true };
     }
     // 4. Verde: alta valoración / singularidad destacada con Visión IA
     if (Number(item?.omega ?? 0) >= 0.75 && Boolean(src.aiAnalyzedAt)) {
-      return { stroke: '#137333', width: 1.5 };
+      return { stroke: '#137333', width: 2.0, isColored: true };
     }
     // 5. Cian: representante de conjunto de ráfaga
     if ((item?._burstCount || 0) > 1 || Boolean(item?.burstGroupId || src.burstGroupId)) {
-      return { stroke: '#007B83', width: 1.5 };
+      return { stroke: '#007B83', width: 2.0, isColored: true };
     }
     // Base: neutro limpio
-    return { stroke: '#DADCE0', width: 1 };
+    return { stroke: '#DADCE0', width: 1, isColored: false };
   }
 
   render() {
@@ -577,10 +577,20 @@ export class Canvas {
       }
     }
 
+    // Garantía de foco único: solo la foto más cercana al centro recibe borde azul de Foco Central
+    let focalTileKey = null;
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const candidate = visible[i];
+      if (!candidate.item.isCommercialSlot && candidate.normDist < 0.22) {
+        focalTileKey = candidate.item.tileKey || candidate.item.id;
+        break;
+      }
+    }
+
     for (const { item, sx, sy, normDist, w, h } of visible) {
       const halfW = w / 2;
       const halfH = h / 2;
-      const isFocal = normDist < 0.14;
+      const isFocal = !item.isCommercialSlot && (item.tileKey || item.id) === focalTileKey;
       const cardRadius = Math.max(3, Math.min(14, (isFocal ? 12 : 8) * Math.min(1.15, camera.zoom)));
 
       ctx.save();
@@ -666,10 +676,15 @@ export class Canvas {
       ctx.roundRect(-halfW, -halfH + (isFocal ? 5 : 3) * Math.min(1, camera.zoom), w, h, cardRadius);
       ctx.fill();
 
-      const borderThick = isFocal ? Math.max(1.2, 2.2 * Math.min(1, camera.zoom)) : Math.max(1, 1.8 * Math.min(1, camera.zoom));
+      const frameStyle = this.resolveTileFrameStyle(item, isFocal);
+      const borderThick = isFocal
+        ? Math.max(2.0, 2.6 * Math.min(1, camera.zoom))
+        : (frameStyle.isColored
+          ? Math.max(1.8, 2.2 * Math.min(1, camera.zoom))
+          : Math.max(1, 1.8 * Math.min(1, camera.zoom)));
       ctx.beginPath();
       ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = frameStyle.isColored ? frameStyle.stroke : '#FFFFFF';
       ctx.fill();
 
       ctx.save();
@@ -701,11 +716,10 @@ export class Canvas {
       }
       ctx.restore();
 
-      const frameStyle = this.resolveTileFrameStyle(item, isFocal);
       ctx.beginPath();
       ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
       ctx.strokeStyle = frameStyle.stroke;
-      ctx.lineWidth = frameStyle.width;
+      ctx.lineWidth = frameStyle.isColored ? Math.max(1.2, frameStyle.width * 0.65) : frameStyle.width;
       ctx.stroke();
 
       if (isFocal && w > 115) {
