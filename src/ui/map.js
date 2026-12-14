@@ -414,14 +414,15 @@ export class MapExplorer {
         const isSelectedFocus = Boolean(focusedInCluster);
         const thumb = lead.thumbnailUrl || lead.mediaUrl;
         const badgeHtml = count > 1 ? `<span class="atlas-thumb-count">${count}</span>` : '';
+        const selectedTagHtml = isSelectedFocus ? '<span class="atlas-selected-tag">Seleccionada</span>' : '';
         const icon = L.divIcon({
           className: 'atlas-marker-wrap',
-          html: `<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div>`,
-          iconSize: [42, 42],
-          iconAnchor: [21, 21]
+          html: `<div style="position:relative;">${selectedTagHtml}<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div></div>`,
+          iconSize: isSelectedFocus ? [58, 58] : [42, 42],
+          iconAnchor: isSelectedFocus ? [29, 29] : [21, 21]
         });
 
-        const marker = L.marker([cl.lat, cl.lng], { icon, zIndexOffset: isSelectedFocus ? 1000 : 0 });
+        const marker = L.marker([cl.lat, cl.lng], { icon, zIndexOffset: isSelectedFocus ? 2000 : 0 });
         marker.on('click', (ev) => {
           L.DomEvent.stopPropagation(ev);
           if (count > 1) this.showClusterDrawer(cl.items, cl.label);

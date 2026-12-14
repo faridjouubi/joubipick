@@ -1183,10 +1183,39 @@
   border: none;
 }
 
+@keyframes atlasFocusPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 7px rgba(26, 115, 232, 0.45), 0 6px 18px rgba(0, 0, 0, 0.78);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 11px rgba(26, 115, 232, 0.2), 0 6px 20px rgba(0, 0, 0, 0.82);
+  }
+}
+
 .atlas-thumb-marker.is-selected-focus {
-  border: 3px solid #1A73E8;
-  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.35), 0 4px 14px rgba(0, 0, 0, 0.72);
-  transform: scale(1.12);
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  border: 3.5px solid #1A73E8;
+  animation: atlasFocusPulse 2.2s ease-in-out infinite;
+}
+
+.atlas-selected-tag {
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1A73E8;
+  color: #FFFFFF;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 .atlas-thumb-count {
