@@ -31,6 +31,10 @@ import {
   publishSignedFichaToUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
+import {
+  getCachedQueryTranslation,
+  translateQueryUniversal
+} from './services/queryTranslator.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -570,6 +574,10 @@ function getCatalogIdfContext(catalog) {
 function getSearchTokens(queryStr) {
   const clean = normalizeStr(queryStr);
   if (!clean) return [];
+  const cachedTrans = getCachedQueryTranslation(queryStr);
+  if (cachedTrans && (cachedTrans.es?.length > 0 || cachedTrans.en?.length > 0)) {
+    return Array.from(new Set([...(cachedTrans.es || []), ...(cachedTrans.en || [])]));
+  }
   const extracted = extractContentKeywordsFromSpeech(clean);
   if (extracted.length > 0) return extracted;
   return clean.split(/[^a-z0-9]+/).filter(Boolean);
@@ -987,16 +995,43 @@ const modals = new ModalManager({
   btnPick: document.getElementById('btn-bottom-pick'),
   btnProfile: document.getElementById('btn-top-profile'),
   onSearchText: (query, { silent = false } = {}) => {
-    textQuery = String(query || '').toLowerCase().trim();
+    const rawInput = String(query || '').trim();
+    textQuery = rawInput.toLowerCase();
     const res = getFilterResult();
     refreshCanvas();
     if (res.matchedCount > 0) {
       canvas.focusOn({ x: 0, y: 0 });
     }
     saveSessionNow();
+    const hasForeignChars = /[^\x00-\x7FáéíóúüñÁÉÍÓÚÜÑ¿¡]/.test(rawInput);
+    const shouldTranslate = Boolean(textQuery) && !getCachedQueryTranslation(rawInput) && (res.matchedCount === 0 || hasForeignChars);
+    if (shouldTranslate) {
+      const targetQuery = textQuery;
+      translateQueryUniversal(rawInput).then((trans) => {
+        if (!trans || textQuery !== targetQuery) return;
+        const res2 = getFilterResult();
+        refreshCanvas();
+        if (res2.matchedCount > 0) {
+          canvas.focusOn({ x: 0, y: 0 });
+        }
+        if (mapExplorer.isOpen()) {
+          mapExplorer.updateSummary({ textQuery, matchCount: res2.matchedCount });
+        }
+        if (!silent) {
+          const preview = (trans.es || []).slice(0, 6).join(', ');
+          if (res2.matchedCount > 0) {
+            showToast(`Traducción automática (${preview}): ${res2.matchedCount} UF encontradas`);
+          } else if (preview) {
+            showToast(`Sin coincidencias para "${preview}" en las UF actuales`);
+          }
+        }
+      });
+    }
     if (!silent) {
       if (textQuery && res.matchedCount === 0) {
-        showToast(`Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
+        showToast(shouldTranslate
+          ? `Buscando traducción universal para "${query}"…`
+          : `Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
       } else if (textQuery) {
         showToast(`${res.matchedCount} UF coinciden con "${query}" · navega para explorar temas relacionados`);
       }

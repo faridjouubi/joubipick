@@ -89,6 +89,58 @@ export default {
       return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v1' });
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
+      const rawQ = String(url.searchParams.get('q') || '').trim().slice(0, 180);
+      if (!rawQ) return jsonResponse({ success: false, error: 'missing_q' }, 400);
+      const normKey = rawQ
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const cacheKey = `trans:${normKey}`;
+      const cached = await env.UFI_INDEX.get(cacheKey, { type: 'json' });
+      if (cached && Array.isArray(cached.es) && cached.es.length > 0) {
+        return jsonResponse({ success: true, cached: true, es: cached.es, en: cached.en || [] });
+      }
+
+      const cleanTokens = (str) => Array.from(new Set(
+        String(str || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length >= 2 && w.length <= 28)
+      )).slice(0, 16);
+
+      let translatedText = '';
+      if (env.AI && typeof env.AI.run === 'function') {
+        try {
+          const aiOut = await env.AI.run('@cf/meta/m2m100-1.2b', {
+            text: rawQ,
+            target_lang: 'spanish'
+          });
+          translatedText = String(aiOut?.translated_text || '').trim();
+        } catch {}
+      }
+      if (!translatedText) {
+        try {
+          const mmRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(rawQ)}&langpair=autodetect|es`);
+          if (mmRes.ok) {
+            const mmJson = await mmRes.json();
+            const txt = String(mmJson?.responseData?.translatedText || '').trim();
+            if (txt && !/MYMEMORY WARNING/i.test(txt)) translatedText = txt;
+          }
+        } catch {}
+      }
+
+      const es = cleanTokens(translatedText);
+      if (es.length === 0) return jsonResponse({ success: false, error: 'translation_unavailable' }, 502);
+      await env.UFI_INDEX.put(cacheKey, JSON.stringify({ es, en: [] }), { expirationTtl: 60 * 60 * 24 * 30 });
+      return jsonResponse({ success: true, cached: false, es, en: [] });
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/ufi/feed') {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
       const rawIndex = await env.UFI_INDEX.get('__manifest__', { type: 'json' });
