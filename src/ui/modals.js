@@ -1765,6 +1765,19 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-right';
 
+    const ufiStats = this.state.ufiGlobalStats || { connected: false, uniqueNodes: 0, totalGlobalAd: 0 };
+    const totalScaleAd = Math.max((this.state.allItems || []).length, Number(ufiStats.totalGlobalAd || 0));
+    const totalScaleNodes = Number(ufiStats.uniqueNodes || 0);
+    const scaleAlertHtml = (totalScaleAd >= 4000 || totalScaleNodes >= 50)
+      ? `<div style="font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:10px;padding:7px 9px;">
+           🚨 <strong>Alerta Fase 4 (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> activar Ajustes #1 (D1) y #3 (R2) en el nodo UFI.
+         </div>`
+      : ((totalScaleAd >= 2000 || totalScaleNodes >= 15)
+        ? `<div style="font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:7px 9px;">
+             ⚠️ <strong>Aviso de escala (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> conviene preparar Ajustes #1 (D1) y #3 (R2).
+           </div>`
+        : '');
+
     const box = document.createElement('div');
     box.className = 'float-box theme-green is-expanded';
     box.innerHTML = `
@@ -1773,6 +1786,7 @@ export class ModalManager {
         <span class="float-box-label">Accesos rápidos JoubiPick</span>
       </div>
       <div class="float-box-body">
+        ${scaleAlertHtml}
         <div style="font-size:0.74rem;color:var(--md-text-secondary);">
           ${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${this.state.gpCount} en tu GP / CP
         </div>
@@ -2352,6 +2366,22 @@ export class ModalManager {
             <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
             <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
           </div>
+          ${(() => {
+            const nodes = Number(ufiStats.uniqueNodes || 0);
+            if (totalUfiEstimate >= 4000 || nodes >= 50) {
+              return `<div style="margin-top:7px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
+                🚨 <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
+              </div>`;
+            }
+            if (totalUfiEstimate >= 2000 || nodes >= 15) {
+              return `<div style="margin-top:7px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:6px 8px;">
+                ⚠️ <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
+              </div>`;
+            }
+            return `<div style="margin-top:7px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:5px 8px;">
+              ✓ <strong>Monitor de escala Fase 4:</strong> capacidad piloto saludable. Alerta automática al superar <strong>2.000 AD / 15 nodos</strong> (aviso) o <strong>4.000 AD / 50 nodos</strong> (activar D1 + R2).
+            </div>`;
+          })()}
         </div>
 
         <div class="ad-section">

@@ -518,26 +518,124 @@ function normalizeStr(val) {
     .trim();
 }
 
+function tokenizeExact(val) {
+  const clean = normalizeStr(val);
+  if (!clean) return [];
+  return clean.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function singularizeSimple(tok) {
+  if (!tok || tok.length < 4) return tok;
+  if (tok.endsWith('es') && tok.length >= 5) return tok.slice(0, -2);
+  if (tok.endsWith('s') && tok.length >= 4) return tok.slice(0, -1);
+  return tok;
+}
+
+let _idfCacheKey = '';
+let _idfCacheMap = new Map();
+let _idfCacheN = 1;
+
+function getCatalogIdfContext(catalog) {
+  const list = Array.isArray(catalog) ? catalog : [];
+  const n = list.length;
+  const firstId = list[0]?.id || '';
+  const lastId = list[n - 1]?.id || '';
+  const key = `${n}|${firstId}|${lastId}`;
+  if (key === _idfCacheKey) {
+    return { dfMap: _idfCacheMap, totalDocs: _idfCacheN };
+  }
+  const dfMap = new Map();
+  for (const it of list) {
+    const seen = new Set();
+    for (const t of (it.tags || [])) {
+      const raw = normalizeStr(typeof t === 'string' ? t : t?.termino);
+      if (!raw) continue;
+      seen.add(raw);
+      seen.add(singularizeSimple(raw));
+    }
+    for (const en of (it.sourceMetadata?.englishTags || [])) {
+      const raw = normalizeStr(en);
+      if (raw) seen.add(raw);
+    }
+    for (const tok of seen) {
+      dfMap.set(tok, (dfMap.get(tok) || 0) + 1);
+    }
+  }
+  _idfCacheKey = key;
+  _idfCacheMap = dfMap;
+  _idfCacheN = Math.max(1, n);
+  return { dfMap, totalDocs: _idfCacheN };
+}
+
 function getSearchTokens(queryStr) {
   const clean = normalizeStr(queryStr);
   if (!clean) return [];
   const extracted = extractContentKeywordsFromSpeech(clean);
   if (extracted.length > 0) return extracted;
-  return clean.split(/\s+/).filter(Boolean);
+  return clean.split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-function getTextMatchScore(idu, queryTokens) {
+function getTextMatchScore(idu, queryTokens, idfCtx = null) {
   if (!queryTokens || queryTokens.length === 0) return 0;
-  const expandedTokens = expandMultilingualSearchTokens(queryTokens);
-  const tagText = (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino)).join(' ');
-  const enText = Array.isArray(idu.sourceMetadata?.englishTags) ? idu.sourceMetadata.englishTags.join(' ') : '';
-  const m = idu.geografia?.macro || {};
-  const haystack = `${normalizeStr(idu.title)} ${tagText} ${enText} ${normalizeStr(m.pais)} ${normalizeStr(m.region)} ${normalizeStr(m.ciudad)}`;
-  let hits = 0;
-  for (const tok of expandedTokens) {
-    if (haystack.includes(tok)) hits++;
+  const { dfMap, totalDocs } = idfCtx || getCatalogIdfContext(baseCatalog);
+  const tagWeights = new Map();
+  for (const t of (idu.tags || [])) {
+    const raw = normalizeStr(typeof t === 'string' ? t : t?.termino);
+    if (!raw) continue;
+    const peso = typeof t === 'object' && Number.isFinite(Number(t?.peso))
+      ? Math.max(0.2, Math.min(1, Number(t.peso)))
+      : 0.75;
+    tagWeights.set(raw, Math.max(tagWeights.get(raw) || 0, peso));
+    const sing = singularizeSimple(raw);
+    if (sing !== raw) tagWeights.set(sing, Math.max(tagWeights.get(sing) || 0, peso * 0.96));
   }
-  return hits;
+
+  const enTokens = new Set(
+    (Array.isArray(idu.sourceMetadata?.englishTags) ? idu.sourceMetadata.englishTags : [])
+      .map((w) => normalizeStr(w))
+      .filter(Boolean)
+  );
+  const m = idu.geografia?.macro || {};
+  const metaTokens = new Set([
+    ...tokenizeExact(idu.title),
+    ...tokenizeExact(m.pais),
+    ...tokenizeExact(m.region),
+    ...tokenizeExact(m.ciudad),
+    ...tokenizeExact(m.sector)
+  ]);
+
+  let totalScore = 0;
+  let matchedQueryCount = 0;
+
+  for (const rawQueryTok of queryTokens) {
+    const variants = expandMultilingualSearchTokens([rawQueryTok]);
+    let bestForToken = 0;
+    for (const v of variants) {
+      const sing = singularizeSimple(v);
+      const df = dfMap.get(v) || dfMap.get(sing) || 0;
+      const idf = Math.log((totalDocs + 1) / (df + 1)) + 1;
+
+      const tagPeso = tagWeights.get(v) || tagWeights.get(sing) || 0;
+      if (tagPeso > 0) {
+        bestForToken = Math.max(bestForToken, tagPeso * idf * 1.45);
+        continue;
+      }
+      if (enTokens.has(v) || enTokens.has(sing)) {
+        bestForToken = Math.max(bestForToken, 0.85 * idf * 1.15);
+        continue;
+      }
+      if (metaTokens.has(v) || metaTokens.has(sing)) {
+        bestForToken = Math.max(bestForToken, 0.72 * idf);
+      }
+    }
+    if (bestForToken > 0) {
+      matchedQueryCount++;
+      totalScore += bestForToken;
+    }
+  }
+
+  if (matchedQueryCount === 0) return 0;
+  return Number((totalScore + (matchedQueryCount - 1) * 0.65).toFixed(4));
 }
 
 function matchesBaseCriteria(idu) {
@@ -558,15 +656,26 @@ function matchesBaseCriteria(idu) {
   }
 
   if (selectedTerms.length > 0) {
-    const itemTerms = new Set(
-      (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino))
-    );
-    const titleNorm = normalizeStr(idu.title);
+    const itemTerms = new Set();
+    for (const t of (idu.tags || [])) {
+      const n = normalizeStr(typeof t === 'string' ? t : t.termino);
+      if (n) {
+        itemTerms.add(n);
+        itemTerms.add(singularizeSimple(n));
+      }
+    }
     const m = idu.geografia?.macro || {};
-    const geoNorm = normalizeStr(`${m.pais || ''} ${m.region || ''} ${m.ciudad || ''} ${m.sector || ''}`);
+    const metaTokens = new Set([
+      ...tokenizeExact(idu.title),
+      ...tokenizeExact(m.pais),
+      ...tokenizeExact(m.region),
+      ...tokenizeExact(m.ciudad),
+      ...tokenizeExact(m.sector)
+    ]);
     const matchesAllPicked = selectedTerms.every((term) => {
       const n = normalizeStr(term);
-      return itemTerms.has(n) || titleNorm.includes(n) || geoNorm.includes(n);
+      const s = singularizeSimple(n);
+      return itemTerms.has(n) || itemTerms.has(s) || metaTokens.has(n) || metaTokens.has(s);
     });
     if (!matchesAllPicked) return false;
   }
@@ -614,8 +723,9 @@ function getFilterResult() {
     ...selectedTerms.map((t) => normalizeStr(t)).filter(Boolean)
   ]));
   if (allRankingTokens.length > 0 && baseMatched.length > 1) {
+    const idfCtx = getCatalogIdfContext(fullUniverse);
     baseMatched = [...baseMatched].sort((a, b) => {
-      const diff = getTextMatchScore(b, allRankingTokens) - getTextMatchScore(a, allRankingTokens);
+      const diff = getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx);
       return diff !== 0 ? diff : (Number(b.omega) || 0) - (Number(a.omega) || 0);
     });
   }
@@ -2368,6 +2478,25 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     nodeUrl: cfg.nodeUrl
   };
   modals.setState({ ufiGlobalStats });
+
+  // Alerta automática de escala Fase 4 (Ajustes #1 D1 índice invertido + #3 R2 miniaturas)
+  try {
+    const totalAd = Math.max(baseCatalog.length, Number(ufiGlobalStats.totalGlobalAd || 0));
+    const nodes = Number(ufiGlobalStats.uniqueNodes || 0);
+    const level = (totalAd >= 4000 || nodes >= 50)
+      ? 'critical'
+      : ((totalAd >= 2000 || nodes >= 15) ? 'warning' : 'ok');
+    const seenKey = 'joubipick_ufi_scale_alert_level_v1';
+    const prevLevel = localStorage.getItem(seenKey) || 'ok';
+    if (level !== 'ok' && level !== prevLevel) {
+      localStorage.setItem(seenKey, level);
+      const msg = level === 'critical'
+        ? `Alerta Fase 4 (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): activar índice invertido D1 y miniaturas R2.`
+        : `Aviso de escala (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): conviene preparar Ajustes #1 y #3 (D1 + R2).`;
+      showToast(msg);
+    }
+  } catch {}
+
   if (!silent) {
     const pubPart = publishedCount > 0 ? ` · ${publishedCount} publicadas` : '';
     showToast(`Índice UFI sincronizado: +${mergeRes.addedFromGlobal} UF globales (${ufiGlobalStats.uniqueNodes} nodos)${pubPart}`);
