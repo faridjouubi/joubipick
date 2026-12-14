@@ -1167,6 +1167,7 @@ const modals = new ModalManager({
     }
   },
   onClearUserBatch: async () => {
+    aiQueue.clear();
     await clearVaultItems();
     if (serverConnected) await api.clearUserGallery();
     baseCatalog = baseCatalog.filter((it) => !it.isUserUpload);

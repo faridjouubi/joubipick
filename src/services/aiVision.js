@@ -9,7 +9,7 @@ import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
-const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 const DEFAULT_INTERVAL_MS = 4200;
 
 export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.1).
@@ -237,6 +237,7 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
 
   const { mimeType, data } = await imageUrlToBase64(imgUrl);
   let lastErr = null;
+  let rateLimitErr = null;
 
   for (const model of modelsToTry) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -266,7 +267,8 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
     }
     if (res.status === 429) {
       const retryAfter = Number(res.headers.get('retry-after')) || 16;
-      lastErr = Object.assign(new Error(`Cuota gratuita agotada en ${model} (429)`), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
+      rateLimitErr = Object.assign(new Error(`Cuota gratuita agotada en ${model} (429)`), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
+      lastErr = rateLimitErr;
       continue;
     }
     if (res.status === 404) {
@@ -297,7 +299,7 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
     };
   }
 
-  throw lastErr || Object.assign(new Error('No se pudo analizar con Gemini'), { code: 'http_error' });
+  throw rateLimitErr || lastErr || Object.assign(new Error('No se pudo analizar con Gemini'), { code: 'http_error' });
 }
 
 export class AiVisionQueue {
@@ -315,6 +317,7 @@ export class AiVisionQueue {
     this.processed = 0;
     this.failed = 0;
     this.lastError = '';
+    this._gen = 0;
   }
 
   getStatus() {
@@ -377,10 +380,16 @@ export class AiVisionQueue {
   }
 
   clear() {
+    this._gen++;
     this.queue = [];
     this.queuedIds.clear();
+    this.running = false;
+    this.pausedReason = null;
     this.currentId = null;
     this.currentTitle = '';
+    this.processed = 0;
+    this.failed = 0;
+    this.lastError = '';
     this.emitStatus();
   }
 
@@ -389,11 +398,13 @@ export class AiVisionQueue {
     const cfg = getAiVisionConfig();
     if (!isAiVisionReady(cfg) || this.queue.length === 0) return;
 
+    const runGen = this._gen;
     this.running = true;
     this.pausedReason = null;
     this.emitStatus();
 
     while (this.queue.length > 0) {
+      if (this._gen !== runGen) return;
       if (this.userPaused) {
         this.pausedReason = 'user_paused';
         break;
@@ -422,11 +433,13 @@ export class AiVisionQueue {
         attempts++;
         try {
           const aiRes = await analyzeImageWithUserAI(item, liveCfg);
+          if (this._gen !== runGen) return;
           await this.onItemAnalyzed?.(item, aiRes);
           this.processed++;
           this.lastError = '';
           done = true;
         } catch (err) {
+          if (this._gen !== runGen) return;
           this.lastError = err?.message || 'Error Visión IA';
           if (err?.code === 'invalid_api_key') {
             this.queue.unshift(item);
@@ -472,6 +485,7 @@ export class AiVisionQueue {
         }
       }
 
+      if (this._gen !== runGen) return;
       this.currentId = null;
       this.currentTitle = '';
       this.emitStatus();
@@ -481,6 +495,7 @@ export class AiVisionQueue {
       }
     }
 
+    if (this._gen !== runGen) return;
     this.running = false;
     this.currentId = null;
     this.currentTitle = '';
