@@ -483,7 +483,7 @@ export class Canvas {
     const cy = height / 2;
     const offsetX = (((cx + camera.x * camera.zoom) % step) + step) % step;
     const offsetY = (((cy + camera.y * camera.zoom) % step) + step) % step;
-    ctx.fillStyle = '#DFE3E8';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.beginPath();
     for (let x = offsetX; x < width; x += step) {
       for (let y = offsetY; y < height; y += step) {
@@ -510,7 +510,7 @@ export class Canvas {
   }
 
   resolveTileFrameStyle(item, isFocal) {
-    if (isFocal) return { stroke: '#0B57D0', width: 2.6, isColored: true };
+    if (isFocal) return { stroke: '#3B82F6', width: 2.6, isColored: true };
     const src = item?.sourceMetadata || {};
     const macro = item?.geografia?.macro || {};
     const geoSrc = String(macro.source || '');
@@ -526,27 +526,27 @@ export class Canvas {
     }
     // 2. Rojo: únicamente imágenes con GPS propio incrustado en el archivo (EXIF)
     if (hasOwnExifGps) {
-      return { stroke: '#D93025', width: 2.0, isColored: true };
+      return { stroke: '#EF4444', width: 2.0, isColored: true };
     }
     // 3. Púrpura: participante en Evento / Concurso / Misión
     if (src.eventId || item?.eventId) {
-      return { stroke: '#7C3AED', width: 2.0, isColored: true };
+      return { stroke: '#A855F7', width: 2.0, isColored: true };
     }
     // 4. Verde: alta valoración / singularidad destacada con Visión IA
     if (Number(item?.omega ?? 0) >= 0.75 && Boolean(src.aiAnalyzedAt)) {
-      return { stroke: '#137333', width: 2.0, isColored: true };
+      return { stroke: '#22C55E', width: 2.0, isColored: true };
     }
     // 5. Cian: representante de conjunto de ráfaga
     if ((item?._burstCount || 0) > 1 || Boolean(item?.burstGroupId || src.burstGroupId)) {
-      return { stroke: '#007B83', width: 2.0, isColored: true };
+      return { stroke: '#06B6D4', width: 2.0, isColored: true };
     }
-    // Base: neutro limpio
-    return { stroke: '#DADCE0', width: 1, isColored: false };
+    // Base: neutro limpio sobre grafito oscuro
+    return { stroke: '#E8EAED', width: 1, isColored: false };
   }
 
   render() {
     const { ctx, width, height, camera } = this;
-    ctx.fillStyle = '#F8F9FA';
+    ctx.fillStyle = '#16191F';
     ctx.fillRect(0, 0, width, height);
     this.drawDotGrid(ctx, width, height, camera);
 
@@ -671,7 +671,7 @@ export class Canvas {
       }
 
       // Sombra vectorial ligera (sin shadowBlur CPU) para 60 FPS fluidos en móvil
-      ctx.fillStyle = isFocal ? 'rgba(11, 87, 208, 0.14)' : 'rgba(60, 64, 67, 0.08)';
+      ctx.fillStyle = isFocal ? 'rgba(59, 130, 246, 0.28)' : 'rgba(0, 0, 0, 0.45)';
       ctx.beginPath();
       ctx.roundRect(-halfW, -halfH + (isFocal ? 5 : 3) * Math.min(1, camera.zoom), w, h, cardRadius);
       ctx.fill();
@@ -697,10 +697,10 @@ export class Canvas {
       if (img && img.complete && img.naturalWidth > 0) {
         ctx.drawImage(img, -halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);
       } else {
-        ctx.fillStyle = '#EEF1F4';
+        ctx.fillStyle = '#232730';
         ctx.fillRect(-halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);
         if (w > 95) {
-          ctx.fillStyle = '#747775';
+          ctx.fillStyle = '#9AA0A6';
           ctx.font = '500 10px "Plus Jakarta Sans", -apple-system, sans-serif';
           const statusLabel = this.failedUrls.has(url) ? (item.title || 'UF sin señal') : 'Cargando UF…';
           this.drawFittedText(statusLabel, -halfW + 10, 4, w - 20);
