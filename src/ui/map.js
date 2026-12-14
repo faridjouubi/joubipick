@@ -409,18 +409,19 @@ export class MapExplorer {
         }
 
         renderedThumbs++;
-        const lead = cl.items[0];
-        const leadIsGp = this.savedIds.has(lead.id);
+        const focusedInCluster = this.focusedItemId ? cl.items.find((x) => x.id === this.focusedItemId) : null;
+        const lead = focusedInCluster || cl.items[0];
+        const isSelectedFocus = Boolean(focusedInCluster);
         const thumb = lead.thumbnailUrl || lead.mediaUrl;
         const badgeHtml = count > 1 ? `<span class="atlas-thumb-count">${count}</span>` : '';
         const icon = L.divIcon({
           className: 'atlas-marker-wrap',
-          html: `<div class="atlas-thumb-marker ${leadIsGp ? 'is-gp' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div>`,
+          html: `<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div>`,
           iconSize: [42, 42],
           iconAnchor: [21, 21]
         });
 
-        const marker = L.marker([cl.lat, cl.lng], { icon });
+        const marker = L.marker([cl.lat, cl.lng], { icon, zIndexOffset: isSelectedFocus ? 1000 : 0 });
         marker.on('click', (ev) => {
           L.DomEvent.stopPropagation(ev);
           if (count > 1) this.showClusterDrawer(cl.items, cl.label);
@@ -787,7 +788,8 @@ export class MapExplorer {
     textQuery = '',
     selectedLocation = null,
     matchCount = 0,
-    searchActive = false
+    searchActive = false,
+    focusedItem = null
   }) {
     this.mode = mode;
     this.allItems = allItems;
@@ -799,6 +801,8 @@ export class MapExplorer {
     this.currentLocation = selectedLocation;
     this.matchCount = matchCount;
     this.searchActive = Boolean(searchActive);
+    this.focusedItem = focusedItem || null;
+    this.focusedItemId = focusedItem?.id || null;
     this.atlasFilter = 'all';
 
     this.isOpenFlag = true;
@@ -814,7 +818,11 @@ export class MapExplorer {
 
     setTimeout(() => {
       this.map?.invalidateSize();
-      if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
+      if (this.mode === 'atlas' && this.focusedItem) {
+        const focusCoords = resolveBaseMacro(this.focusedItem);
+        this.map?.setView([focusCoords.lat, focusCoords.lng], 13);
+        this.renderAtlasMarkers();
+      } else if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
         this.placeSelectionMarker(this.currentLocation.lat, this.currentLocation.lng);
         this.map?.setView([this.currentLocation.lat, this.currentLocation.lng], 11);
       } else if (this.mode === 'atlas') {

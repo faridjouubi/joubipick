@@ -169,6 +169,7 @@ let currentCameraConfig = null;
 let currentGeoStatus = null;
 let currentLinkedDirStatus = null;
 let lastMatchedPool = null;
+let lastSelectedMosaicItem = null;
 
 function base64UrlEncodeUtf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1333,6 +1334,7 @@ function syncAtlasFabVisibility() {
 }
 
 function openAtlasMode() {
+  const focusedItem = modals.currentCardItem || lastSelectedMosaicItem || canvas.getCenterFocalItem();
   modals.close();
   const filterRes = getFilterResult();
   const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
@@ -1349,7 +1351,8 @@ function openAtlasMode() {
     textQuery,
     selectedLocation,
     matchCount: filterRes.matchedCount,
-    searchActive: hasSearch
+    searchActive: hasSearch,
+    focusedItem
   });
   syncAtlasFabVisibility();
 }
@@ -1435,8 +1438,12 @@ initDraggableAtlasFab();
 const canvas = new Canvas(
   viewportEl,
   (clickedItem) => {
-    if (clickedItem?.isCommercialSlot) modals.open('commercial');
-    else modals.open('6d', null, clickedItem);
+    if (clickedItem?.isCommercialSlot) {
+      modals.open('commercial');
+    } else {
+      lastSelectedMosaicItem = clickedItem || null;
+      modals.open('6d', null, clickedItem);
+    }
   },
   {
     isInteractionBlocked: () => modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done'),
