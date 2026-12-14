@@ -343,6 +343,8 @@ export class ModalManager {
     else if (this.activeOverlay === 'menuBottom') this.renderBottomMenuOverlay();
     else if (this.activeOverlay === 'commercial') this.renderCommercialModuleOverlay();
     else if (this.activeOverlay === 'eventsConfig') this.renderEventsConfigOverlay();
+    else if (this.activeOverlay === 'guide') this.renderGuideOverlay();
+    else if (this.activeOverlay === 'about') this.renderAboutOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
@@ -367,7 +369,9 @@ export class ModalManager {
       target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
       search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
       chart: '<path d="M4 19h16"/><rect x="6" y="11" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="12" rx="1"/><rect x="16" y="4" width="3" height="15" rx="1"/>',
-      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>'
+      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      info: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'
     };
     const svgBody = paths[name] || paths.globe;
     return `<span class="menu-flat-icon" style="background:${bg};" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${svgBody}</svg></span>`;
@@ -2118,6 +2122,14 @@ export class ModalManager {
           <span class="menu-flat-label">${this.renderFlatIcon('chart', 4)}<span>Análisis completo AD del foco</span></span>
           <span>›</span>
         </button>
+        <button type="button" class="sub-fn-btn" id="bm-open-guide">
+          <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía, Leyenda, Glosario y FAQ</span></span>
+          <span>›</span>
+        </button>
+        <button type="button" class="sub-fn-btn" id="bm-open-about">
+          <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>Sobre JoubiPick · Misión y Visión</span></span>
+          <span>›</span>
+        </button>
       </div>
       <div style="margin-top:6px;padding:7px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
         <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:3px;">Leyenda de marcos en el mosaico</div>
@@ -2155,6 +2167,144 @@ export class ModalManager {
     document.getElementById('bm-inspect-ad')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onInspectCenterAd?.();
+    });
+    document.getElementById('bm-open-guide')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('guide');
+    });
+    document.getElementById('bm-open-about')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('about');
+    });
+  }
+
+  renderGuideOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>Guía de Uso · Leyenda, Glosario y FAQ</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">Cómo dominar JoubiPick · UFI</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Leyenda de marcos en el mosaico</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
+            <div><strong style="color:#0B57D0;">■ Azul reforzado:</strong> imagen en el <strong>Foco Central</strong> de pantalla (siempre domina sobre los demás marcos).</div>
+            <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada en vivo con la <strong>cámara desde JoubiPick</strong> (post-instalación) con ubicación GPS activa.</div>
+            <div><strong style="color:#D93025;">■ Rojo delgado:</strong> imagen que posee su <strong>propia ubicación GPS incrustada (EXIF)</strong> en el archivo original.</div>
+            <div><strong style="color:#7C3AED;">■ Púrpura:</strong> fotografía participante en un <strong>Evento, Concurso o Misión</strong> del UFI.</div>
+            <div><strong style="color:#137333;">■ Verde:</strong> pieza de <strong>alta valoración (Ω ≥ 0.75)</strong> con análisis de Visión IA completado.</div>
+            <div><strong style="color:#007B83;">■ Cian:</strong> foto <strong>representante de un conjunto de ráfaga</strong> (agrupa tomas similares vendibles por separado).</div>
+            <div><strong style="color:#9AA0A6;">■ Blanco / neutro:</strong> archivo estándar sin GPS EXIF propio (p. ej. capturas, diseños, imágenes IA o descargas).</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Glosario de términos de JoubiPick</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
+            <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico omnidireccional donde conviven y se exploran las fotografías por afinidad temática.</div>
+            <div><strong>UF / AD:</strong> <em>Unidad Fotográfica</em> / <em>Archivo Digital</em> (cada fotografía analizada).</div>
+            <div><strong>IDU:</strong> Identificador Único determinístico derivado de la huella criptográfica <code>H_orig</code> (SHA-256) del archivo: mismo archivo = mismo IDU.</div>
+            <div><strong>5 POND + OPOND (&amp;):</strong> cinco dimensiones de valor (<code>*</code> Social, <code>/</code> Técnica, <code>+</code> Artística, <code>$</code> Comercial, <code>#</code> Cultural) más el filtro ético negativo <code>&amp; OPOND</code>.</div>
+            <div><strong>Ω (UVF), JPK y VF:</strong> índice global de calidad (<code>Ω</code>), unidad de cuenta interna con paridad fija <strong>1 JPK = 1 USDT = 1 USDC</strong> y Valor Fotográfico (<code>VF</code>).</div>
+            <div><strong>geoExact: null:</strong> garantía de privacidad por diseño; tu dirección exacta residencial jamás se publica.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Recomendaciones prácticas y aclaratorias funcionales</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div>• <strong>Fotos recibidas por WhatsApp o redes:</strong> las imágenes descargadas desde WhatsApp suelen perder sus metadatos GPS (EXIF). Al cargarlas desde carpeta quedan <strong>sin GPS propio (marco blanco)</strong> y no heredan el GPS del dispositivo para preservar la veracidad territorial del Atlas.</div>
+            <div>• <strong>Capturas en vivo con Cámara:</strong> usa el botón verde de cámara debajo del Atlas para que tus capturas reciban GPS en vivo (marco amarillo) e inicien análisis IA al instante.</div>
+            <div>• <strong>Perfilado con <code>pick</code>:</strong> tras buscar en <em>entrada</em>, pulsa <strong>pick</strong>; el número a la derecha indica cuántas UF del foco contienen esa etiqueta. Toca una o varias para afinar el mosaico en vivo.</div>
+            <div>• <strong>Comparativa lateral de fichas:</strong> dentro de una Ficha 6D o Análisis AD, desliza lateralmente o usa <em>‹ Anterior / Siguiente ›</em> abajo para comparar fotos vecinas manteniendo la misma altura de lectura.</div>
+            <div>• <strong>Compartir por WhatsApp:</strong> el enlace compartido lleva una micro-vista y los ponderados 6D para que el receptor vea tu foto centrada en el foco sin almacenar tu archivo original en servidores.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">4. Preguntas frecuentes (FAQ)</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos originales HD nunca se alojan en servidores de JoubiPick; conservas siempre la titularidad exclusiva.</div>
+            <div><strong>¿Por qué debo pegar mi propia clave gratuita de Gemini?</strong> Porque JoubiPick es descentralizada y distribuye el costo de IA usando la cuota gratuita de cada usuario; el análisis se envía directo desde tu dispositivo a tu cuenta de Google usando solo una imagen reducida.</div>
+            <div><strong>¿Qué licencias existen?</strong> <em>Licencia recreativa</em> (uso personal, accesible desde paquetes de 5 USDT/USDC), <em>Licencia comercial compartida</em> (no exclusiva) y <em>Licencia comercial exclusiva</em> (cambia de propietario y desaparece automáticamente si la foto ya tuvo ventas previas).</div>
+            <div><strong>¿Cómo cobran los autores?</strong> El saldo se acredita en JPK (1:1 con USDT/USDC) tras la ventana de revisión (24–48 h) y puede retirarse desde <strong>20 USDT/USDC</strong> en redes de bajo costo (BEP-20, Polygon, Binance Pay).</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
+          <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('guide-open-about-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('about');
+    });
+    document.getElementById('guide-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderAboutOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('info', 0)}<span>Institucional · Observatorio Fotográfico Global</span></div>
+        <div class="auth-title" style="font-size:0.98rem;">JoubiPick · Razón de Existir, Misión y Visión</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Nuestra razón de existir</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
+            Cada día la humanidad captura miles de millones de fotografías que quedan aisladas en teléfonos o absorbidas por plataformas centralizadas que monetizan el contenido ajeno sin retribución justa. <strong>JoubiPick</strong> nace para transformar esa mirada cotidiana en un <strong>Observatorio Fotográfico Global vivo, descentralizado y ético</strong>, sin dueño único de la memoria colectiva.
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Misión</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
+            Empoderar a cualquier persona —aficionada o profesional— para valorar, organizar y compartir sus Unidades Fotográficas conservando siempre la <strong>soberanía absoluta de sus archivos</strong>, con privacidad por diseño (<code>geoExact: null</code>) y una economía digital justa y transparente (<code>1 JPK = 1 USDT = 1 USDC</code>).
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Visión</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
+            Consolidar el <strong>Universo Fotográfico Infinito (UFI)</strong> como un bien público digital interconectado globalmente al servicio de la <strong>investigación científica</strong>, la <strong>preservación cultural</strong>, la <strong>educación abierta</strong>, el periodismo verificado y el desarrollo de <strong>inteligencia artificial responsable</strong>.
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Pilares sociales, culturales y éticos</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div>• <strong>Soberanía y propiedad intelectual:</strong> alineado con el Convenio de Berna y la OMPI; cada autor conserva sus originales HD y la trazabilidad criptográfica de su <code>IDU</code>.</div>
+            <div>• <strong>Ciencia ciudadana y servicio social:</strong> soporte a universidades, ecología, urbanismo, climatología y misiones fotográficas de emergencia humanitaria.</div>
+            <div>• <strong>Preservación cultural e identidad local:</strong> visibiliza arquitectura, tradiciones, folclore y vida comunitaria a través de <code>POND# Cultural</code> y el Atlas Fotográfico.</div>
+            <div>• <strong>Privacidad y tolerancia cero (&amp; OPOND):</strong> protección biométrica, resguardo reforzado de menores, privacidad macro territorial (RGPD / Convenio 108+) y bloqueo estricto ante contenido ilícito.</div>
+            <div>• <strong>Sostenibilidad sinérgica:</strong> el intercambio comercial justo sostiene una infraestructura abierta, federable y de libre acceso para todo el planeta.</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
+          <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('about-open-guide-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('guide');
+    });
+    document.getElementById('about-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
     });
   }
 
