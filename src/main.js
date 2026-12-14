@@ -643,14 +643,28 @@ const aiQueue = new AiVisionQueue({
 
     if (modals.currentCardItem?.id === updated.id) {
       modals.currentCardItem = updated;
-      if (modals.activeOverlay === 'adDetail' || modals.activeOverlay === '6d') modals.render();
+      if (modals.activeOverlay === 'adDetail' || modals.activeOverlay === '6d') {
+        const prevScroll = document.querySelector('.ad-detail-card, .floating-stack')?.scrollTop || 0;
+        modals.render();
+        const nextCard = document.querySelector('.ad-detail-card, .floating-stack');
+        if (nextCard && prevScroll > 0) nextCard.scrollTop = prevScroll;
+      }
     }
     scheduleAiCanvasRefresh();
   },
   onStatusChange: (status) => {
     modals.setState({ aiStatus: status, aiConfig: getAiVisionConfig() });
-    if (modals.activeOverlay === 'vault' || modals.activeOverlay === 'adDetail') {
+    // Nunca destruir ni repintar la ficha AD/6D en cambios de estado de otras fotos de la cola
+    if (modals.activeOverlay === 'vault') {
+      const cardEl = document.querySelector('.auth-card');
+      const listEl = document.getElementById('vault-items-list');
+      const cardScroll = cardEl?.scrollTop || 0;
+      const listScroll = listEl?.scrollTop || 0;
       modals.render();
+      const nextCard = document.querySelector('.auth-card');
+      const nextList = document.getElementById('vault-items-list');
+      if (nextCard && cardScroll > 0) nextCard.scrollTop = cardScroll;
+      if (nextList && listScroll > 0) nextList.scrollTop = listScroll;
     }
   },
   onAuthError: () => {
