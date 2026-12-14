@@ -1,0 +1,123 @@
+/**
+ * Matriz central de regulación de accesos por perfil (PI / PE / PP) — Opción A (Híbrida).
+ * - PI (Usuario Inicial sin verificación): cómodo para explorar, aportar UF al UFI,
+ *   ver AD de sus propias fotos y comprar JPK/licencias; ocultas las herramientas operativas.
+ * - PE (Usuario Especial verificado): retiros USDT/USDC, respaldo offline, compartir GP/CP,
+ *   análisis AD de cualquier UF y creación/patrocinio de concursos/misiones/colecciones.
+ * - PP (Usuario Profesional / Operador verificado): certificados IDU, gestión de Valla
+ *   Comercial (PATROCINADO, 1–2 vallas, reportes), Nodo Índice Global UFI y Monitor de Escala.
+ */
+
+export const PROFILE_RANK = Object.freeze({ PI: 1, PE: 2, PP: 3 });
+
+export const PROFILE_LABELS = Object.freeze({
+  PI: 'JoubiPick Inicial (PI)',
+  PE: 'JoubiPick Especial (PE)',
+  PP: 'JoubiPick Plus (PP)'
+});
+
+export const PROFILE_VERIFY_KEY = 'joubipick_profile_verification_v1';
+export const PROFILE_TEST_MODE_KEY = 'joubipick_profile_test_mode_v1';
+
+/**
+ * Definición de permisos por función:
+ *  - minProfile: 'PI' | 'PE' | 'PP'
+ *  - restrictedMode: 'lock' (muestra candado e invita a subir de nivel) | 'hide' (oculto por completo)
+ */
+export const FEATURE_POLICY = Object.freeze({
+  exploreUfi: { minProfile: 'PI', restrictedMode: 'lock' },
+  buyJpkLicenses: { minProfile: 'PI', restrictedMode: 'lock' },
+  ownAdDetail: { minProfile: 'PI', restrictedMode: 'lock' },
+  exportVault: { minProfile: 'PE', restrictedMode: 'lock', label: 'Exportar respaldo offline (.json)' },
+  shareCp: { minProfile: 'PE', restrictedMode: 'lock', label: 'Compartir enlace de GP / CP' },
+  anyAdDetail: { minProfile: 'PE', restrictedMode: 'lock', label: 'Análisis completo AD de terceros' },
+  withdrawEarnings: { minProfile: 'PE', restrictedMode: 'lock', label: 'Retirar ganancias a USDT/USDC' },
+  manageContests: { minProfile: 'PE', restrictedMode: 'lock', label: 'Crear / patrocinar Concursos, Eventos y Misiones' },
+  createCollections: { minProfile: 'PE', restrictedMode: 'lock', label: 'Crear / patrocinar CP o CC' },
+  iduCertificates: { minProfile: 'PP', restrictedMode: 'lock', label: 'Certificados criptográficos de autenticidad IDU' },
+  billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
+  ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
+  scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' }
+});
+
+export function hasProfileRank(currentProfile, minProfile = 'PI') {
+  const cur = PROFILE_RANK[currentProfile] || 1;
+  const req = PROFILE_RANK[minProfile] || 1;
+  return cur >= req;
+}
+
+export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = false } = {}) {
+  if (featureId === 'anyAdDetail' && isOwnItem) {
+    return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
+  }
+  const rule = FEATURE_POLICY[featureId];
+  if (!rule) {
+    return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
+  }
+  const allowed = hasProfileRank(currentProfile, rule.minProfile);
+  const visible = allowed || rule.restrictedMode !== 'hide';
+  return {
+    allowed,
+    visible,
+    minProfile: rule.minProfile,
+    restrictedMode: rule.restrictedMode,
+    label: rule.label || featureId
+  };
+}
+
+export function getProfileVerificationState() {
+  try {
+    if (typeof localStorage === 'undefined') return { verifiedLevel: 'PI', displayName: '', contact: '', verifiedAt: null };
+    const raw = JSON.parse(localStorage.getItem(PROFILE_VERIFY_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        verifiedLevel: PROFILE_RANK[raw.verifiedLevel] ? raw.verifiedLevel : 'PI',
+        displayName: String(raw.displayName || '').trim(),
+        contact: String(raw.contact || '').trim(),
+        verifiedAt: raw.verifiedAt || null
+      };
+    }
+  } catch {}
+  return { verifiedLevel: 'PI', displayName: '', contact: '', verifiedAt: null };
+}
+
+export function saveProfileVerification({ targetProfile = 'PE', displayName = '', contact = '' } = {}) {
+  const level = PROFILE_RANK[targetProfile] ? targetProfile : 'PE';
+  const cleanName = String(displayName || '').trim().slice(0, 48);
+  const cleanContact = String(contact || '').trim().slice(0, 96);
+  if (!cleanName || cleanName.length < 2) {
+    return { ok: false, error: 'Ingresa un nombre o alias válido (mínimo 2 caracteres).' };
+  }
+  if (!cleanContact || cleanContact.length < 5) {
+    return { ok: false, error: 'Ingresa un correo o dirección de billetera USDT/USDC válida.' };
+  }
+  const payload = {
+    verifiedLevel: level,
+    displayName: cleanName,
+    contact: cleanContact,
+    verifiedAt: new Date().toISOString()
+  };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PROFILE_VERIFY_KEY, JSON.stringify(payload));
+      localStorage.setItem('joubipick_profile_display_name_v1', cleanName);
+    }
+  } catch {}
+  return { ok: true, state: payload };
+}
+
+export function isProfileTestModeEnabled() {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(PROFILE_TEST_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setProfileTestMode(enabled) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(PROFILE_TEST_MODE_KEY, enabled ? '1' : '0');
+  } catch {}
+}

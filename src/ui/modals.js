@@ -22,12 +22,15 @@ import {
   buildContestComparativeRanking
 } from '../services/billboardEngine.js';
 
-const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
-const PROFILE_LABELS = {
-  PI: 'JoubiPick Inicial (PI)',
-  PE: 'JoubiPick Especial (PE)',
-  PP: 'JoubiPick Plus (PP)'
-};
+import {
+  PROFILE_RANK,
+  PROFILE_LABELS,
+  evaluateFeatureAccess,
+  getProfileVerificationState,
+  saveProfileVerification,
+  isProfileTestModeEnabled,
+  setProfileTestMode
+} from '../domain/profileAccess.js';
 
 export class ModalManager {
   constructor({
@@ -366,6 +369,15 @@ export class ModalManager {
     else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
     else if (this.activeOverlay === 'billboardPreview') this.renderBillboardPreviewOverlay();
     else if (this.activeOverlay === 'contestRules') this.renderContestRulesOverlay();
+    else if (this.activeOverlay === 'profileUpgrade') this.renderProfileUpgradeOverlay();
+  }
+
+  openProfileUpgrade(targetProfile = 'PE', reason = '') {
+    this.profileUpgradeContext = {
+      targetProfile: PROFILE_RANK[targetProfile] ? targetProfile : 'PE',
+      reason: String(reason || '').trim()
+    };
+    this.open('profileUpgrade');
   }
 
   openBillboardPreview(slide) {
@@ -401,7 +413,11 @@ export class ModalManager {
 
   getProfileDisplayName() {
     try {
-      const saved = String(localStorage.getItem('joubipick_profile_name') || '').trim();
+      const saved = String(
+        localStorage.getItem('joubipick_profile_display_name_v1') ||
+        localStorage.getItem('joubipick_profile_name') ||
+        ''
+      ).trim();
       if (saved) return saved;
     } catch {}
     return this.userProfile === 'PE' ? 'Entidad' : 'Usuario';
@@ -1084,8 +1100,19 @@ export class ModalManager {
           <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">Actualizar</button>
         </div>
         <div class="g1-hero-sub">
-          Acceso ${this.userProfile === 'PI' ? 'anónimo universal' : 'verificado'} · Saldo JPK activo · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
+          Acceso ${this.userProfile === 'PI' ? 'inicial (puedes aportar UF y comprar JPK)' : 'verificado'} · Saldo JPK activo · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
         </div>
+        ${this.userProfile === 'PI' ? `
+          <div style="margin-top:8px;padding:7px 9px;background:#E8F0FE;color:#041E49;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;">
+            <span>Verifica tu perfil a <strong>PE</strong> para retirar ganancias, exportar respaldo y patrocinar concursos.</span>
+            <button type="button" class="vault-mini-btn" id="g1-verify-pe-btn">Pasar a PE</button>
+          </div>
+        ` : (this.userProfile === 'PE' ? `
+          <div style="margin-top:8px;padding:7px 9px;background:#F3E8FF;color:#4C1D95;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;">
+            <span>¿Eres fotógrafo profesional o patrocinante? Accede a <strong>PP Profesional</strong>.</span>
+            <button type="button" class="vault-mini-btn" id="g1-verify-pp-btn">Ver PP</button>
+          </div>
+        ` : '')}
       </div>
 
       <div class="g1-section-title">Administra tu selección y almacenamiento</div>
@@ -1133,7 +1160,15 @@ export class ModalManager {
     });
     document.getElementById('g1-upgrade-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.open('menu', 'config');
+      this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Mejora de plan desde tu cuenta');
+    });
+    document.getElementById('g1-verify-pe-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PE', 'Verifica tu perfil para retirar ganancias, exportar respaldo y crear convocatorias');
+    });
+    document.getElementById('g1-verify-pp-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PP', 'Accede a certificados IDU, gestión de Valla Comercial y herramientas profesionales');
     });
     document.getElementById('g1-benefits-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1150,11 +1185,16 @@ export class ModalManager {
     });
     document.getElementById('g1-backup-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.state.consent?.accepted) {
-        this.onExportVaultBackup?.();
-      } else {
+      if (!this.state.consent?.accepted) {
         this.open('auth');
+        return;
       }
+      const acc = evaluateFeatureAccess(this.userProfile, 'exportVault');
+      if (!acc.allowed) {
+        this.openProfileUpgrade(acc.minProfile, acc.label);
+        return;
+      }
+      this.onExportVaultBackup?.();
     });
     document.getElementById('g1-clean-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1180,10 +1220,10 @@ export class ModalManager {
           { label: 'Resumen de cuenta y almacenamiento', act: 'openAccount' },
           { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
           { label: `Mi Galería Personal (GP) y CP (${this.state.gpCount})`, act: 'filterMyGallery', minProfile: 'PI' },
-          { label: 'Exportar respaldo offline (.json)', act: 'exportVault', minProfile: 'PI' },
-          { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PI' },
+          { label: 'Exportar respaldo offline (.json)', act: 'exportVault', minProfile: 'PE', featureId: 'exportVault' },
+          { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
           ...(this.state.userUploadCount > 0 ? [{ label: 'Limpiar mis fotos de prueba (volver a demo)', act: 'clearBatch' }] : []),
-          { label: 'Colecciones colectivas (CC)', act: 'toast', msg: 'Colecciones colectivas (CC) disponibles en red', minProfile: 'PI' }
+          { label: 'Colecciones colectivas (CC)', act: 'toast', msg: 'Colecciones colectivas (CC) disponibles en red', minProfile: 'PE', featureId: 'createCollections' }
         ]
       },
       {
@@ -1274,30 +1314,60 @@ export class ModalManager {
         body.className = 'float-box-body';
 
         if (group.isConfig) {
+          const verified = getProfileVerificationState();
+          const testMode = isProfileTestModeEnabled();
           const title = document.createElement('div');
-          title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:2px;';
-          title.textContent = 'Perfil activo en sesión:';
+          title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:4px;';
+          title.textContent = `Perfil activo: ${PROFILE_LABELS[this.userProfile] || this.userProfile}${verified.verifiedAt ? ` · Verificado (${verified.verifiedLevel})` : ' · Sin verificar'}`;
           body.appendChild(title);
 
-          const row = document.createElement('div');
-          row.className = 'tag-cloud';
-          ['PI', 'PE', 'PP'].forEach((p) => {
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'pick-chip' + (this.userProfile === p ? ' active' : '');
-            chip.textContent =
-              p === 'PI' ? 'PI (usuario inicial)' : p === 'PE' ? 'PE (usuario especial)' : 'PP (usuario profesional)';
-            chip.addEventListener('click', (ev) => {
+          if (this.userProfile !== 'PP') {
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'sub-fn-btn primary-md';
+            upBtn.style.justifyContent = 'center';
+            upBtn.textContent = this.userProfile === 'PI'
+              ? 'Verificar y cambiar a perfil PE / PP'
+              : 'Solicitar actualización a perfil PP Profesional';
+            upBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              this.userProfile = p;
-              this.syncBarStates();
-              this.onProfileChange?.(p);
-              this.onShowToast?.(`Perfil cambiado a ${chip.textContent}`);
-              this.render();
+              this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Actualización de perfil desde Configuración');
             });
-            row.appendChild(chip);
+            body.appendChild(upBtn);
+          }
+
+          if (testMode) {
+            const row = document.createElement('div');
+            row.className = 'tag-cloud';
+            row.style.marginTop = '6px';
+            ['PI', 'PE', 'PP'].forEach((p) => {
+              const chip = document.createElement('button');
+              chip.type = 'button';
+              chip.className = 'pick-chip' + (this.userProfile === p ? ' active' : '');
+              chip.textContent =
+                p === 'PI' ? 'PI (inicial)' : p === 'PE' ? 'PE (especial)' : 'PP (profesional)';
+              chip.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.userProfile = p;
+                this.syncBarStates();
+                this.onProfileChange?.(p);
+                this.onShowToast?.(`Modo prueba · Perfil cambiado a ${chip.textContent}`);
+                this.render();
+              });
+              row.appendChild(chip);
+            });
+            body.appendChild(row);
+          }
+
+          const testToggle = document.createElement('label');
+          testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:6px;cursor:pointer;';
+          testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
+          testToggle.querySelector('input')?.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            setProfileTestMode(Boolean(ev.target.checked));
+            this.render();
           });
-          body.appendChild(row);
+          body.appendChild(testToggle);
 
           const stats = document.createElement('div');
           stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
@@ -1309,11 +1379,11 @@ export class ModalManager {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'sub-fn-btn';
-            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : '<span>🔒</span>'}`;
+            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : `<span style="font-size:0.72rem;color:#B06000;">🔒 ${fn.minProfile}</span>`}`;
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (!fnAllowed) {
-                this.onShowToast?.(`Requiere perfil ${fn.minProfile}`);
+                this.openProfileUpgrade(fn.minProfile, fn.label);
                 return;
               }
               if (fn.act === 'openAccount') {
@@ -1788,9 +1858,12 @@ export class ModalManager {
     stack.className = 'floating-stack align-right';
 
     const ufiStats = this.state.ufiGlobalStats || { connected: false, uniqueNodes: 0, totalGlobalAd: 0 };
+    const canSeeScaleMonitor = evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed;
     const totalScaleAd = Math.max((this.state.allItems || []).length, Number(ufiStats.totalGlobalAd || 0));
     const totalScaleNodes = Number(ufiStats.uniqueNodes || 0);
-    const scaleAlertHtml = (totalScaleAd >= 4000 || totalScaleNodes >= 50)
+    const scaleAlertHtml = !canSeeScaleMonitor
+      ? ''
+      : ((totalScaleAd >= 4000 || totalScaleNodes >= 50)
       ? `<div style="font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:10px;padding:7px 9px;">
            🚨 <strong>Alerta Fase 4 (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> activar Ajustes #1 (D1) y #3 (R2) en el nodo UFI.
          </div>`
@@ -1798,7 +1871,7 @@ export class ModalManager {
         ? `<div style="font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:7px 9px;">
              ⚠️ <strong>Aviso de escala (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> conviene preparar Ajustes #1 (D1) y #3 (R2).
            </div>`
-        : '');
+        : ''));
 
     const box = document.createElement('div');
     box.className = 'float-box theme-green is-expanded';
@@ -2144,21 +2217,27 @@ export class ModalManager {
   renderBottomMenuOverlay() {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-bottom-left';
+    const canManageContests = evaluateFeatureAccess(this.userProfile, 'manageContests').allowed;
+    const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
+    const centerItem = (this.state.orderedPool || this.state.activeItems || [])[0] || null;
+    const canInspectCenterAd = evaluateFeatureAccess(this.userProfile, 'anyAdDetail', {
+      isOwnItem: Boolean(centerItem?.isUserUpload)
+    }).allowed;
 
     const card = document.createElement('div');
     card.className = 'auth-card';
     card.style.maxWidth = '330px';
     card.innerHTML = `
-      <div class="auth-badge">Ecosistema UFI · Menú Comercial</div>
+      <div class="auth-badge">Ecosistema UFI · Menú Comercial (${this.userProfile})</div>
       <div class="auth-title" style="font-size:0.95rem;">Mercado, Eventos y Exploración</div>
       <div style="display:flex;flex-direction:column;gap:7px;">
         <button type="button" class="sub-fn-btn" id="bm-open-commercial">
-          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial y Valores de Referencia</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial y Compra JPK</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-events">
-          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>Eventos, Concursos, Misiones y Promociones</span></span>
-          <span>›</span>
+          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla' : 'Crear / Patrocinar Concursos y Misiones'}</span></span>
+          <span>${canManageContests ? '›' : '<span style="font-size:0.72rem;color:#B06000;">🔒 PE</span>'}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-atlas">
           <span class="menu-flat-label">${this.renderFlatIcon('globe', 2)}<span>Abrir Atlas Fotográfico y Novedades</span></span>
@@ -2170,7 +2249,7 @@ export class ModalManager {
         </button>
         <button type="button" class="sub-fn-btn" id="bm-inspect-ad">
           <span class="menu-flat-label">${this.renderFlatIcon('chart', 4)}<span>Análisis completo AD del foco</span></span>
-          <span>›</span>
+          <span>${canInspectCenterAd ? '›' : '<span style="font-size:0.72rem;color:#B06000;">🔒 PE</span>'}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-guide">
           <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía, Leyenda, Glosario y FAQ</span></span>
@@ -2181,6 +2260,11 @@ export class ModalManager {
           <span>›</span>
         </button>
       </div>
+      ${this.userProfile === 'PI' ? `
+        <button type="button" class="sub-fn-btn tonal-md" id="bm-upgrade-pe" style="margin-top:7px;justify-content:center;font-size:0.73rem;">
+          ✨ Verificar perfil a PE (retiros y concursos)
+        </button>
+      ` : ''}
       <div style="margin-top:6px;padding:7px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
         <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:3px;">Leyenda de marcos en el mosaico</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px 10px;">
@@ -2203,7 +2287,15 @@ export class ModalManager {
     });
     document.getElementById('bm-open-events')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (!canManageContests) {
+        this.openProfileUpgrade('PE', 'Crear o patrocinar Concursos, Eventos y Misiones');
+        return;
+      }
       this.open('eventsConfig');
+    });
+    document.getElementById('bm-upgrade-pe')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PE', 'Verifica tu perfil para retirar ganancias, exportar respaldo y patrocinar concursos');
     });
     document.getElementById('bm-open-atlas')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2216,6 +2308,10 @@ export class ModalManager {
     });
     document.getElementById('bm-inspect-ad')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (!canInspectCenterAd) {
+        this.openProfileUpgrade('PE', 'Análisis completo AD de fotografías de otros autores');
+        return;
+      }
       this.onInspectCenterAd?.();
     });
     document.getElementById('bm-open-guide')?.addEventListener('click', (e) => {
@@ -2389,6 +2485,7 @@ export class ModalManager {
             <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
           </div>
           ${(() => {
+            if (!evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed) return '';
             const nodes = Number(ufiStats.uniqueNodes || 0);
             if (totalUfiEstimate >= 4000 || nodes >= 50) {
               return `<div style="margin-top:7px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
@@ -2440,20 +2537,23 @@ export class ModalManager {
           ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no registras operaciones cerradas.</div>`}
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">5. Nodo Índice Global UFI (Federación)</div>
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
-            <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
-              <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
-              <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
-            </label>
-            <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+        ${evaluateFeatureAccess(this.userProfile, 'ufiNodeFederation').allowed ? `
+          <div class="ad-section">
+            <div class="ad-section-title">5. Nodo Índice Global UFI (Federación · Solo PP)</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
+              <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
+                <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
+                <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
+              </label>
+              <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+            </div>
           </div>
-        </div>
+        ` : ''}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar 5 USDT/USDC</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar USDT/USDC' : '🔒 Retirar (PE)'}</button>
           <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
@@ -2475,6 +2575,15 @@ export class ModalManager {
       e.stopPropagation();
       this.onShowToast?.('Pasarela USDT/USDC (BEP-20 / Polygon / Binance Pay) se conectará en la Fase 4');
     });
+    document.getElementById('comm-withdraw-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const acc = evaluateFeatureAccess(this.userProfile, 'withdrawEarnings');
+      if (!acc.allowed) {
+        this.openProfileUpgrade('PE', 'Verifica tu perfil a PE para retirar tus ganancias acumuladas (umbral mínimo 20 USDT/USDC)');
+        return;
+      }
+      this.onShowToast?.('Retiro USDT/USDC habilitado para perfiles verificados (mínimo 20 USDT)');
+    });
     document.getElementById('comm-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -2485,6 +2594,7 @@ export class ModalManager {
     let configs = [];
     const settings = getBillboardSettings();
     const metrics = getBillboardMetrics();
+    const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
     try {
       configs = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
       if (!Array.isArray(configs)) configs = [];
@@ -2494,20 +2604,20 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>Configuración Detallada · Convocatorias y Valla UFI</span></div>
-        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Patrocinados y Valla Comercial</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Configuración Detallada · Convocatorias y Valla UFI (PP)' : 'Crear / Patrocinar Convocatorias (PE)'}</span></div>
+        <div class="auth-title" style="font-size:0.95rem;">${canAdminBillboard ? 'Eventos, Concursos, Misiones, Patrocinados y Valla Comercial' : 'Concursos, Eventos y Misiones Científicas'}</div>
 
         <div class="ad-section">
-          <div class="ad-section-title">Crear o configurar diapositiva / convocatoria</div>
+          <div class="ad-section-title">Crear o configurar convocatoria</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
-              <option value="Patrocinado">Publicidad externa (PATROCINADO)</option>
+              ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
               <option value="Concurso">Concurso patrocinado</option>
               <option value="Evento">Evento programado</option>
               <option value="Misión">Misión / Estudio científico</option>
-              <option value="Promoción">Promoción especial (PATROCINADO)</option>
+              ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
             </select>
-            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la valla o convocatoria..." />
+            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria..." />
             <div style="display:flex;gap:6px;">
               <select id="evcfg-access" class="auth-key-input" style="flex:1;">
                 <option value="Abierta">Invitación abierta</option>
@@ -2518,16 +2628,18 @@ export class ModalManager {
             <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio JPK o llamado a la acción..." />
             <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave contextuales (ej. cafe, taza, lago, taladro)" />
             <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases / normativa del concurso o aclaratoria del patrocinante (opcional)" />
-            <input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />
-            <input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o tienda destino (opcional, https://...)" />
+            ${canAdminBillboard ? '<input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />' : ''}
+            ${canAdminBillboard ? '<input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o tienda destino (opcional, https://...)" />' : ''}
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;">
-              <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Rotación (s):</label>
-              <input id="evcfg-freq" type="number" min="3" max="60" value="${settings.freqSec}" class="auth-key-input" style="width:62px;" />
-              <label for="evcfg-maxv" style="color:var(--md-text-secondary);white-space:nowrap;">Vallas máx.:</label>
-              <select id="evcfg-maxv" class="auth-key-input" style="width:62px;">
-                <option value="1" ${settings.maxVisible === 1 ? 'selected' : ''}>1</option>
-                <option value="2" ${settings.maxVisible === 2 ? 'selected' : ''}>2</option>
-              </select>
+              ${canAdminBillboard ? `
+                <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Rotación (s):</label>
+                <input id="evcfg-freq" type="number" min="3" max="60" value="${settings.freqSec}" class="auth-key-input" style="width:62px;" />
+                <label for="evcfg-maxv" style="color:var(--md-text-secondary);white-space:nowrap;">Vallas máx.:</label>
+                <select id="evcfg-maxv" class="auth-key-input" style="width:62px;">
+                  <option value="1" ${settings.maxVisible === 1 ? 'selected' : ''}>1</option>
+                  <option value="2" ${settings.maxVisible === 2 ? 'selected' : ''}>2</option>
+                </select>
+              ` : ''}
               <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">+ Guardar</button>
             </div>
           </div>
@@ -2746,6 +2858,78 @@ export class ModalManager {
     });
     document.getElementById('contest-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderProfileUpgradeOverlay() {
+    const ctx = this.profileUpgradeContext || { targetProfile: 'PE', reason: '' };
+    const verified = getProfileVerificationState();
+    const target = ctx.targetProfile === 'PP' ? 'PP' : 'PE';
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Verificación de Perfil · ${target === 'PP' ? 'JoubiPick Plus (PP)' : 'JoubiPick Especial (PE)'}</div>
+        <div class="auth-title" style="font-size:0.96rem;">Sube a ${target === 'PP' ? 'PP Profesional' : 'PE Verificado'}</div>
+        ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>Motivo:</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
+
+        <div class="ad-section">
+          <div class="ad-section-title">Qué desbloqueas al verificar tu perfil</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
+            <div>• <strong>Como PI (actual):</strong> ya puedes aportar UF al UFI, usar cámara/IA y comprar JPK y licencias sin fricción.</div>
+            <div>• <strong>Con PE (Especial verificado):</strong> retiras tus ganancias a USDT/USDC (≥ 20 USDT), exportas respaldo offline, compartes GP/CP, ves Análisis AD de cualquier UF y patrocinas concursos/misiones.</div>
+            <div>• <strong>Con PP (Profesional / Operador):</strong> emites certificados criptográficos IDU, gestionas la Valla Comercial (<code>PATROCINADO</code>, 1–2 vallas, reportes) y administras el Nodo Índice Global UFI.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Datos de verificación soberana</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <select id="up-target-level" class="auth-key-input">
+              <option value="PE" ${target === 'PE' ? 'selected' : ''}>PE · Usuario Especial Verificado</option>
+              <option value="PP" ${target === 'PP' ? 'selected' : ''}>PP · Usuario Profesional / Patrocinante</option>
+            </select>
+            <input id="up-display-name" type="text" class="auth-key-input" placeholder="Nombre o alias público verificado..." value="${this.escAttr(verified.displayName || '')}" />
+            <input id="up-contact" type="text" class="auth-key-input" placeholder="Correo electrónico o billetera USDT/USDC (BEP-20/Polygon)..." value="${this.escAttr(verified.contact || '')}" />
+            <label style="display:flex;align-items:flex-start;gap:7px;font-size:0.71rem;cursor:pointer;">
+              <input type="checkbox" id="up-terms-chk" checked />
+              <span>Confirmo mi identidad de cuenta y acepto los términos comerciales soberanos de JoubiPick (archivos HD siempre bajo mi custodia, <code>geoExact: null</code>).</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn" id="up-cancel-btn" style="flex:1;justify-content:center;">Seguir como ${this.userProfile}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="up-confirm-btn" style="flex:1;justify-content:center;">✓ Verificar y activar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('up-cancel-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+    document.getElementById('up-confirm-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!document.getElementById('up-terms-chk')?.checked) {
+        this.onShowToast?.('Acepta los términos comerciales soberanos para verificar tu perfil');
+        return;
+      }
+      const nextLevel = document.getElementById('up-target-level')?.value || 'PE';
+      const displayName = document.getElementById('up-display-name')?.value || '';
+      const contact = document.getElementById('up-contact')?.value || '';
+      const res = saveProfileVerification({ targetProfile: nextLevel, displayName, contact });
+      if (!res.ok) {
+        this.onShowToast?.(res.error);
+        return;
+      }
+      this.userProfile = nextLevel;
+      this.syncBarStates();
+      this.onProfileChange?.(nextLevel);
+      this.onShowToast?.(`Perfil verificado y activado: ${PROFILE_LABELS[nextLevel]}`);
       this.close();
     });
   }
