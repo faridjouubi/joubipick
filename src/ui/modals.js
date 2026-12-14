@@ -246,6 +246,25 @@ export class ModalManager {
     else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
   }
 
+  renderFlatIcon(name, colorIndex = 0) {
+    const palette = ['#0B57D0', '#137333', '#EA8600', '#D93025', '#7C3AED', '#007B83'];
+    const bg = palette[((colorIndex % palette.length) + palette.length) % palette.length];
+    const paths = {
+      folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/>',
+      layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+      market: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/>',
+      ai: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
+      sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+      target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+      search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+      chart: '<path d="M4 19h16"/><rect x="6" y="11" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="12" rx="1"/><rect x="16" y="4" width="3" height="15" rx="1"/>',
+      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>'
+    };
+    const svgBody = paths[name] || paths.globe;
+    return `<span class="menu-flat-icon" style="background:${bg};" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${svgBody}</svg></span>`;
+  }
+
   getProfileDisplayName() {
     try {
       const saved = String(localStorage.getItem('joubipick_profile_name') || '').trim();
@@ -1005,10 +1024,11 @@ export class ModalManager {
       {
         id: 'principal',
         label: 'Principal · Almacenamiento y GP',
+        icon: 'folder',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: `📁 Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
+          { label: `Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
           { label: 'Resumen de cuenta y almacenamiento', act: 'openAccount' },
           { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
           { label: `Mi Galería Personal (GP) y CP (${this.state.gpCount})`, act: 'filterMyGallery', minProfile: 'PI' },
@@ -1021,17 +1041,19 @@ export class ModalManager {
       {
         id: 'atlas',
         label: 'Administrar selección (UFI / GFU)',
+        icon: 'globe',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
           { label: 'Explorar UFI / GFU completo', act: 'reset' },
-          { label: 'Subir UF / AD desde dispositivo 📷', act: 'upload' },
+          { label: 'Subir UF / AD desde dispositivo', act: 'upload' },
           { label: 'Filtrar por ubicación macro', act: 'openEntradaGeo' }
         ]
       },
       {
         id: 'dimensiones',
         label: 'Ponderaciones (5 POND + OPOND)',
+        icon: 'layers',
         theme: 'theme-gold',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
@@ -1044,6 +1066,7 @@ export class ModalManager {
       {
         id: 'mercado',
         label: 'Beneficios y mercado (JPK / VF)',
+        icon: 'market',
         theme: 'theme-green',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
@@ -1055,6 +1078,7 @@ export class ModalManager {
       {
         id: 'ai',
         label: 'Joubi AI · Taxonomía atómica',
+        icon: 'ai',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
@@ -1065,6 +1089,7 @@ export class ModalManager {
       {
         id: 'config',
         label: 'Configuración y perfil',
+        icon: 'sliders',
         theme: 'theme-red',
         profiles: ['PI', 'PE', 'PP'],
         isConfig: true
@@ -1074,7 +1099,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-left';
 
-    MENU_GROUPS.forEach((group) => {
+    MENU_GROUPS.forEach((group, groupIdx) => {
       const unlocked = this.hasAccess(group.profiles);
       const isExpanded = this.expandedBoxId === group.id;
 
@@ -1085,9 +1110,9 @@ export class ModalManager {
       head.type = 'button';
       head.className = 'float-box-head';
       head.innerHTML = `
-        <span class="md-head-dot"></span>
+        ${this.renderFlatIcon(group.icon || 'globe', groupIdx)}
         <span class="float-box-label">${group.label}</span>
-        ${unlocked ? '' : '<span class="float-box-meta">🔒</span>'}
+        ${unlocked ? '' : '<span class="float-box-meta">Bloq.</span>'}
       `;
       head.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1960,27 +1985,27 @@ export class ModalManager {
     card.className = 'auth-card';
     card.style.maxWidth = '330px';
     card.innerHTML = `
-      <div class="auth-badge">🌐 Ecosistema UFI · Menú Comercial</div>
+      <div class="auth-badge">Ecosistema UFI · Menú Comercial</div>
       <div class="auth-title" style="font-size:0.95rem;">Mercado, Eventos y Exploración</div>
       <div style="display:flex;flex-direction:column;gap:7px;">
-        <button type="button" class="sub-fn-btn primary-md" id="bm-open-commercial">
-          <span>💱 Módulo Comercial y Valores de Referencia</span>
+        <button type="button" class="sub-fn-btn" id="bm-open-commercial">
+          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial y Valores de Referencia</span></span>
           <span>›</span>
         </button>
-        <button type="button" class="sub-fn-btn tonal-md" id="bm-open-events">
-          <span>🎯 Eventos, Concursos, Misiones y Promociones</span>
+        <button type="button" class="sub-fn-btn" id="bm-open-events">
+          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>Eventos, Concursos, Misiones y Promociones</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-atlas">
-          <span>🗺️ Abrir Atlas Fotográfico y Novedades</span>
+          <span class="menu-flat-label">${this.renderFlatIcon('globe', 2)}<span>Abrir Atlas Fotográfico y Novedades</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-inspect-6d">
-          <span>🔍 Ficha 6D del foco central</span>
+          <span class="menu-flat-label">${this.renderFlatIcon('search', 3)}<span>Ficha 6D del foco central</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-inspect-ad">
-          <span>📊 Análisis completo AD del foco</span>
+          <span class="menu-flat-label">${this.renderFlatIcon('chart', 4)}<span>Análisis completo AD del foco</span></span>
           <span>›</span>
         </button>
       </div>
@@ -2029,7 +2054,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        <div class="auth-badge">💱 Módulo Comercial · Valores de Referencia</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial · Valores de Referencia</span></div>
         <div class="auth-title" style="font-size:0.96rem;">Economía UFI, Saldo y Operaciones</div>
 
         <div class="ad-section">
@@ -2107,7 +2132,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        <div class="auth-badge">🎯 Configuración Detallada · Convocatorias UFI</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>Configuración Detallada · Convocatorias UFI</span></div>
         <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Promociones y Comerciales</div>
 
         <div class="ad-section">
