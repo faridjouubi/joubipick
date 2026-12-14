@@ -1923,7 +1923,6 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      ${this.renderCardNavBar(item)}
       <div class="float-box theme-cyan is-expanded theme-card">
         <div class="float-box-head" style="padding:10px 14px;">
           <span class="md-head-dot"></span>
@@ -2030,6 +2029,7 @@ export class ModalManager {
       `;
       })() : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
       ${this.renderFichaVisualFooter(item)}
+      ${this.renderCardNavBar(item)}
     `;
 
     this.floatingLayer.appendChild(stack);
@@ -2359,7 +2359,6 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        ${this.renderCardNavBar(item)}
         <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(item.title || item.id)}</div>
 
@@ -2442,6 +2441,7 @@ export class ModalManager {
           <button type="button" class="sub-fn-btn" id="ad-back-btn" style="width:auto;padding:8px 12px;">Volver</button>
         </div>
       </div>
+      ${this.renderCardNavBar(item)}
     `;
 
     this.floatingLayer.appendChild(stack);
