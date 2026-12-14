@@ -424,7 +424,7 @@ export class ModalManager {
             const btnLabel = (st.userPaused || st.pausedReason) ? 'Reanudar' : 'Pausar';
             return `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#E8F0FE;color:#041E49;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span>🤖 ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.</span>
+                <span>🤖 ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
                 <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">${btnLabel}</button>
               </div>
             `;
@@ -2563,7 +2563,7 @@ export class ModalManager {
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
-            <div>Visión IA: <strong>${src.aiAnalyzedAt ? this.escAttr(src.aiModel || 'gemini') : 'Pendiente'}</strong></div>
+            <div>Visión IA: <strong>${src.aiAnalyzedAt ? this.escAttr(src.aiModel || 'gemini') : (this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente')}</strong></div>
             ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
             ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>

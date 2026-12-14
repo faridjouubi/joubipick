@@ -400,3 +400,56 @@ export function organizeDirectionalPool(pool) {
 
   return result;
 }
+
+const MULTILINGUAL_QUERY_MAP = Object.freeze({
+  // Alemán / Inglés / Francés / Portugués / Italiano -> Español canónico
+  kaffee: ['cafe', 'cafeteria'], coffee: ['cafe', 'cafeteria'], kaffe: ['cafe'],
+  coffeeshop: ['cafeteria', 'cafe'], kaffeehaus: ['cafeteria', 'cafe'],
+  tasse: ['taza'], cup: ['taza'], mug: ['taza'],
+  tisch: ['mesa'], table: ['mesa'],
+  teller: ['plato'], plate: ['plato'], assiette: ['plato'],
+  fenster: ['ventana'], window: ['ventana'], fenetre: ['ventana'],
+  glas: ['vidrio'], glass: ['vidrio'], verre: ['vidrio'],
+  metall: ['metal'], metal: ['metal'],
+  spiegel: ['espejo', 'reflejo'], mirror: ['espejo'], reflection: ['reflejo'], reflexion: ['reflejo'],
+  mann: ['hombre'], man: ['hombre'], homme: ['hombre'],
+  frau: ['mujer'], woman: ['mujer'], femme: ['mujer'],
+  familie: ['familia'], family: ['familia'], famille: ['familia'],
+  freund: ['amigo'], friend: ['amigo'], ami: ['amigo'],
+  kind: ['nino', 'nina'], child: ['nino', 'nina'], boy: ['nino'], girl: ['nina'],
+  hand: ['mano'], main: ['mano'],
+  lacheln: ['sonreir'], smile: ['sonreir'], sourire: ['sonreir'],
+  sitzen: ['sentado'], sitting: ['sentado'],
+  treffen: ['reunion'], meeting: ['reunion'],
+  restaurant: ['restaurante'],
+  auto: ['auto', 'camioneta'], car: ['auto', 'camioneta'], truck: ['camioneta'], lkw: ['camioneta'],
+  haus: ['casa'], house: ['casa'], maison: ['casa'],
+  hund: ['perro'], dog: ['perro'], chien: ['perro'],
+  katze: ['gato'], cat: ['gato'], chat: ['gato'],
+  baum: ['arbol'], tree: ['arbol'], arbre: ['arbol'],
+  strand: ['playa'], beach: ['playa'], plage: ['playa'],
+  meer: ['mar'], sea: ['mar'], ocean: ['mar'],
+  berg: ['montana'], mountain: ['montana'],
+  stadt: ['ciudad'], city: ['ciudad'], ville: ['ciudad'],
+  strasse: ['calle'], street: ['calle'], rue: ['calle'],
+  kuche: ['cocina'], kitchen: ['cocina'], cuisine: ['cocina'],
+  bad: ['bano'], bathroom: ['bano'], toilette: ['bano', 'sanitario']
+});
+
+/**
+ * Expande tokens de búsqueda multilingües (DE/EN/FR/PT/IT) hacia sus
+ * equivalentes canónicos en español para búsquedas globales en el UFI.
+ */
+export function expandMultilingualSearchTokens(tokens = []) {
+  const out = new Set();
+  for (const raw of tokens) {
+    const clean = normTagTerm(raw);
+    if (!clean) continue;
+    out.add(clean);
+    const mapped = MULTILINGUAL_QUERY_MAP[clean];
+    if (mapped) {
+      for (const m of mapped) out.add(m);
+    }
+  }
+  return Array.from(out);
+}

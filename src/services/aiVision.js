@@ -9,6 +9,7 @@ import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'];
 const DEFAULT_INTERVAL_MS = 4200;
 
 export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.1).
@@ -32,6 +33,7 @@ Directrices mandatorias:
    - "artistica": estilo visual, técnica, encuadre, luz, atmósfera y colores reales predominantes (ej. retrato, selfie, calido, contraste, natural, blanco, negro, verde, marron).
    - "cultural": solo si hay lugar, arquitectura, patrimonio o tradición identificable.
    - "detalles_perifericos": 4 a 10 detalles secundarios del fondo o reflejos que también sirvan para buscar (ej. camioneta, reflejo, azucarero, boligrafo, marco).
+   - "en": 6 a 10 palabras clave simples en inglés (minúsculas, una sola palabra) equivalentes a los conceptos principales para búsqueda internacional (ej. ["coffee", "cafe", "cup", "table", "window", "man", "woman"]).
    - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
 5. Seguridad y privacidad obligatorias:
    - "contiene_menor": true si aparecen niños, niñas o menores de edad claramente visibles; false en caso contrario.
@@ -52,6 +54,7 @@ Esquema JSON exacto:
     "artistica": [{ "termino": "palabra", "peso": 0.80 }],
     "cultural": [{ "termino": "palabra", "peso": 0.60 }],
     "detalles_perifericos": [{ "termino": "palabra", "peso": 0.45 }],
+    "en": ["word1", "word2"],
     "industrias_comerciales": ["Industria 1", "Industria 2"]
   },
   "dimensiones_propuestas": {
@@ -163,6 +166,9 @@ export function parseAiVisionPayload(rawJson) {
   const industries = Array.isArray(obs.industrias_comerciales)
     ? obs.industrias_comerciales.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3)
     : [];
+  const englishTags = Array.isArray(obs.en)
+    ? Array.from(new Set(obs.en.map((s) => normalizeAtomicTermLocal(s)).filter((s) => s && s.length >= 2))).slice(0, 12)
+    : [];
 
   const dp = data?.dimensiones_propuestas || {};
   const priv = data?.privacidad || {};
@@ -175,6 +181,7 @@ export function parseAiVisionPayload(rawJson) {
     description: String(obs.descripcion_literal || '').trim(),
     containsMinor,
     isSensitiveDocument,
+    englishTags,
     tags,
     aiDimensionsTags: byDimRaw,
     industries,
@@ -222,59 +229,75 @@ async function imageUrlToBase64(imageUrl) {
 
 export async function analyzeImageWithUserAI(item, config = getAiVisionConfig()) {
   const apiKey = String(config?.apiKey || '').trim();
-  if (!apiKey) throw Object.assign(new Error('missing_api_key'), { code: 'missing_api_key' });
-  const model = String(config?.model || DEFAULT_MODEL).trim();
+  if (!apiKey) throw Object.assign(new Error('Falta clave API de Gemini'), { code: 'missing_api_key' });
+  const preferredModel = String(config?.model || DEFAULT_MODEL).trim();
+  const modelsToTry = Array.from(new Set([preferredModel, ...FALLBACK_MODELS]));
   const imgUrl = item?.thumbnailUrl || item?.mediaUrl;
   if (!imgUrl) throw Object.assign(new Error('missing_image'), { code: 'missing_image' });
 
   const { mimeType, data } = await imageUrlToBase64(imgUrl);
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  let lastErr = null;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: JOUBIPICK_VISION_SYSTEM_PROMPT }] },
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: 'Analiza esta fotografía y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.' },
-            { inline_data: { mime_type: mimeType, data } }
-          ]
+  for (const model of modelsToTry) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: JOUBIPICK_VISION_SYSTEM_PROMPT }] },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: 'Analiza esta fotografía y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.' },
+              { inline_data: { mime_type: mimeType, data } }
+            ]
+          }
+        ],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json'
         }
-      ],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json'
-      }
-    })
-  });
+      })
+    });
 
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after')) || 16;
-    throw Object.assign(new Error('rate_limited'), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw Object.assign(new Error('invalid_api_key'), { code: 'invalid_api_key' });
-  }
-  if (!res.ok) {
-    throw Object.assign(new Error(`ai_http_${res.status}`), { code: 'http_error', status: res.status });
+    if (res.status === 401 || res.status === 403) {
+      throw Object.assign(new Error('Clave API inválida o sin permiso (403)'), { code: 'invalid_api_key' });
+    }
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get('retry-after')) || 16;
+      lastErr = Object.assign(new Error(`Cuota gratuita agotada en ${model} (429)`), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
+      continue;
+    }
+    if (res.status === 404) {
+      lastErr = Object.assign(new Error(`Modelo ${model} no disponible (404)`), { code: 'model_not_found' });
+      continue;
+    }
+    if (!res.ok) {
+      lastErr = Object.assign(new Error(`Error Gemini HTTP ${res.status}`), { code: 'http_error', status: res.status });
+      continue;
+    }
+
+    const json = await res.json();
+    const textOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!textOut) {
+      lastErr = Object.assign(new Error('Respuesta vacía de Gemini'), { code: 'empty_ai_response' });
+      continue;
+    }
+
+    const parsed = parseAiVisionPayload(textOut);
+    if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
+      lastErr = Object.assign(new Error('Etiquetas insuficientes de Gemini'), { code: 'insufficient_ai_tags' });
+      continue;
+    }
+    return {
+      ...parsed,
+      model,
+      analyzedAt: new Date().toISOString()
+    };
   }
 
-  const json = await res.json();
-  const textOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  if (!textOut) throw Object.assign(new Error('empty_ai_response'), { code: 'empty_ai_response' });
-
-  const parsed = parseAiVisionPayload(textOut);
-  if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
-    throw Object.assign(new Error('insufficient_ai_tags'), { code: 'insufficient_ai_tags' });
-  }
-  return {
-    ...parsed,
-    model,
-    analyzedAt: new Date().toISOString()
-  };
+  throw lastErr || Object.assign(new Error('No se pudo analizar con Gemini'), { code: 'http_error' });
 }
 
 export class AiVisionQueue {
@@ -291,6 +314,7 @@ export class AiVisionQueue {
     this.currentTitle = '';
     this.processed = 0;
     this.failed = 0;
+    this.lastError = '';
   }
 
   getStatus() {
@@ -302,7 +326,8 @@ export class AiVisionQueue {
       failed: this.failed,
       currentId: this.currentId,
       currentTitle: this.currentTitle,
-      pausedReason: this.pausedReason
+      pausedReason: this.pausedReason,
+      lastError: this.lastError
     };
   }
 
@@ -399,8 +424,10 @@ export class AiVisionQueue {
           const aiRes = await analyzeImageWithUserAI(item, liveCfg);
           await this.onItemAnalyzed?.(item, aiRes);
           this.processed++;
+          this.lastError = '';
           done = true;
         } catch (err) {
+          this.lastError = err?.message || 'Error Visión IA';
           if (err?.code === 'invalid_api_key') {
             this.queue.unshift(item);
             this.queuedIds.add(item.id);

@@ -905,75 +905,14 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
     }
   };
 
-  // Orientación y formato (POND/)
+  // Solo datos ópticos objetivos verificables antes de Visión IA (sin palabras abstractas de relleno)
   const ratioWH = natW / natH;
   if (Math.abs(ratioWH - 1) <= 0.12) addVis('cuadrado');
   else if (ratioWH >= 1.65) { addVis('panoramico'); addVis('horizontal'); }
   else addVis(natH > natW ? 'vertical' : 'horizontal');
 
-  // Luminancia, atmósfera emocional y tono (POND+)
-  if (meanY < 78) {
-    addVis('oscuro'); addVis('nocturno'); addVis('penumbra'); addVis('sombras');
-    addVis('misterio'); addVis('intimidad'); addVis('sobriedad');
-  } else if (meanY > 178) {
-    addVis('claro'); addVis('luminoso'); addVis('iluminado');
-  } else {
-    addVis('neutro'); addVis('equilibrado'); addVis('serenidad');
-  }
-  if (avgSat >= 0.14) {
-    if (avgR > avgB + 14) { addVis('calido'); addVis('dorado'); addVis('calidez'); addVis('acogedor'); }
-    else if (avgB > avgR + 14) { addVis('frio'); addVis('tenue'); addVis('calma'); addVis('nostalgia'); }
-    else { addVis('beige'); addVis('tonal'); addVis('armonia'); addVis('suavidad'); }
-  }
-
-  // Paleta cromática y carácter expresivo (POND+)
-  if (avgSat < 0.10) {
-    addVis('gris'); addVis('monocromo');
-    if (detailRatio < 0.14) addVis('minimalista');
-  } else if (avgSat > 0.42) {
-    addVis('vibrante'); addVis('saturado'); addVis('energia'); addVis('dinamismo'); addVis('expresivo');
-  } else if (avgSat >= 0.14) {
-    addVis('pastel'); addVis('delicado'); addVis('suave');
-  }
-
-  if (whitePaperRatio > 0.25) addVis('blanco');
-  if (darkRatio > 0.22) addVis('negro');
-  if (redCount / sampled > 0.03) addVis('rojo');
-  if (orangeCount / sampled > 0.03) { addVis('naranja'); addVis('terroso'); }
-  if (yellowCount / sampled > 0.04) addVis('amarillo');
-  if (greenCount / sampled > 0.04) { addVis('verde'); addVis('natural'); }
-  if (cyanCount / sampled > 0.03) { addVis('turquesa'); addVis('cian'); }
-  if (blueCount / sampled > 0.03) { addVis('azul'); addVis('celeste'); }
-  if (purpleCount / sampled > 0.03) { addVis('morado'); addVis('violeta'); }
-  if (pinkCount / sampled > 0.03) addVis('rosa');
-
-  // Calidad óptica, grafismo y textura pictórica (POND/ y POND+)
-  if (nitidez >= 0.6) { addVis('nitida'); addVis('definida'); addVis('detalle'); }
-  else { addVis('difusa'); addVis('suave'); }
-  if (rangoDinamico >= 0.6) { addVis('contraste'); addVis('dramatico'); addVis('dramatismo'); addVis('relieve'); }
-  else addVis('mate');
-  if (detailRatio > 0.24) { addVis('textura'); addVis('trama'); }
-
-  // Solo elementos empíricamente medibles en píxeles (sin asumir interior, mobiliario ni medio por heurística)
-  const isFlatMonochrome = avgSat < 0.08 && (whitePaperRatio > 0.45 && detailRatio < 0.20);
-  if (whitePaperRatio > 0.48 && detailRatio > 0.12) {
-    addVis('documento'); addVis('texto');
-  } else if (topSkyRatio > 0.28 && topSkyBlueRatio > 0.12) {
-    addVis('cielo'); addVis('horizonte');
-    if (greenCount / sampled > 0.06) addVis('vegetacion');
-  } else if (greenCount / sampled > 0.08) {
-    addVis('vegetacion');
-  }
-
-  if (focalSubjectScore >= 0.58) {
-    addVis('composicion'); addVis('enfoque'); addVis('central'); addVis('tercio');
-    if (!isFlatMonochrome && centerMeanLap > outerMeanLap * 1.32) {
-      addVis('desenfoque');
-    }
-  } else {
-    addVis('encuadre'); addVis('estructura'); addVis('geometria'); addVis('perspectiva'); addVis('lineas');
-  }
-  if (avgSat >= 0.14 && warmRatio > 0.14 && coolRatio > 0.12) { addVis('armonia'); addVis('equilibrio'); }
+  if (nitidez >= 0.6) addVis('nitida');
+  else addVis('difusa');
 
   return {
     tecnica,

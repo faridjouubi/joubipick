@@ -11,7 +11,8 @@ import {
   SearchFilters,
   buildSemanticAssociativeSequence,
   pickSemanticTileIndex,
-  computeLatticeCellPosition
+  computeLatticeCellPosition,
+  expandMultilingualSearchTokens
 } from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
 import { getAiVisionConfig, saveAiVisionConfig, isAiVisionReady, AiVisionQueue } from './services/aiVision.js';
@@ -527,11 +528,13 @@ function getSearchTokens(queryStr) {
 
 function getTextMatchScore(idu, queryTokens) {
   if (!queryTokens || queryTokens.length === 0) return 0;
+  const expandedTokens = expandMultilingualSearchTokens(queryTokens);
   const tagText = (idu.tags || []).map((t) => normalizeStr(typeof t === 'string' ? t : t.termino)).join(' ');
+  const enText = Array.isArray(idu.sourceMetadata?.englishTags) ? idu.sourceMetadata.englishTags.join(' ') : '';
   const m = idu.geografia?.macro || {};
-  const haystack = `${normalizeStr(idu.title)} ${tagText} ${normalizeStr(m.pais)} ${normalizeStr(m.region)} ${normalizeStr(m.ciudad)}`;
+  const haystack = `${normalizeStr(idu.title)} ${tagText} ${enText} ${normalizeStr(m.pais)} ${normalizeStr(m.region)} ${normalizeStr(m.ciudad)}`;
   let hits = 0;
-  for (const tok of queryTokens) {
+  for (const tok of expandedTokens) {
     if (haystack.includes(tok)) hits++;
   }
   return hits;
@@ -805,7 +808,8 @@ const aiQueue = new AiVisionQueue({
         aiIndustries: Array.isArray(aiRes.industries) ? aiRes.industries : [],
         mediaType: aiRes.mediaType || '',
         containsMinor: Boolean(aiRes.containsMinor),
-        isSensitiveDocument: Boolean(aiRes.isSensitiveDocument)
+        isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
+        englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : []
       }
     });
     updated.isUserUpload = true;
