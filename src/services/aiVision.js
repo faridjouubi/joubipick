@@ -9,8 +9,48 @@ import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
-const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 const DEFAULT_INTERVAL_MS = 4200;
+let _discoveredModelsCache = null;
+
+async function discoverGeminiVisionModels(apiKey) {
+  if (Array.isArray(_discoveredModelsCache) && _discoveredModelsCache.length > 0) {
+    return _discoveredModelsCache;
+  }
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) return [];
+    const json = await res.json();
+    const raw = Array.isArray(json?.models) ? json.models : [];
+    const candidates = raw
+      .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m?.name || '').replace(/^models\//, ''))
+      .filter((name) => {
+        const lower = name.toLowerCase();
+        if (!lower.includes('gemini')) return false;
+        if (/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use|deep-research/.test(lower)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const score = (n) => {
+          const l = n.toLowerCase();
+          let s = 0;
+          if (l.includes('flash')) s += 50;
+          if (l.includes('2.5')) s += 30;
+          else if (l.includes('3')) s += 25;
+          else if (l.includes('2.0')) s += 20;
+          if (l.includes('lite')) s += 5;
+          if (l.includes('exp') || l.includes('preview')) s -= 8;
+          return s;
+        };
+        return score(b) - score(a);
+      });
+    _discoveredModelsCache = candidates.slice(0, 6);
+    return _discoveredModelsCache;
+  } catch {
+    return [];
+  }
+}
 
 export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.1).
 Examina la imagen (fotografía, ilustración, gráfico, documento, captura o imagen generada por IA) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
@@ -238,65 +278,85 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
   const { mimeType, data } = await imageUrlToBase64(imgUrl);
   let lastErr = null;
   let rateLimitErr = null;
+  let saw404 = false;
 
-  for (const model of modelsToTry) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: JOUBIPICK_VISION_SYSTEM_PROMPT }] },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: 'Analiza esta fotografía y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.' },
-              { inline_data: { mime_type: mimeType, data } }
-            ]
+  const tryModels = async (modelList) => {
+    for (const model of modelList) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: JOUBIPICK_VISION_SYSTEM_PROMPT }] },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: 'Analiza esta fotografía y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.' },
+                { inline_data: { mime_type: mimeType, data } }
+              ]
+            }
+          ],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json'
           }
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json'
-        }
-      })
-    });
+        })
+      });
 
-    if (res.status === 401 || res.status === 403) {
-      throw Object.assign(new Error('Clave API inválida o sin permiso (403)'), { code: 'invalid_api_key' });
-    }
-    if (res.status === 429) {
-      const retryAfter = Number(res.headers.get('retry-after')) || 16;
-      rateLimitErr = Object.assign(new Error(`Cuota gratuita agotada en ${model} (429)`), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
-      lastErr = rateLimitErr;
-      continue;
-    }
-    if (res.status === 404) {
-      lastErr = Object.assign(new Error(`Modelo ${model} no disponible (404)`), { code: 'model_not_found' });
-      continue;
-    }
-    if (!res.ok) {
-      lastErr = Object.assign(new Error(`Error Gemini HTTP ${res.status}`), { code: 'http_error', status: res.status });
-      continue;
-    }
+      if (res.status === 401 || res.status === 403) {
+        throw Object.assign(new Error('Clave API inválida o sin permiso (403)'), { code: 'invalid_api_key' });
+      }
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('retry-after')) || 16;
+        rateLimitErr = Object.assign(new Error(`Cuota gratuita agotada en ${model} (429)`), { code: 'rate_limited', retryAfterMs: retryAfter * 1000 });
+        lastErr = rateLimitErr;
+        continue;
+      }
+      if (res.status === 404) {
+        saw404 = true;
+        lastErr = Object.assign(new Error(`Modelo ${model} no disponible (404)`), { code: 'model_not_found' });
+        continue;
+      }
+      if (!res.ok) {
+        lastErr = Object.assign(new Error(`Error Gemini HTTP ${res.status}`), { code: 'http_error', status: res.status });
+        continue;
+      }
 
-    const json = await res.json();
-    const textOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!textOut) {
-      lastErr = Object.assign(new Error('Respuesta vacía de Gemini'), { code: 'empty_ai_response' });
-      continue;
-    }
+      const json = await res.json();
+      const textOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!textOut) {
+        lastErr = Object.assign(new Error('Respuesta vacía de Gemini'), { code: 'empty_ai_response' });
+        continue;
+      }
 
-    const parsed = parseAiVisionPayload(textOut);
-    if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
-      lastErr = Object.assign(new Error('Etiquetas insuficientes de Gemini'), { code: 'insufficient_ai_tags' });
-      continue;
+      const parsed = parseAiVisionPayload(textOut);
+      if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
+        lastErr = Object.assign(new Error('Etiquetas insuficientes de Gemini'), { code: 'insufficient_ai_tags' });
+        continue;
+      }
+      if (model !== preferredModel) {
+        saveAiVisionConfig({ model });
+      }
+      return {
+        ...parsed,
+        model,
+        analyzedAt: new Date().toISOString()
+      };
     }
-    return {
-      ...parsed,
-      model,
-      analyzedAt: new Date().toISOString()
-    };
+    return null;
+  };
+
+  const firstAttempt = await tryModels(modelsToTry);
+  if (firstAttempt) return firstAttempt;
+
+  if (saw404) {
+    const discovered = await discoverGeminiVisionModels(apiKey);
+    const extraModels = discovered.filter((m) => !modelsToTry.includes(m));
+    if (extraModels.length > 0) {
+      const secondAttempt = await tryModels(extraModels);
+      if (secondAttempt) return secondAttempt;
+    }
   }
 
   throw rateLimitErr || lastErr || Object.assign(new Error('No se pudo analizar con Gemini'), { code: 'http_error' });

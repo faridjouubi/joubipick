@@ -422,17 +422,31 @@ export class ModalManager {
                     ? `Analizando "${this.escAttr(st.currentTitle || 'UF')}"`
                     : 'En cola';
             const btnLabel = (st.userPaused || st.pausedReason) ? 'Reanudar' : 'Pausar';
+            const hasAlert = Boolean(st.pausedReason || st.lastError);
+            const bannerStyle = hasAlert
+              ? 'background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;'
+              : 'background:#E8F0FE;color:#041E49;';
             return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#E8F0FE;color:#041E49;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span>🤖 ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;${bannerStyle}border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+                <span>${hasAlert ? '⚠️' : '🤖'} ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
                 <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">${btnLabel}</button>
               </div>
             `;
           }
           if (userItems.length > 0) {
+            const analyzedCount = userItems.filter((x) => x.sourceMetadata?.aiAnalyzedAt).length;
+            const pendingCount = userItems.length - analyzedCount;
+            if (pendingCount > 0) {
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
+                  <span>⚠️ Visión IA pendiente en ${pendingCount} de ${userItems.length} UF${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
+                  <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Analizar</button>
+                </div>
+              `;
+            }
             return `
               <div style="font-size:0.71rem;background:#E6F4EA;color:#0D652D;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                ✓ Visión IA activa (${userItems.filter((x) => x.sourceMetadata?.aiAnalyzedAt).length}/${userItems.length} UF con IA)
+                ✓ Visión IA activa (${analyzedCount}/${userItems.length} UF con IA)
               </div>
             `;
           }
@@ -2563,7 +2577,9 @@ export class ModalManager {
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
-            <div>Visión IA: <strong>${src.aiAnalyzedAt ? this.escAttr(src.aiModel || 'gemini') : (this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente')}</strong></div>
+            ${src.aiAnalyzedAt
+              ? `<div>Visión IA: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
+              : `<div style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:4px 7px;grid-column:1 / -1;">⚠️ Visión IA: <strong>${this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente'}</strong></div>`}
             ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
             ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>
