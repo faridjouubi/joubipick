@@ -151,14 +151,15 @@ export function buildContextualBillboardSlides({
   activeTags = [],
   activeRegion = ''
 } = {}) {
-  const colorByKind = {
-    Patrocinado: ['#0B57D0', '#137333'],
-    Comercial: ['#0B57D0', '#137333'],
-    Promoción: ['#D93025', '#EA8600'],
-    Concurso: ['#7C3AED', '#0B57D0'],
-    Evento: ['#EA8600', '#D93025'],
-    'Misión': ['#137333', '#007B83'],
-    Difusión: ['#0B57D0', '#007B83']
+  const solidPalette = ['#0B57D0', '#137333', '#EA8600', '#D93025', '#7C3AED', '#007B83'];
+  const solidByKind = {
+    Patrocinado: '#0B57D0',
+    Comercial: '#0B57D0',
+    Promoción: '#D93025',
+    Concurso: '#7C3AED',
+    Evento: '#EA8600',
+    'Misión': '#137333',
+    Difusión: '#007B83'
   };
 
   const activeSet = new Set((activeTags || []).map((t) => normWord(t)).filter(Boolean));
@@ -183,7 +184,7 @@ export function buildContextualBillboardSlides({
     const rawKind = String(c.kind || 'Comercial');
     const isPaid = rawKind === 'Comercial' || rawKind === 'Promoción' || rawKind === 'Patrocinado';
     const displayKind = isPaid ? 'PATROCINADO' : rawKind;
-    const [colorA, colorB] = colorByKind[rawKind] || ['#0B57D0', '#137333'];
+    const solidColor = solidByKind[rawKind] || solidPalette[i % solidPalette.length];
     const keywords = parseKeywordsCsv(c.keywords || '');
     const slide = {
       id: c.id || `cfg_${i}_${normWord(c.title).slice(0, 12)}`,
@@ -200,8 +201,9 @@ export function buildContextualBillboardSlides({
       keywords,
       contextScore: scoreContext(keywords, c.region),
       action: c.linkUrl ? 'previewExternal' : (isPaid ? 'commercial' : 'contestRules'),
-      colorA,
-      colorB
+      solidColor,
+      colorA: solidColor,
+      colorB: solidColor
     };
     if (isPaid) sponsoredPool.push(slide);
     else contestPool.push(slide);

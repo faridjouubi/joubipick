@@ -619,17 +619,10 @@ export class Canvas {
 
         if (slideImg && slideImg.complete && slideImg.naturalWidth > 0) {
           ctx.drawImage(slideImg, -halfW, -halfH, w, h);
-          const overlayGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
-          overlayGrad.addColorStop(0, 'rgba(15, 23, 42, 0.25)');
-          overlayGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.20)');
-          overlayGrad.addColorStop(1, 'rgba(15, 23, 42, 0.86)');
-          ctx.fillStyle = overlayGrad;
-          ctx.fillRect(-halfW, -halfH, w, h);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+          ctx.fillRect(-halfW, halfH - h * 0.42, w, h * 0.42);
         } else {
-          const grad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
-          grad.addColorStop(0, slide.colorA || '#0B57D0');
-          grad.addColorStop(1, slide.colorB || '#137333');
-          ctx.fillStyle = grad;
+          ctx.fillStyle = slide.solidColor || slide.colorA || '#0B57D0';
           ctx.fillRect(-halfW, -halfH, w, h);
         }
 
