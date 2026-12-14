@@ -498,8 +498,10 @@ export class ModalManager {
 
         <div class="vault-grid-actions">
           <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn">📁 Seleccionar carpeta</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn">📷 Usar cámara</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="vault-add-files-btn">🖼️ Elegir foto(s)</button>
         </div>
+
+        <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn" style="justify-content:center;">📷 Usar cámara</button>
 
         <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
           <span>${this.state.isNativeApp ? '🔄 Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `🔄 Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? '🔗 Vincular carpeta fija (auto al entrar)' : '🔄 Sincronizar lote (omite duplicados)'))}</span>
@@ -575,7 +577,12 @@ export class ModalManager {
     document.getElementById('vault-add-folder-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
-      this.onUploadClick?.();
+      this.onUploadClick?.({ mode: 'folder' });
+    });
+    document.getElementById('vault-add-files-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onUploadClick?.({ mode: 'files' });
     });
     document.getElementById('vault-camera-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

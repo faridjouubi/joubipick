@@ -1154,31 +1154,34 @@ const modals = new ModalManager({
       showToast(queued > 0 ? `Visión IA encolando ${queued} UF pendientes` : 'Todas las UF ya tienen análisis IA');
     }
   },
-  onUploadClick: async () => {
+  onUploadClick: async ({ mode = 'files' } = {}) => {
     if (!currentConsent?.accepted) {
       modals.open('auth');
       showToast('Aprueba las autorizaciones de Galeria JoubiPick para cargar tus fotos');
       return;
     }
-    if (isNativeFolderPickerSupported()) {
-      const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
-      const res = await pickNativeFolderAndReadImages(existingSigs);
-      if (res.cancelled) return;
-      if (res.error) {
-        showToast(res.error);
+    if (mode === 'folder') {
+      if (isNativeFolderPickerSupported()) {
+        const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+        const res = await pickNativeFolderAndReadImages(existingSigs);
+        if (res.cancelled) return;
+        if (res.error) {
+          showToast(res.error);
+          return;
+        }
+        if (res.files.length > 0) {
+          await ingestDeviceFiles(res.files, { fromCamera: false });
+        } else {
+          showToast(`Carpeta "${res.folderName || VAULT_FOLDER_NAME}" sin imágenes nuevas`);
+        }
         return;
       }
-      if (res.files.length > 0) {
-        await ingestDeviceFiles(res.files, { fromCamera: false });
-      } else {
-        showToast(`Carpeta "${res.folderName || VAULT_FOLDER_NAME}" sin imágenes nuevas`);
+      if (typeof window.showDirectoryPicker === 'function') {
+        await modals.onLinkDirectory?.();
+        return;
       }
-      return;
     }
-    if (typeof window.showDirectoryPicker === 'function') {
-      await modals.onLinkDirectory?.();
-      return;
-    }
+    // Modo fotos individuales (congruente entre celular y laptop: muestra miniaturas y permite elegir 1 o varias)
     filePickerEl?.click();
   },
   onCameraClick: async () => {
