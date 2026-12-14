@@ -15,6 +15,13 @@ import {
 } from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
 import { getAiVisionConfig, saveAiVisionConfig, isAiVisionReady, AiVisionQueue } from './services/aiVision.js';
+import {
+  computeFileHash,
+  deriveDeterministicIdu,
+  computePerceptualHashFromImage,
+  classifyDuplicateOrBurst,
+  applyBurstCollapseForMosaic
+} from './services/identity.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -257,23 +264,31 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxSide = 300;
+        const maxSide = 440;
         const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
         const w = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
         const h = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
         const techEval = measureTechnicalQuality(img, { fileSizeBytes: file.size || 0 });
+        const perceptualHash = computePerceptualHashFromImage(img);
         const off = document.createElement('canvas');
         off.width = w;
         off.height = h;
         const octx = off.getContext('2d');
         octx.drawImage(img, 0, 0, w, h);
-        const dataUrl = off.toDataURL('image/jpeg', 0.74);
+        // Miniatura pública optimizada (25–45 KB WebP, tope 50 KB)
+        let dataUrl = off.toDataURL('image/webp', 0.74);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = off.toDataURL('image/jpeg', 0.72);
+        } else if (dataUrl.length > 68000) {
+          dataUrl = off.toDataURL('image/webp', 0.58);
+        }
         const ratio = w / h;
         const baseW = ratio >= 1 ? Math.min(205, Math.round(145 * ratio)) : Math.max(120, Math.round(170 * ratio));
         const baseH = Math.round(baseW / ratio);
         URL.revokeObjectURL(objectUrl);
         resolve({
           dataUrl,
+          perceptualHash,
           aspect: Number(ratio.toFixed(2)),
           baseW,
           baseH,
@@ -303,7 +318,8 @@ function getFullVisualUniverse() {
   const userFirst = visual.filter((it) => Boolean(it.isUserUpload));
   const rest = visual.filter((it) => !it.isUserUpload);
   const combined = [...userFirst, ...rest];
-  return combined.length > 0 ? combined : baseCatalog;
+  const collapsed = applyBurstCollapseForMosaic(combined);
+  return collapsed.length > 0 ? collapsed : baseCatalog;
 }
 
 function getActiveBasePool() {
@@ -1422,12 +1438,18 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     return;
   }
 
+  let addedCount = 0;
+  let identicalCount = 0;
+  let derivativeCount = 0;
+  let burstGroupedCount = 0;
+
   for (const file of newFiles) {
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
     const metaInfo = parseMediaFilenameMetadata(file.name);
     const title = metaInfo.title || (fromCamera ? 'Captura Cámara' : 'UF Local');
-    const [thumbMeta, resolvedGeo] = await Promise.all([
+    const [fileHash, thumbMeta, resolvedGeo] = await Promise.all([
+      computeFileHash(file).catch(() => null),
       createCompactThumbnailDataUrl(file, title),
       resolveRelativeLocation({
         file,
@@ -1436,6 +1458,45 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext)
       })
     ]);
+    const deterministicId = fileHash ? deriveDeterministicIdu(fileHash) : null;
+    const perceptualHash = thumbMeta.perceptualHash || null;
+    const capturedAt = metaInfo.inferredDate || new Date().toISOString().slice(0, 10);
+
+    const dupCheck = classifyDuplicateOrBurst(
+      { fileHash, perceptualHash, ownerId: 'local', capturedAt },
+      baseCatalog
+    );
+
+    if (dupCheck.kind === 'identical_copy' && dupCheck.match) {
+      const match = dupCheck.match;
+      const locs = new Set([...(match.sourceMetadata?.sourceLocations || []), file.name]);
+      match.sourceMetadata = { ...(match.sourceMetadata || {}), sourceLocations: Array.from(locs) };
+      await saveVaultItem(match);
+      identicalCount++;
+      continue;
+    }
+
+    if (dupCheck.kind === 'recompressed_derivative' && dupCheck.match) {
+      const match = dupCheck.match;
+      const derivs = new Set([...(match.sourceMetadata?.derivatives || []), file.name]);
+      match.sourceMetadata = { ...(match.sourceMetadata || {}), derivatives: Array.from(derivs) };
+      await saveVaultItem(match);
+      derivativeCount++;
+      continue;
+    }
+
+    let burstGroupId = null;
+    if (dupCheck.kind === 'burst_series' && dupCheck.match) {
+      const match = dupCheck.match;
+      burstGroupId = match.burstGroupId || match.sourceMetadata?.burstGroupId || `BURST-${match.id}`;
+      if (!match.burstGroupId) {
+        match.burstGroupId = burstGroupId;
+        match.sourceMetadata = { ...(match.sourceMetadata || {}), burstGroupId };
+        await saveVaultItem(match);
+      }
+      burstGroupedCount++;
+    }
+
     const compactThumbUrl = thumbMeta.dataUrl;
     const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
 
@@ -1486,8 +1547,12 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       originalFilename: metaInfo.originalFilename,
       namingPattern: metaInfo.namingPattern,
       sourceChannel: metaInfo.sourceChannel,
-      capturedOrIngestedDate: metaInfo.inferredDate || new Date().toISOString().slice(0, 10),
-      dateOrigin: metaInfo.dateOrigin
+      capturedOrIngestedDate: capturedAt,
+      dateOrigin: metaInfo.dateOrigin,
+      fileHash,
+      perceptualHash,
+      burstGroupId,
+      sourceLocations: [file.name]
     };
 
     let newItem;
@@ -1542,8 +1607,20 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         tags: rawTags
       });
       offlineEval.sourceSignature = sourceSignature;
+      if (deterministicId) {
+        offlineEval.id = deterministicId;
+        offlineEval.iduId = deterministicId;
+      }
       newItem = new IDU(offlineEval);
     }
+
+    if (deterministicId && newItem.id !== deterministicId) {
+      newItem.id = deterministicId;
+      newItem.iduId = deterministicId;
+    }
+    newItem.fileHash = fileHash;
+    newItem.perceptualHash = perceptualHash;
+    newItem.burstGroupId = burstGroupId;
 
     await saveVaultItem(newItem);
     if (isNativeAndroidApp() && (fromCamera || cfg.directToVault !== false)) {
@@ -1552,6 +1629,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     savedCpIds.add(newItem.id);
     persistSavedCpIds(savedCpIds);
     baseCatalog.unshift(newItem);
+    addedCount++;
   }
 
   tiledDeskItems = buildDeskGrid(baseCatalog);
@@ -1564,10 +1642,17 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
     pendingEventParticipation = null;
-  } else if (totalUserCount === 1) {
+  } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0)) {
+    showToast(`Sin duplicados: ${identicalCount} copia(s) idéntica(s) y ${derivativeCount} derivada(s) agrupadas bajo su IDU original`);
+  } else if (totalUserCount === 1 && addedCount === 1) {
     showToast('1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias');
   } else {
-    showToast(`${newFiles.length} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)`);
+    const extras = [];
+    if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
+    if (derivativeCount > 0) extras.push(`${derivativeCount} derivada(s) agrupadas`);
+    if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
+    const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
+    showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}`);
   }
 }
 

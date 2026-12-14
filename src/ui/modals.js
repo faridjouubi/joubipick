@@ -497,7 +497,7 @@ export class ModalManager {
           <div class="auth-ai-guide">
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
               <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
-              <span><strong>Visión IA con tu cuota gratuita (Gemini):</strong> descentralizada y sin costo para ti. Se configura una sola vez para analizar toda tu galería automáticamente.</span>
+              <span><strong>Visión IA con tu cuota gratuita (Gemini):</strong> JoubiPick <strong>jamás recibe ni guarda</strong> tu archivo original HD; el análisis se envía directo desde tu dispositivo a tu propia cuenta de Google Gemini usando solo una imagen reducida.</span>
             </label>
             <div class="auth-ai-steps">
               <a
@@ -1946,6 +1946,8 @@ export class ModalManager {
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
             <div>Visión IA: <strong>${src.aiAnalyzedAt ? this.escAttr(src.aiModel || 'gemini') : 'Pendiente'}</strong></div>
+            ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
+            ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>
           ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
         </div>
