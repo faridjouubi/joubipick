@@ -170,28 +170,155 @@ let currentGeoStatus = null;
 let currentLinkedDirStatus = null;
 let lastMatchedPool = null;
 
-/** Lee parámetros o rutas compartidas (?idu=..., /idu/..., ?cp=..., /cp/...) */
+function base64UrlEncodeUtf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlDecodeUtf8(b64u) {
+  const pad = b64u.length % 4 === 0 ? '' : '='.repeat(4 - (b64u.length % 4));
+  const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function buildMicroThumbForShare(srcUrl) {
+  return new Promise((resolve) => {
+    if (!srcUrl || typeof document === 'undefined') return resolve('');
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const maxSide = 168;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        let out = c.toDataURL('image/webp', 0.56);
+        if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', 0.52);
+        if (out.length > 7500) out = c.toDataURL('image/webp', 0.38);
+        resolve(out);
+      } catch {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = srcUrl;
+  });
+}
+
+function encodeSharedUfHash(item, microThumb) {
+  try {
+    const macro = item?.geografia?.macro || {};
+    const topTags = [...(item?.tags || [])]
+      .map((t) => (typeof t === 'string' ? [t, 0.8] : [t?.termino, Number(t?.peso ?? 0.8)]))
+      .filter(([k]) => Boolean(k))
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 18);
+    const vf = Number(item?.vfUsd ?? item?.jpk ?? item?.priceUSDT ?? 0);
+    const payload = {
+      id: item.id,
+      t: item.title || item.id,
+      a: Number(item.aspect) || 1.33,
+      w: Number(item.baseW) || 185,
+      h: Number(item.baseH) || 140,
+      d: item.dimensions || {},
+      o: Number(item.omega ?? 0),
+      j: Number(item.jpk ?? vf),
+      v: vf,
+      g: {
+        ciudad: macro.ciudad || null,
+        region: macro.region || null,
+        pais: macro.pais || null,
+        lat: Number.isFinite(Number(macro.lat)) ? Number(macro.lat) : null,
+        lng: Number.isFinite(Number(macro.lng)) ? Number(macro.lng) : null
+      },
+      dt: item.sourceMetadata?.capturedOrIngestedDate || null,
+      ai: item.sourceMetadata?.aiModel || null,
+      tg: topTags,
+      th: microThumb || ''
+    };
+    return `uf=${base64UrlEncodeUtf8(JSON.stringify(payload))}`;
+  } catch {
+    return '';
+  }
+}
+
+function decodeSharedUfHash(hashStr) {
+  try {
+    const clean = String(hashStr || '').replace(/^#/, '');
+    const m = clean.match(/(?:^|&)uf=([A-Za-z0-9_-]+)/);
+    if (!m?.[1]) return null;
+    const p = JSON.parse(base64UrlDecodeUtf8(m[1]));
+    if (!p?.id) return null;
+    const vf = Number(p.v ?? p.j ?? 0);
+    const tags = Array.isArray(p.tg) ? p.tg.map(([termino, peso]) => ({ termino, peso: Number(peso) || 0.8 })) : [];
+    return new IDU({
+      id: p.id,
+      iduId: p.id,
+      title: p.t || p.id,
+      aspect: Number(p.a) || 1.33,
+      baseW: Number(p.w) || 185,
+      baseH: Number(p.h) || 140,
+      dimensions: p.d || {},
+      omega: Number(p.o ?? 0),
+      jpk: Number(p.j ?? vf),
+      vfUsd: vf,
+      licenses: {
+        total: { priceUsd: vf, available: true },
+        parcial: { priceUsd: Number((vf * 0.09).toFixed(4)), available: true },
+        contemplativa: { priceUsd: Number((vf * 0.005).toFixed(4)), available: true }
+      },
+      tags,
+      geografia: { macro: p.g || {}, geoExact: null, es_espacio_publico: true },
+      reservedData: { geoExact: null },
+      sourceMetadata: {
+        capturedOrIngestedDate: p.dt || null,
+        aiModel: p.ai || null,
+        aiAnalyzedAt: p.ai ? new Date().toISOString() : null,
+        sourceChannel: 'enlace_compartido'
+      },
+      thumbnailUrl: p.th || '',
+      mediaUrl: p.th || '',
+      isUserUpload: false
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Lee parámetros o rutas compartidas (?idu=..., /idu/..., ?cp=..., /cp/..., #uf=...) */
 function parseSharedRoute() {
   try {
     const url = new URL(window.location.href);
+    const sharedUf = decodeSharedUfHash(url.hash);
     const iduParam = url.searchParams.get('idu');
     const cpParam = url.searchParams.get('cp');
-    if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null };
-    if (cpParam) return { idu: null, cp: decodeURIComponent(cpParam).trim() };
+    if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null, sharedUf };
+    if (sharedUf?.id) return { idu: sharedUf.id, cp: null, sharedUf };
+    if (cpParam) return { idu: null, cp: decodeURIComponent(cpParam).trim(), sharedUf: null };
 
     const parts = url.pathname.split('/').filter(Boolean);
     const iduIdx = parts.findIndex((p) => p.toLowerCase() === 'idu');
     if (iduIdx !== -1 && parts[iduIdx + 1]) {
-      return { idu: decodeURIComponent(parts[iduIdx + 1]).trim(), cp: null };
+      return { idu: decodeURIComponent(parts[iduIdx + 1]).trim(), cp: null, sharedUf };
     }
     const cpIdx = parts.findIndex((p) => p.toLowerCase() === 'cp');
     if (cpIdx !== -1 && parts[cpIdx + 1]) {
-      return { idu: null, cp: decodeURIComponent(parts[cpIdx + 1]).trim() };
+      return { idu: null, cp: decodeURIComponent(parts[cpIdx + 1]).trim(), sharedUf: null };
     }
   } catch {
     // URL inválida
   }
-  return { idu: null, cp: null };
+  return { idu: null, cp: null, sharedUf: null };
 }
 
 const PUBLIC_SHARE_URL_KEY = 'joubipick_public_share_url';
@@ -325,9 +452,10 @@ function getFullVisualUniverse() {
     const u = String(it.thumbnailUrl || it.mediaUrl || '');
     return Boolean(u) && !u.startsWith('blob:');
   });
-  const userFirst = visual.filter((it) => Boolean(it.isUserUpload));
-  const rest = visual.filter((it) => !it.isUserUpload);
-  const combined = [...userFirst, ...rest];
+  const sharedFirst = visual.filter((it) => Boolean(it.isSharedFocus));
+  const userFirst = visual.filter((it) => !it.isSharedFocus && Boolean(it.isUserUpload));
+  const rest = visual.filter((it) => !it.isSharedFocus && !it.isUserUpload);
+  const combined = [...sharedFirst, ...userFirst, ...rest];
   const collapsed = applyBurstCollapseForMosaic(combined);
   return collapsed.length > 0 ? collapsed : baseCatalog;
 }
@@ -1017,18 +1145,24 @@ const modals = new ModalManager({
     modals.setState({ gpCount: savedCpIds.size });
   },
   isSavedInCp: (iduId) => savedCpIds.has(iduId),
-  onShareIdu: (item) => {
+  onShareIdu: async (item) => {
     if (!item?.id) return;
     const label = buildCleanShareLabel(item);
-    const shareUrl = makeShareUrlForPayload({ iduId: item.id });
+    const microThumb = await buildMicroThumbForShare(item.thumbnailUrl || item.mediaUrl || '');
+    const ufHash = encodeSharedUfHash(item, microThumb);
+    const buildUrl = () => {
+      const base = makeShareUrlForPayload({ iduId: item.id });
+      return ufHash ? `${base}#${ufHash}` : base;
+    };
+    const shareUrl = buildUrl();
     modals.openShareModal({
       kind: 'idu',
       iduId: item.id,
       title: `Compartir UF · ${label}`,
-      subtitle: `IDU: ${item.id} · Se abrirá centrada en el foco`,
-      text: `Mira esta fotografía (${label}) en JoubiPick:`,
+      subtitle: `IDU: ${item.id} · Incluye foto y ficha 6D en el enlace`,
+      text: `Mira esta fotografía (${label}) y su ficha 6D en JoubiPick:`,
       shareUrl,
-      buildShareUrl: () => makeShareUrlForPayload({ iduId: item.id }),
+      buildShareUrl: buildUrl,
       returnToItem: item
     });
   },
@@ -1981,6 +2115,11 @@ async function bootstrap() {
 
   const sharedRoute = parseSharedRoute();
   if (sharedRoute.idu) {
+    if (sharedRoute.sharedUf && !baseCatalog.some((it) => it.id === sharedRoute.idu)) {
+      sharedRoute.sharedUf.isSharedFocus = true;
+      baseCatalog.unshift(sharedRoute.sharedUf);
+      tiledDeskItems = buildDeskGrid(baseCatalog);
+    }
     selectedTerms = [];
     textQuery = '';
     selectedGeo = '';
@@ -1992,7 +2131,7 @@ async function bootstrap() {
     const targetTile = findTileNearCenter(sharedRoute.idu);
     if (targetTile) {
       canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
-      setTimeout(() => showToast(`UF centrada: ${targetTile.title || targetTile.id}`), 850);
+      setTimeout(() => showToast(`UF centrada: ${targetTile.title || targetTile.id} · tócala para ver su ficha 6D`), 850);
     } else {
       setTimeout(() => showToast(`No se encontró la UF "${sharedRoute.idu}"`), 850);
     }
