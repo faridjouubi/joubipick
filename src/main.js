@@ -1092,6 +1092,12 @@ const modals = new ModalManager({
     saveUfiNodeConfig({ nodeUrl, autoPublish });
     await syncGlobalUfiIndex({ silent: false });
   },
+  onNavigateCardItem: (nextItem) => {
+    if (!nextItem?.id) return;
+    lastSelectedMosaicItem = nextItem;
+    const t = findTileNearCenter(nextItem.id);
+    if (t) canvas.focusOn(t);
+  },
   onImportVaultBackup: async (file) => {
     try {
       const res = await importVaultBackup(file);
@@ -1514,6 +1520,7 @@ function refreshCanvas() {
   canvas.setItems(filtered);
   modals.setState({
     allItems: baseCatalog,
+    orderedPool: canvas.pool,
     activeItems: filtered,
     matchedItems,
     matchedCount: filterRes.matchedCount,

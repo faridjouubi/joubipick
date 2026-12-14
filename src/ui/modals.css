@@ -1803,3 +1803,38 @@
   gap: 9px;
   text-align: left;
 }
+
+.ficha-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--md-surface-2, #F8FAFD);
+  border: 1px solid var(--md-outline);
+  border-radius: 10px;
+  margin-bottom: 6px;
+}
+
+.ficha-nav-btn {
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-primary);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ficha-nav-btn:active {
+  transform: scale(0.96);
+}
+
+.ficha-nav-counter {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--md-text-secondary);
+  text-align: center;
+}

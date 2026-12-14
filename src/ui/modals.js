@@ -50,6 +50,7 @@ export class ModalManager {
     onExportVaultBackup,
     onImportVaultBackup,
     onSyncUfiNode,
+    onNavigateCardItem,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -86,6 +87,7 @@ export class ModalManager {
     this.onExportVaultBackup = onExportVaultBackup;
     this.onImportVaultBackup = onImportVaultBackup;
     this.onSyncUfiNode = onSyncUfiNode;
+    this.onNavigateCardItem = onNavigateCardItem;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -136,6 +138,94 @@ export class ModalManager {
         this.close();
       }
     });
+
+    window.addEventListener('keydown', (e) => {
+      if (this.activeOverlay !== '6d' && this.activeOverlay !== 'adDetail') return;
+      const tag = String(document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.stepCardItem(1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this.stepCardItem(-1);
+      }
+    });
+  }
+
+  getCardNavigationContext(item) {
+    const rawPool = Array.isArray(this.state.orderedPool) && this.state.orderedPool.length > 0
+      ? this.state.orderedPool
+      : (Array.isArray(this.state.allItems) ? this.state.allItems : []);
+    const seen = new Set();
+    const list = [];
+    for (const it of rawPool) {
+      if (!it?.id || seen.has(it.id)) continue;
+      seen.add(it.id);
+      list.push(it);
+    }
+    const index = list.findIndex((it) => it.id === item?.id);
+    if (index === -1 || list.length <= 1) {
+      return { list, index: index === -1 ? 0 : index, total: list.length, prevItem: null, nextItem: null };
+    }
+    const prevItem = list[(index - 1 + list.length) % list.length];
+    const nextItem = list[(index + 1) % list.length];
+    return { list, index, total: list.length, prevItem, nextItem };
+  }
+
+  stepCardItem(delta) {
+    if (this.activeOverlay !== '6d' && this.activeOverlay !== 'adDetail') return;
+    if (!this.currentCardItem) return;
+    const ctx = this.getCardNavigationContext(this.currentCardItem);
+    if (ctx.total <= 1) return;
+    const target = delta > 0 ? ctx.nextItem : ctx.prevItem;
+    if (!target) return;
+    this.currentCardItem = target;
+    this.onNavigateCardItem?.(target);
+    this.render();
+  }
+
+  renderCardNavBar(item) {
+    const ctx = this.getCardNavigationContext(item);
+    if (ctx.total <= 1) return '';
+    return `
+      <div class="ficha-nav-bar" role="navigation" aria-label="Navegar fichas del mosaico">
+        <button type="button" class="ficha-nav-btn" id="btn-ficha-prev">‹ Anterior</button>
+        <span class="ficha-nav-counter">Desliza · ${ctx.index + 1} / ${ctx.total}</span>
+        <button type="button" class="ficha-nav-btn" id="btn-ficha-next">Siguiente ›</button>
+      </div>
+    `;
+  }
+
+  attachCardSwipeNavigation(containerEl) {
+    if (!containerEl) return;
+    document.getElementById('btn-ficha-prev')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.stepCardItem(-1);
+    });
+    document.getElementById('btn-ficha-next')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.stepCardItem(1);
+    });
+
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    containerEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    }, { passive: true });
+    containerEl.addEventListener('touchend', (e) => {
+      if (!tracking || !e.changedTouches?.length) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        this.stepCardItem(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
   }
 
   isOpen() {
@@ -1833,6 +1923,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
+      ${this.renderCardNavBar(item)}
       <div class="float-box theme-cyan is-expanded theme-card">
         <div class="float-box-head" style="padding:10px 14px;">
           <span class="md-head-dot"></span>
@@ -1942,6 +2033,7 @@ export class ModalManager {
     `;
 
     this.floatingLayer.appendChild(stack);
+    this.attachCardSwipeNavigation(stack);
 
     document.getElementById('btn-save-cp')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2125,7 +2217,9 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    const adCard = stack.querySelector('.ad-detail-card');
+    adCard?.addEventListener('click', (e) => e.stopPropagation());
+    this.attachCardSwipeNavigation(adCard);
 
     document.getElementById('ufi-sync-now-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -2208,7 +2302,9 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    const adCard = stack.querySelector('.ad-detail-card');
+    adCard?.addEventListener('click', (e) => e.stopPropagation());
+    this.attachCardSwipeNavigation(adCard);
 
     document.getElementById('evcfg-save-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2263,6 +2359,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
+        ${this.renderCardNavBar(item)}
         <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(item.title || item.id)}</div>
 
@@ -2348,7 +2445,9 @@ export class ModalManager {
     `;
 
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    const adCard = stack.querySelector('.ad-detail-card');
+    adCard?.addEventListener('click', (e) => e.stopPropagation());
+    this.attachCardSwipeNavigation(adCard);
 
     document.getElementById('ad-analyze-ai-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
