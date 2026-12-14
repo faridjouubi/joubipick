@@ -11,6 +11,16 @@ import {
 import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord } from '../services/deviceVault.js';
+import {
+  EVENTS_CONFIG_KEY,
+  getBillboardSettings,
+  saveBillboardSettings,
+  getBillboardMetrics,
+  recordBillboardClick,
+  formatMetricsReport,
+  evaluateDestinationTrust,
+  buildContestComparativeRanking
+} from '../services/billboardEngine.js';
 
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
 const PROFILE_LABELS = {
@@ -354,6 +364,18 @@ export class ModalManager {
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
     else if (this.activeOverlay === '6d') this.render6DOverlay();
     else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
+    else if (this.activeOverlay === 'billboardPreview') this.renderBillboardPreviewOverlay();
+    else if (this.activeOverlay === 'contestRules') this.renderContestRulesOverlay();
+  }
+
+  openBillboardPreview(slide) {
+    this.activeBillboardSlide = slide || null;
+    this.open('billboardPreview');
+  }
+
+  openContestRules(slide) {
+    this.activeBillboardSlide = slide || null;
+    this.open('contestRules');
   }
 
   renderFlatIcon(name, colorIndex = 0) {
@@ -2460,15 +2482,12 @@ export class ModalManager {
   }
 
   renderEventsConfigOverlay() {
-    const STORAGE_KEY = 'joubipick_events_config_v1';
-    const FREQ_KEY = 'joubipick_billboard_freq_sec_v1';
     let configs = [];
-    let freqSec = 7;
+    const settings = getBillboardSettings();
+    const metrics = getBillboardMetrics();
     try {
-      configs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      configs = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
       if (!Array.isArray(configs)) configs = [];
-      const savedFreq = Number(localStorage.getItem(FREQ_KEY));
-      if (Number.isFinite(savedFreq) && savedFreq >= 3 && savedFreq <= 60) freqSec = savedFreq;
     } catch { configs = []; }
 
     const stack = document.createElement('div');
@@ -2476,17 +2495,17 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="ad-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>Configuración Detallada · Convocatorias y Valla UFI</span></div>
-        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Promociones y Valla Comercial</div>
+        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Patrocinados y Valla Comercial</div>
 
         <div class="ad-section">
           <div class="ad-section-title">Crear o configurar diapositiva / convocatoria</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
-              <option value="Comercial">Campaña / Valla comercial</option>
-              <option value="Evento">Evento programado</option>
+              <option value="Patrocinado">Publicidad externa (PATROCINADO)</option>
               <option value="Concurso">Concurso patrocinado</option>
+              <option value="Evento">Evento programado</option>
               <option value="Misión">Misión / Estudio científico</option>
-              <option value="Promoción">Promoción especial</option>
+              <option value="Promoción">Promoción especial (PATROCINADO)</option>
             </select>
             <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la valla o convocatoria..." />
             <div style="display:flex;gap:6px;">
@@ -2494,34 +2513,50 @@ export class ModalManager {
                 <option value="Abierta">Invitación abierta</option>
                 <option value="Cerrada">Invitación cerrada / gremio</option>
               </select>
-              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región (ej. Global)" />
+              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región macro (ej. Global)" />
             </div>
             <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio JPK o llamado a la acción..." />
+            <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave contextuales (ej. cafe, taza, lago, taladro)" />
+            <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases / normativa del concurso o aclaratoria del patrocinante (opcional)" />
             <input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />
-            <input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o red social destino (opcional, https://...)" />
-            <div style="display:flex;align-items:center;gap:8px;font-size:0.72rem;">
-              <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Frecuencia valla (seg):</label>
-              <input id="evcfg-freq" type="number" min="3" max="60" value="${freqSec}" class="auth-key-input" style="width:76px;" />
-              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">+ Guardar en valla</button>
+            <input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o tienda destino (opcional, https://...)" />
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;">
+              <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Rotación (s):</label>
+              <input id="evcfg-freq" type="number" min="3" max="60" value="${settings.freqSec}" class="auth-key-input" style="width:62px;" />
+              <label for="evcfg-maxv" style="color:var(--md-text-secondary);white-space:nowrap;">Vallas máx.:</label>
+              <select id="evcfg-maxv" class="auth-key-input" style="width:62px;">
+                <option value="1" ${settings.maxVisible === 1 ? 'selected' : ''}>1</option>
+                <option value="2" ${settings.maxVisible === 2 ? 'selected' : ''}>2</option>
+              </select>
+              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">+ Guardar</button>
             </div>
           </div>
         </div>
 
         <div class="ad-section">
-          <div class="ad-section-title">Configuraciones guardadas (${configs.length})</div>
+          <div class="ad-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Campañas y convocatorias (${configs.length})</span>
+            ${configs.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
+          </div>
           ${configs.length === 0 ? `
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay configuraciones creadas. Agrega arriba eventos, concursos, misiones, promociones o campañas comerciales.</div>
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay campañas creadas. La valla rota automáticamente cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 difusión JoubiPick.</div>
           ` : `
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;font-size:0.72rem;">
-              ${configs.map((c, idx) => `
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
-                  <div>
-                    <strong>[${this.escAttr(c.kind)}] ${this.escAttr(c.title)}</strong>
-                    <div style="color:var(--md-text-secondary);">${this.escAttr(c.access)} · ${this.escAttr(c.region || 'Global')}${c.reward ? ` · ${this.escAttr(c.reward)}` : ''}</div>
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow-y:auto;font-size:0.71rem;">
+              ${configs.map((c, idx) => {
+                const cid = c.id || c.title;
+                const m = metrics[cid] || { impressions: 0, clicks: 0 };
+                const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
+                    <div style="min-width:0;">
+                      <strong>[${this.escAttr(c.kind === 'Comercial' || c.kind === 'Promoción' ? 'PATROCINADO' : c.kind)}] ${this.escAttr(c.title)}</strong>
+                      <div style="color:var(--md-text-secondary);">${this.escAttr(c.region || 'Global')}${c.keywords ? ` · Tags: ${this.escAttr(c.keywords)}` : ''}</div>
+                      <div style="color:var(--md-primary);font-size:0.67rem;">Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>
+                    </div>
+                    <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
                   </div>
-                  <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           `}
         </div>
@@ -2538,25 +2573,40 @@ export class ModalManager {
 
     document.getElementById('evcfg-save-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const kind = document.getElementById('evcfg-kind')?.value || 'Evento';
+      const kind = document.getElementById('evcfg-kind')?.value || 'Patrocinado';
       const title = String(document.getElementById('evcfg-title')?.value || '').trim();
       const access = document.getElementById('evcfg-access')?.value || 'Abierta';
       const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
       const reward = String(document.getElementById('evcfg-reward')?.value || '').trim();
+      const keywords = String(document.getElementById('evcfg-keywords')?.value || '').trim();
+      const rules = String(document.getElementById('evcfg-rules')?.value || '').trim();
       const imageUrl = String(document.getElementById('evcfg-img')?.value || '').trim();
       const linkUrl = String(document.getElementById('evcfg-url')?.value || '').trim();
-      const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 7));
-      try { localStorage.setItem(FREQ_KEY, String(nextFreq)); } catch {}
+      const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 5));
+      const nextMaxV = Number(document.getElementById('evcfg-maxv')?.value) === 2 ? 2 : 1;
+      saveBillboardSettings({ freqSec: nextFreq, maxVisible: nextMaxV });
       if (!title) {
         this.onBillboardConfigChange?.();
-        this.onShowToast?.(`Frecuencia de valla actualizada (${nextFreq} s)`);
+        this.onShowToast?.(`Valla actualizada: cada ${nextFreq} s · máx. ${nextMaxV} visible(s)`);
         return;
       }
-      configs.unshift({ kind, title, access, region, reward, imageUrl, linkUrl, createdAt: new Date().toISOString() });
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
+      const id = `cmp_${Date.now().toString(36)}`;
+      configs.unshift({ id, kind, title, access, region, reward, keywords, rules, imageUrl, linkUrl, createdAt: new Date().toISOString() });
+      try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
       this.onBillboardConfigChange?.();
-      this.onShowToast?.(`Diapositiva [${kind}] añadida a la valla y Novedades`);
+      this.onShowToast?.(`Diapositiva [${kind}] añadida a la valla (${nextFreq} s)`);
       this.render();
+    });
+
+    document.getElementById('evcfg-copy-report')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const report = formatMetricsReport(configs);
+      try {
+        await navigator.clipboard?.writeText(report);
+        this.onShowToast?.('Reporte anónimo copiado al portapapeles');
+      } catch {
+        this.onShowToast?.('Reporte generado (sin acceso al portapapeles)');
+      }
     });
 
     stack.querySelectorAll('[data-evcfg-del]').forEach((btn) => {
@@ -2565,7 +2615,7 @@ export class ModalManager {
         const idx = Number(btn.dataset.evcfgDel);
         if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
           configs.splice(idx, 1);
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
+          try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
           this.onBillboardConfigChange?.();
           this.render();
         }
@@ -2573,6 +2623,128 @@ export class ModalManager {
     });
 
     document.getElementById('evcfg-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderBillboardPreviewOverlay() {
+    const slide = this.activeBillboardSlide || {};
+    const trust = evaluateDestinationTrust(slide.linkUrl || '', slide.id || slide.title || 'valla');
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;">PATROCINADO · Verificación previa de destino</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Enlace Patrocinado')}</div>
+        <div style="font-size:0.75rem;color:var(--md-text-secondary);margin-bottom:8px;">${this.escAttr(slide.subtitle || 'Enlace externo sugerido por afinidad contextual del mosaico.')}</div>
+
+        ${slide.imageUrl ? `
+          <div style="border-radius:10px;overflow:hidden;border:1px solid var(--md-outline);margin-bottom:8px;max-height:160px;">
+            <img src="${this.escAttr(slide.imageUrl)}" alt="${this.escAttr(slide.title || 'Valla')}" style="width:100%;height:150px;object-fit:cover;display:block;" />
+          </div>
+        ` : ''}
+
+        <div class="ad-section">
+          <div class="ad-section-title">Confiabilidad y privacidad del destino</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.73rem;">
+            <div><strong>Dominio destino:</strong> ${this.escAttr(trust.host || 'No verificado')}</div>
+            <div style="color:${trust.isHttps ? '#0D652D' : '#A50E0E'};">
+              ${trust.isHttps ? '✓ Conexión cifrada HTTPS verificada' : '⚠️ Conexión sin cifrado HTTPS'}
+            </div>
+            <div style="color:#0D652D;">✓ Sin rastreo personal ni cookies de JoubiPick (afinidad solo por etiquetas visibles)</div>
+            <div style="color:var(--md-text-secondary);">Se abrirá en una pestaña externa; puedes regresar aquí en cualquier momento sin perder tu posición en el mosaico.</div>
+            ${trust.warnings.length > 0 ? `<div style="background:#FEF3C7;color:#78350F;border-radius:8px;padding:5px 8px;">⚠️ ${this.escAttr(trust.warnings.join(' · '))}</div>` : ''}
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn" id="bb-prev-back" style="flex:1;justify-content:center;">← Volver al mosaico</button>
+          ${trust.valid ? `<button type="button" class="sub-fn-btn primary-md" id="bb-prev-visit" style="flex:1;justify-content:center;">Visitar sitio ↗</button>` : ''}
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('bb-prev-back')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+    document.getElementById('bb-prev-visit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordBillboardClick(slide.id || slide.title || 'valla');
+      window.open(trust.safeUrl, '_blank', 'noopener,noreferrer');
+      this.close();
+    });
+  }
+
+  renderContestRulesOverlay() {
+    const slide = this.activeBillboardSlide || {};
+    const ranking = buildContestComparativeRanking(slide, this.state.allItems || [], 6);
+    const kwsText = Array.isArray(slide.keywords) && slide.keywords.length > 0 ? slide.keywords.join(', ') : '';
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · Normativa y Evaluación</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Concurso / Misión UFI')}</div>
+        <div style="font-size:0.74rem;color:var(--md-text-secondary);margin-bottom:8px;">
+          Patrocinante: <strong>${this.escAttr(slide.sponsorName || 'Comunidad JoubiPick')}</strong> · Región: <strong>${this.escAttr(slide.region || 'Global')}</strong> · Acceso: <strong>${this.escAttr(slide.access || 'Abierta')}</strong>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Normativa y bases del concurso</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
+            ${slide.rules ? `<div><strong>Bases específicas:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
+            <div>• <strong>Autenticidad:</strong> cada UF participa mediante su huella criptográfica única (<code>IDU-SHA</code>) sin duplicados ni copias externas.</div>
+            <div>• <strong>Privacidad y titularidad:</strong> el autor conserva el archivo HD original en su dispositivo (<code>geoExact: null</code>) y autoriza a JoubiPick a mostrar su ficha 6D al patrocinante.</div>
+            <div>• <strong>Decisión final:</strong> JoubiPick presenta de forma transparente la evaluación comparativa 6D de las fichas participantes; <strong>el patrocinante determina el resultado final</strong> según las bases planteadas.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Evaluación comparativa de fichas para el patrocinante (${ranking.length})</div>
+          ${ranking.length === 0 ? `
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay fichas que coincidan con las palabras clave de esta convocatoria. Participa subiendo o tomando una foto.</div>
+          ` : `
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:155px;overflow-y:auto;font-size:0.70rem;">
+              ${ranking.map((r, i) => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:5px 7px;border-radius:8px;border:1px solid var(--md-outline);">
+                  <div style="min-width:0;">
+                    <strong>#${i + 1} ${this.escAttr(r.title)}</strong> ${r.aiDone ? '<span style="color:#0D652D;">✓ IA</span>' : '<span style="color:#B06000;">⏳ Pre-IA</span>'}
+                    <div style="color:var(--md-text-secondary);">*Soc ${r.social.toFixed(2)} · /Téc ${r.tecnica.toFixed(2)} · +Art ${r.artistica.toFixed(2)} · #Cul ${r.cultural.toFixed(2)}</div>
+                  </div>
+                  <strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(3)}</strong>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo en mosaico</button>` : ''}
+          <button type="button" class="sub-fn-btn primary-md" id="contest-join-btn" style="flex:1;justify-content:center;">📷 Participar</button>
+          <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('contest-filter-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordBillboardClick(slide.id || slide.title || 'concurso');
+      this.onSearchText?.(kwsText);
+      this.close();
+    });
+    document.getElementById('contest-join-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordBillboardClick(slide.id || slide.title || 'concurso');
+      this.close();
+      this.onUploadClick?.();
+    });
+    document.getElementById('contest-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
     });

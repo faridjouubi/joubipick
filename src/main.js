@@ -35,6 +35,13 @@ import {
   getCachedQueryTranslation,
   translateQueryUniversal
 } from './services/queryTranslator.js';
+import {
+  EVENTS_CONFIG_KEY,
+  getBillboardSettings,
+  buildContextualBillboardSlides,
+  recordBillboardImpression,
+  recordBillboardClick
+} from './services/billboardEngine.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -999,6 +1006,7 @@ const modals = new ModalManager({
     textQuery = rawInput.toLowerCase();
     const res = getFilterResult();
     refreshCanvas();
+    syncBillboardSlides();
     if (res.matchedCount > 0) {
       canvas.focusOn({ x: 0, y: 0 });
     }
@@ -1632,12 +1640,17 @@ const canvas = new Canvas(
     if (clickedItem?.isCommercialSlot) {
       const slide = clickedItem.billboardSlide || canvas.getActiveBillboardSlide();
       if (slide?.linkUrl && /^https?:\/\//i.test(slide.linkUrl)) {
-        window.open(slide.linkUrl, '_blank', 'noopener,noreferrer');
+        modals.openBillboardPreview(slide);
+      } else if (slide?.action === 'contestRules' || /^(Concurso|Evento|Misión)$/i.test(String(slide?.kind || ''))) {
+        modals.openContestRules(slide);
       } else if (slide?.action === 'notif') {
+        recordBillboardClick(slide?.id || 'notif');
         modals.open('notif');
       } else if (slide?.action === 'eventsConfig') {
+        recordBillboardClick(slide?.id || 'eventsConfig');
         modals.open('eventsConfig');
       } else {
+        recordBillboardClick(slide?.id || 'commercial');
         modals.open('commercial');
       }
     } else {
@@ -2410,56 +2423,37 @@ async function bootstrap() {
 }
 
 function syncBillboardSlides() {
-  const colorByKind = {
-    Comercial: ['#0B57D0', '#137333'],
-    Concurso: ['#7C3AED', '#0B57D0'],
-    Evento: ['#EA8600', '#D93025'],
-    'Misión': ['#137333', '#007B83'],
-    Promoción: ['#D93025', '#EA8600']
-  };
   let custom = [];
-  let freqSec = 7;
+  const settings = getBillboardSettings();
   try {
-    const raw = JSON.parse(localStorage.getItem('joubipick_events_config_v1') || '[]');
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
     if (Array.isArray(raw)) custom = raw;
-    const f = Number(localStorage.getItem('joubipick_billboard_freq_sec_v1'));
-    if (Number.isFinite(f) && f >= 3 && f <= 60) freqSec = f;
   } catch {}
 
-  const slides = [];
-  for (const c of custom) {
-    const [colorA, colorB] = colorByKind[c.kind] || ['#0B57D0', '#137333'];
-    slides.push({
-      kind: c.kind || 'Comercial',
-      title: c.title || 'JoubiPick',
-      subtitle: c.reward || (c.linkUrl ? 'Visitar enlace ↗' : 'Ver Novedades ↗'),
-      imageUrl: c.imageUrl || '',
-      linkUrl: c.linkUrl || '',
-      action: c.kind === 'Comercial' ? 'commercial' : 'notif',
-      colorA,
-      colorB
-    });
+  const activeTags = [
+    ...getSearchTokens(textQuery),
+    ...selectedTerms
+  ];
+  const sampleItems = (lastMatchedPool.length > 0 ? lastMatchedPool : baseCatalog).slice(0, 6);
+  for (const it of sampleItems) {
+    for (const t of (it.tags || []).slice(0, 5)) {
+      const w = typeof t === 'string' ? t : t?.termino;
+      if (w) activeTags.push(w);
+    }
   }
-  for (const evt of (atlasEvents || []).slice(0, 3)) {
-    slides.push({
-      kind: evt.kind || 'Evento',
-      title: evt.title || 'Evento UFI',
-      subtitle: evt.macro?.ciudad ? `${evt.macro.ciudad} · Novedades ↗` : 'Ver en Novedades ↗',
-      imageUrl: '',
-      linkUrl: '',
-      action: 'notif',
-      colorA: '#EA8600',
-      colorB: '#0B57D0'
-    });
-  }
-  if (slides.length === 0) {
-    slides.push(
-      { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
-      { kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Novedades y Premios ↗', action: 'notif', colorA: '#7C3AED', colorB: '#0B57D0' },
-      { kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Estudios y Misiones ↗', action: 'eventsConfig', colorA: '#137333', colorB: '#007B83' }
-    );
-  }
-  canvas.setBillboardConfig({ slides, intervalMs: freqSec * 1000 });
+
+  const slides = buildContextualBillboardSlides({
+    customConfigs: custom,
+    atlasEvents,
+    activeTags,
+    activeRegion: selectedGeo || ''
+  });
+  canvas.setBillboardConfig({
+    slides,
+    intervalMs: settings.freqSec * 1000,
+    maxVisibleBillboards: settings.maxVisible,
+    onImpression: (slide) => recordBillboardImpression(slide?.id || slide?.title)
+  });
 }
 
 async function syncGlobalUfiIndex({ silent = false } = {}) {

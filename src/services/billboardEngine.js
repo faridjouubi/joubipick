@@ -1,0 +1,343 @@
+/**
+ * Motor Comercial y Contextual de la Valla JoubiPick.
+ * - Etiqueta de publicidad pagada: PATROCINADO
+ * - Frecuencia por defecto: 5 segundos
+ * - Capacidad por defecto: 1 valla visible en pantalla (escalable a 2 si el crecimiento comercial lo requiere)
+ * - Proporción de rotación recomendada: 2 patrocinados + 1 concurso/misión/evento + 1 difusión JoubiPick
+ * - Selección contextual sin rastreo personal: usa únicamente las etiquetas activas del mosaico actual.
+ * - Métricas 100% anónimas agregadas por campaña (impresiones, clics, CTR%).
+ */
+
+export const EVENTS_CONFIG_KEY = 'joubipick_events_config_v1';
+export const BILLBOARD_FREQ_KEY = 'joubipick_billboard_freq_sec_v1';
+export const BILLBOARD_MAX_VISIBLE_KEY = 'joubipick_billboard_max_visible_v1';
+export const BILLBOARD_METRICS_KEY = 'joubipick_billboard_metrics_v1';
+export const DEFAULT_BILLBOARD_FREQ_SEC = 5;
+export const DEFAULT_MAX_VISIBLE_BILLBOARDS = 1;
+
+function normWord(val) {
+  return String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function parseKeywordsCsv(raw) {
+  return Array.from(new Set(
+    String(raw || '')
+      .split(/[,;\s]+/)
+      .map((w) => normWord(w).replace(/[^a-z0-9]/g, ''))
+      .filter((w) => w.length >= 2)
+  ));
+}
+
+export function getBillboardSettings() {
+  let freqSec = DEFAULT_BILLBOARD_FREQ_SEC;
+  let maxVisible = DEFAULT_MAX_VISIBLE_BILLBOARDS;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const f = Number(localStorage.getItem(BILLBOARD_FREQ_KEY));
+      if (Number.isFinite(f) && f >= 3 && f <= 60) freqSec = f;
+      const m = Number(localStorage.getItem(BILLBOARD_MAX_VISIBLE_KEY));
+      if (m === 1 || m === 2) maxVisible = m;
+    }
+  } catch {}
+  return { freqSec, maxVisible };
+}
+
+export function saveBillboardSettings({ freqSec, maxVisible } = {}) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (Number.isFinite(Number(freqSec))) {
+      const clamped = Math.max(3, Math.min(60, Number(freqSec)));
+      localStorage.setItem(BILLBOARD_FREQ_KEY, String(clamped));
+    }
+    if (maxVisible === 1 || maxVisible === 2) {
+      localStorage.setItem(BILLBOARD_MAX_VISIBLE_KEY, String(maxVisible));
+    }
+  } catch {}
+}
+
+export function getBillboardMetrics() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const parsed = JSON.parse(localStorage.getItem(BILLBOARD_METRICS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveBillboardMetrics(map) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(BILLBOARD_METRICS_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+export function recordBillboardImpression(campaignId) {
+  const id = String(campaignId || '').trim();
+  if (!id) return;
+  const map = getBillboardMetrics();
+  const cur = map[id] || { impressions: 0, clicks: 0 };
+  cur.impressions = (Number(cur.impressions) || 0) + 1;
+  map[id] = cur;
+  saveBillboardMetrics(map);
+}
+
+export function recordBillboardClick(campaignId) {
+  const id = String(campaignId || '').trim();
+  if (!id) return;
+  const map = getBillboardMetrics();
+  const cur = map[id] || { impressions: 0, clicks: 0 };
+  cur.clicks = (Number(cur.clicks) || 0) + 1;
+  map[id] = cur;
+  saveBillboardMetrics(map);
+}
+
+export function formatMetricsReport(campaigns = []) {
+  const metrics = getBillboardMetrics();
+  const lines = ['Reporte Anónimo de Valla JoubiPick (sin datos personales)'];
+  for (const c of campaigns) {
+    const id = c.id || c.title || 'campana';
+    const m = metrics[id] || { impressions: 0, clicks: 0 };
+    const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
+    lines.push(`- [${c.kind || 'PATROCINADO'}] ${c.title || id} · Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%`);
+  }
+  return lines.join('\n');
+}
+
+export function evaluateDestinationTrust(rawUrl, campaignId = 'valla') {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) {
+    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: ['Sin enlace externo configurado'] };
+  }
+  try {
+    const u = new URL(clean);
+    const isHttps = u.protocol === 'https:';
+    const host = u.hostname.replace(/^www\./i, '');
+    const warnings = [];
+    if (!isHttps) warnings.push('Conexión sin cifrado HTTPS');
+    if (/(bit\.ly|tinyurl\.com|t\.co|rb\.gy|shorturl)/i.test(host)) {
+      warnings.push('Enlace acortado: verifica el destino antes de continuar');
+    }
+    if (!u.searchParams.has('utm_source')) u.searchParams.set('utm_source', 'joubipick');
+    if (!u.searchParams.has('utm_medium')) u.searchParams.set('utm_medium', 'valla');
+    if (!u.searchParams.has('utm_campaign')) {
+      u.searchParams.set('utm_campaign', normWord(campaignId).replace(/[^a-z0-9_-]/g, '').slice(0, 32) || 'valla');
+    }
+    return {
+      valid: u.protocol === 'https:' || u.protocol === 'http:',
+      isHttps,
+      host,
+      safeUrl: u.toString(),
+      warnings
+    };
+  } catch {
+    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: ['URL con formato inválido'] };
+  }
+}
+
+/**
+ * Construye la secuencia de diapositivas de la valla aplicando:
+ *  - Etiqueta `PATROCINADO` para campañas comerciales/promocionales
+ *  - Priorización contextual por palabras clave activas del mosaico (sin rastreo personal)
+ *  - Proporción recomendada 2 patrocinados : 1 concurso/misión/evento : 1 difusión JoubiPick
+ */
+export function buildContextualBillboardSlides({
+  customConfigs = [],
+  atlasEvents = [],
+  activeTags = [],
+  activeRegion = ''
+} = {}) {
+  const colorByKind = {
+    Patrocinado: ['#0B57D0', '#137333'],
+    Comercial: ['#0B57D0', '#137333'],
+    Promoción: ['#D93025', '#EA8600'],
+    Concurso: ['#7C3AED', '#0B57D0'],
+    Evento: ['#EA8600', '#D93025'],
+    'Misión': ['#137333', '#007B83'],
+    Difusión: ['#0B57D0', '#007B83']
+  };
+
+  const activeSet = new Set((activeTags || []).map((t) => normWord(t)).filter(Boolean));
+  const regionNorm = normWord(activeRegion);
+
+  const scoreContext = (keywords = [], region = '') => {
+    let score = 0;
+    for (const kw of keywords) {
+      if (activeSet.has(kw)) score += 3;
+    }
+    const r = normWord(region);
+    if (r && r !== 'global' && regionNorm && regionNorm.includes(r)) score += 2;
+    return score;
+  };
+
+  const sponsoredPool = [];
+  const contestPool = [];
+  const diffusionPool = [];
+
+  for (let i = 0; i < customConfigs.length; i++) {
+    const c = customConfigs[i];
+    const rawKind = String(c.kind || 'Comercial');
+    const isPaid = rawKind === 'Comercial' || rawKind === 'Promoción' || rawKind === 'Patrocinado';
+    const displayKind = isPaid ? 'PATROCINADO' : rawKind;
+    const [colorA, colorB] = colorByKind[rawKind] || ['#0B57D0', '#137333'];
+    const keywords = parseKeywordsCsv(c.keywords || '');
+    const slide = {
+      id: c.id || `cfg_${i}_${normWord(c.title).slice(0, 12)}`,
+      kind: displayKind,
+      rawKind,
+      title: c.title || 'JoubiPick',
+      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : 'Ver bases y catálogo ↗'),
+      imageUrl: c.imageUrl || '',
+      linkUrl: c.linkUrl || '',
+      region: c.region || 'Global',
+      access: c.access || 'Abierta',
+      rules: c.rules || '',
+      sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
+      keywords,
+      contextScore: scoreContext(keywords, c.region),
+      action: c.linkUrl ? 'previewExternal' : (isPaid ? 'commercial' : 'contestRules'),
+      colorA,
+      colorB
+    };
+    if (isPaid) sponsoredPool.push(slide);
+    else contestPool.push(slide);
+  }
+
+  for (const evt of (atlasEvents || []).slice(0, 4)) {
+    const keywords = parseKeywordsCsv((evt.tags || []).join(','));
+    contestPool.push({
+      id: evt.id || `evt_${normWord(evt.title).slice(0, 12)}`,
+      kind: evt.kind || 'Evento',
+      rawKind: evt.kind || 'Evento',
+      title: evt.title || 'Evento UFI',
+      subtitle: evt.macro?.ciudad ? `${evt.macro.ciudad} · Bases y catálogo ↗` : 'Ver bases y catálogo ↗',
+      imageUrl: '',
+      linkUrl: '',
+      region: evt.macro?.ciudad || evt.macro?.pais || 'Global',
+      access: 'Abierta',
+      rules: evt.description || '',
+      sponsorName: evt.organizer || 'Comunidad JoubiPick UFI',
+      keywords,
+      contextScore: scoreContext(keywords, evt.macro?.ciudad || evt.macro?.pais || ''),
+      action: 'contestRules',
+      colorA: '#EA8600',
+      colorB: '#0B57D0'
+    });
+  }
+
+  // Difusión interna JoubiPick (1 de cada 4 en rotación equilibrada)
+  diffusionPool.push(
+    {
+      id: 'jpk_diffusion_commercial',
+      kind: 'JOUBIPICK',
+      rawKind: 'Difusión',
+      title: 'JPK · UFI',
+      subtitle: 'Economía justa y licencias ↗',
+      imageUrl: '',
+      linkUrl: '',
+      action: 'commercial',
+      keywords: [],
+      contextScore: 0,
+      colorA: '#0B57D0',
+      colorB: '#137333'
+    },
+    {
+      id: 'jpk_diffusion_contest',
+      kind: 'Concurso',
+      rawKind: 'Concurso',
+      title: 'Concursos UFI',
+      subtitle: 'Bases y evaluación 6D ↗',
+      imageUrl: '',
+      linkUrl: '',
+      region: 'Global',
+      access: 'Abierta',
+      sponsorName: 'JoubiPick UFI',
+      rules: 'Participación abierta con fotografías auténticas verificadas por huella SHA-256 y privacidad geoExact: null.',
+      action: 'contestRules',
+      keywords: [],
+      contextScore: 0,
+      colorA: '#7C3AED',
+      colorB: '#0B57D0'
+    }
+  );
+
+  // Ordenar cada pool por afinidad contextual descendente
+  sponsoredPool.sort((a, b) => b.contextScore - a.contextScore);
+  contestPool.sort((a, b) => b.contextScore - a.contextScore);
+
+  // Proporción recomendada 2 patrocinados : 1 concurso/misión : 1 difusión
+  const ordered = [];
+  let sIdx = 0;
+  let cIdx = 0;
+  let dIdx = 0;
+  const maxCycles = Math.max(1, Math.ceil(sponsoredPool.length / 2), contestPool.length);
+
+  for (let cycle = 0; cycle < maxCycles && ordered.length < 12; cycle++) {
+    for (let k = 0; k < 2 && sIdx < sponsoredPool.length; k++) {
+      ordered.push(sponsoredPool[sIdx++]);
+    }
+    if (cIdx < contestPool.length) {
+      ordered.push(contestPool[cIdx++]);
+    }
+    if (dIdx < diffusionPool.length) {
+      ordered.push(diffusionPool[dIdx++]);
+    }
+  }
+
+  // Fallback limpio si no hay campañas aún
+  if (ordered.length === 0) {
+    return diffusionPool;
+  }
+  return ordered;
+}
+
+/**
+ * Construye la tabla de evaluación comparativa de fichas candidatas para un concurso/misión.
+ * El patrocinante utiliza estas métricas objetivas (6D + Ω + autenticidad IDU) para determinar
+ * el resultado final según las bases publicadas.
+ */
+export function buildContestComparativeRanking(slide, catalog = [], limit = 8) {
+  const list = Array.isArray(catalog) ? catalog : [];
+  const kws = new Set(parseKeywordsCsv((slide?.keywords || []).join(',')));
+  const slideId = String(slide?.id || '');
+
+  const scored = [];
+  for (const item of list) {
+    if (!item?.id) continue;
+    const src = item.sourceMetadata || {};
+    const directParticipant = Boolean(slideId && (src.eventId === slideId || item.eventId === slideId));
+    const itemTerms = new Set(
+      (item.tags || []).map((t) => normWord(typeof t === 'string' ? t : t?.termino)).filter(Boolean)
+    );
+    let kwHits = 0;
+    for (const kw of kws) {
+      if (itemTerms.has(kw)) kwHits++;
+    }
+    if (kws.size > 0 && !directParticipant && kwHits === 0) continue;
+    const dims = item.dimensions || {};
+    scored.push({
+      id: item.id,
+      title: item.title || item.id,
+      directParticipant,
+      kwHits,
+      omega: Number(item.omega ?? 0),
+      social: Number(dims.social ?? 0),
+      tecnica: Number(dims.tecnica ?? 0),
+      artistica: Number(dims.artistica ?? 0),
+      cultural: Number(dims.cultural ?? 0),
+      aiDone: Boolean(src.aiAnalyzedAt)
+    });
+  }
+
+  scored.sort((a, b) => {
+    if (a.directParticipant !== b.directParticipant) return a.directParticipant ? -1 : 1;
+    if (b.kwHits !== a.kwHits) return b.kwHits - a.kwHits;
+    return b.omega - a.omega;
+  });
+
+  return scored.slice(0, limit);
+}

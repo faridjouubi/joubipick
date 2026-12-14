@@ -48,27 +48,32 @@ export class Canvas {
     this.rafId = null;
     this.dirty = true;
     this.billboardSlides = [
-      { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
-      { kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Ver Novedades ↗', action: 'notif', colorA: '#7C3AED', colorB: '#0B57D0' },
-      { kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Explorar Misiones ↗', action: 'eventsConfig', colorA: '#137333', colorB: '#007B83' }
+      { id: 'jpk_diffusion_commercial', kind: 'JOUBIPICK', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
+      { id: 'jpk_diffusion_contest', kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Bases y evaluación 6D ↗', action: 'contestRules', colorA: '#7C3AED', colorB: '#0B57D0' },
+      { id: 'jpk_diffusion_mission', kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Explorar Misiones ↗', action: 'contestRules', colorA: '#137333', colorB: '#007B83' }
     ];
     this.billboardIndex = 0;
-    this.billboardIntervalMs = 7000;
+    this.billboardIntervalMs = 5000;
+    this.maxVisibleBillboards = 1;
+    this.onBillboardImpression = null;
+    this._lastImpressionKey = '';
     this.billboardTimer = null;
 
     this.init();
   }
 
-  setBillboardConfig({ slides = null, intervalMs = 7000 } = {}) {
+  setBillboardConfig({ slides = null, intervalMs = 5000, maxVisibleBillboards = 1, onImpression = null } = {}) {
     if (Array.isArray(slides) && slides.length > 0) {
       this.billboardSlides = slides;
-      this.billboardIndex = 0;
+      this.billboardIndex = this.billboardIndex % slides.length;
       for (const s of slides) {
         if (s?.imageUrl) this.loadImageUrl(s.imageUrl, false);
       }
     }
-    const nextMs = Math.max(2500, Math.min(60000, Number(intervalMs) || 7000));
+    const nextMs = Math.max(2500, Math.min(60000, Number(intervalMs) || 5000));
     this.billboardIntervalMs = nextMs;
+    this.maxVisibleBillboards = maxVisibleBillboards === 2 ? 2 : 1;
+    if (typeof onImpression === 'function') this.onBillboardImpression = onImpression;
     if (this.billboardTimer) clearInterval(this.billboardTimer);
     if (this.billboardSlides.length > 1) {
       this.billboardTimer = setInterval(() => {
@@ -564,13 +569,19 @@ export class Canvas {
 
     visible.sort((a, b) => b.dist - a.dist);
 
-    // Garantía estricta: en zoom-out máximo nunca se muestran 2 accesos comerciales a la vez en pantalla
-    let promoRenderedInViewport = false;
+    // Control de vallas visibles simultáneas: 1 por defecto, escalable a 2 según configuración comercial
+    let promoRenderedCount = 0;
     for (const entry of visible) {
       if (entry.item.isCommercialSlot) {
         const insideScreen = entry.sx >= 0 && entry.sx <= width && entry.sy >= 0 && entry.sy <= height;
-        if (insideScreen && !promoRenderedInViewport) {
-          promoRenderedInViewport = true;
+        if (insideScreen && promoRenderedCount < this.maxVisibleBillboards) {
+          promoRenderedCount++;
+          const activeSlide = entry.item.billboardSlide || this.getActiveBillboardSlide();
+          const impKey = `${activeSlide?.id || activeSlide?.title || 'slide'}|${this.billboardIndex}`;
+          if (impKey !== this._lastImpressionKey) {
+            this._lastImpressionKey = impKey;
+            this.onBillboardImpression?.(activeSlide);
+          }
         } else {
           entry.item.isCommercialSlot = false;
         }
