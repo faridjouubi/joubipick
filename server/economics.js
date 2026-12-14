@@ -13,8 +13,8 @@
  */
 
 const DEFAULT_VALUATION = Object.freeze({
-  jpkBase: 500,
-  jpkToUsdt: 0.05,
+  jpkBase: 25,
+  jpkToUsdt: 1.0,
   omegaGamma: 1.5,
   excellenceMinOmega: 0.5,
   excellencePower: 1.4,
@@ -35,7 +35,7 @@ const DEFAULT_VALUATION = Object.freeze({
     userWeight: 0.35,
     userHalf: 50000
   }),
-  licensePhi: Object.freeze({ contemplativa: 0.005, parcial: 0.1, total: 1.0 })
+  licensePhi: Object.freeze({ contemplativa: 0.005, parcial: 0.09, total: 1.0 })
 });
 
 const DEFAULT_COMMISSION = Object.freeze({
@@ -308,9 +308,16 @@ export function computeValuation(input = {}, config = {}) {
   const jpk = round4(baseJpk * dynamics.netMultiplier);
   const vfUsd = computePhotoValueUsd(jpk, config);
   const licenses = computeLicenseTiers(vfUsd, config);
+  const exclusiveSold = Boolean(input.exclusiveSold);
+  const exclusiveLocked = Boolean(input.exclusiveLocked || input.hasPriorNonExclusiveSale || exclusiveSold);
+  if (licenses?.total) licenses.total.available = !exclusiveLocked;
+  if (licenses?.parcial) licenses.parcial.available = !exclusiveSold;
+  if (licenses?.contemplativa) licenses.contemplativa.available = !exclusiveSold;
 
   return {
-    available: input.available !== false && omega > 0,
+    available: input.available !== false && !exclusiveSold && omega > 0,
+    exclusiveLocked,
+    exclusiveSold,
     pond,
     opond,
     omega,

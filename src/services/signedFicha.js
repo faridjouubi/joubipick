@@ -1,0 +1,191 @@
+/**
+ * Ficha JSON Portable Firmada y Versionada — JoubiPick Fase 2.
+ * Usa Web Crypto API (ECDSA P-256 + SHA-256), compatible con navegador y Node 18+.
+ * Mantiene privacidad por diseño (`geoExact: null`) e identidad seudónima del nodo.
+ */
+
+const NODE_KEY_STORAGE = 'joubipick_node_identity_v1';
+
+function canonicalStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(',')}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(value[k])}`).join(',')}}`;
+}
+
+function bytesToBase64(bytes) {
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(b64, 'base64'));
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+export async function generateNodeKeyPair() {
+  const pair = await globalThis.crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const [publicKeyJwk, privateKeyJwk] = await Promise.all([
+    globalThis.crypto.subtle.exportKey('jwk', pair.publicKey),
+    globalThis.crypto.subtle.exportKey('jwk', pair.privateKey)
+  ]);
+  const pubHash = await sha256Hex(canonicalStringify({ x: publicKeyJwk.x, y: publicKeyJwk.y, crv: publicKeyJwk.crv }));
+  return {
+    nodeId: `NODE-${pubHash.slice(0, 14)}`,
+    publicKeyJwk,
+    privateKeyJwk,
+    createdAt: new Date().toISOString()
+  };
+}
+
+export async function getOrCreateLocalNodeIdentity() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(NODE_KEY_STORAGE);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.nodeId && parsed?.publicKeyJwk && parsed?.privateKeyJwk) {
+          return parsed;
+        }
+      }
+      const created = await generateNodeKeyPair();
+      localStorage.setItem(NODE_KEY_STORAGE, JSON.stringify(created));
+      return created;
+    }
+  } catch {
+    // Fallback efímero en entornos sin localStorage
+  }
+  return generateNodeKeyPair();
+}
+
+export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 1, prevFichaHash = null } = {}) {
+  const vf = Number(item?.vfUsd ?? item?.jpk ?? item?.priceUSDT ?? 0);
+  const exclusiveLocked = Boolean(item?.exclusiveLocked || item?.hasPriorNonExclusiveSale || item?.exclusiveSold);
+  const rawLic = item?.licenses || {};
+
+  return {
+    schema: 'joubipick-ficha-v2',
+    version: Math.max(1, Number(version) || 1),
+    prevFichaHash: prevFichaHash || null,
+    issuedAt: new Date().toISOString(),
+    nodeId,
+    idu: item?.id || item?.iduId || null,
+    fileHash: item?.fileHash || item?.sourceMetadata?.fileHash || null,
+    perceptualHash: item?.perceptualHash || item?.sourceMetadata?.perceptualHash || null,
+    burstGroupId: item?.burstGroupId || item?.sourceMetadata?.burstGroupId || null,
+    title: item?.title || item?.id || 'UF',
+    dimensions: item?.dimensions || {},
+    omega: Number(item?.omega ?? 0),
+    jpk: Number((item?.jpk ?? vf).toFixed(4)),
+    vfUsd: Number(vf.toFixed(4)),
+    parity: '1 JPK = 1 USDT = 1 USDC',
+    exclusiveLocked,
+    licenses: {
+      contemplativa: {
+        available: !item?.exclusiveSold,
+        phi: 0.005,
+        priceJpk: Number(rawLic.contemplativa?.priceUsd ?? (vf * 0.005).toFixed(4))
+      },
+      parcial: {
+        available: !item?.exclusiveSold,
+        phi: 0.09,
+        priceJpk: Number(rawLic.parcial?.priceUsd ?? (vf * 0.09).toFixed(4))
+      },
+      total: {
+        available: !exclusiveLocked,
+        phi: 1.0,
+        priceJpk: Number(rawLic.total?.priceUsd ?? vf.toFixed(4))
+      }
+    },
+    tags: Array.isArray(item?.tags) ? item.tags : [],
+    geografia: item?.geografia ? { ...item.geografia, geoExact: null } : { macro: {}, geoExact: null },
+    reservedData: { geoExact: null },
+    thumbnailUrl: item?.thumbnailUrl || item?.mediaUrl || null
+  };
+}
+
+export async function signPortableFicha(ficha, nodeIdentity) {
+  const payload = { ...ficha };
+  delete payload.fichaHash;
+  delete payload.signature;
+  delete payload.publicKeyJwk;
+
+  const canonical = canonicalStringify(payload);
+  const fichaHash = await sha256Hex(canonical);
+
+  const privKey = await globalThis.crypto.subtle.importKey(
+    'jwk',
+    nodeIdentity.privateKeyJwk,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privKey,
+    new TextEncoder().encode(canonical)
+  );
+
+  return {
+    ...payload,
+    fichaHash,
+    signature: bytesToBase64(new Uint8Array(sigBuf)),
+    publicKeyJwk: nodeIdentity.publicKeyJwk
+  };
+}
+
+export async function verifyPortableFicha(signedFicha) {
+  if (!signedFicha || typeof signedFicha !== 'object') {
+    return { valid: false, reason: 'ficha_invalida' };
+  }
+  const { fichaHash, signature, publicKeyJwk, ...payload } = signedFicha;
+  if (!fichaHash || !signature || !publicKeyJwk) {
+    return { valid: false, reason: 'firma_incompleta' };
+  }
+
+  const canonical = canonicalStringify(payload);
+  const expectedHash = await sha256Hex(canonical);
+  if (expectedHash !== fichaHash) {
+    return { valid: false, reason: 'hash_alterado' };
+  }
+
+  try {
+    const pubKey = await globalThis.crypto.subtle.importKey(
+      'jwk',
+      publicKeyJwk,
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    const ok = await globalThis.crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      pubKey,
+      base64ToBytes(signature),
+      new TextEncoder().encode(canonical)
+    );
+    return ok ? { valid: true, reason: 'ok' } : { valid: false, reason: 'firma_invalida' };
+  } catch {
+    return { valid: false, reason: 'error_verificacion' };
+  }
+}

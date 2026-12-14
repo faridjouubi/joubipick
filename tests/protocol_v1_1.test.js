@@ -87,10 +87,10 @@ console.assert(near(golden.singularity, 0.9091), `Singularidad base: ${golden.si
 console.assert(near(golden.marketScale, 1.175), `Escala de usuarios: ${golden.marketScale}`);
 console.assert(near(golden.growthFactor, 0), `Sin universo no hay crecimiento: ${golden.growthFactor}`);
 console.assert(near(golden.dilutionFactor, 1), `Sin universo no hay dilución: ${golden.dilutionFactor}`);
-console.assert(near(golden.jpk, 300.7096, 0.01), `JPK: ${golden.jpk}`);
+console.assert(near(golden.jpk, 15.0355, 0.01), `JPK: ${golden.jpk}`);
 console.assert(near(golden.vfUsd, 15.0355), `VF: ${golden.vfUsd}`);
 console.assert(near(golden.licenses.total.priceUsd, 15.0355), `Total: ${golden.licenses.total.priceUsd}`);
-console.assert(near(golden.licenses.parcial.priceUsd, 1.5036), `Parcial: ${golden.licenses.parcial.priceUsd}`);
+console.assert(near(golden.licenses.parcial.priceUsd, 1.3532), `Parcial: ${golden.licenses.parcial.priceUsd}`);
 console.assert(near(golden.licenses.contemplativa.priceUsd, 0.0752), `Contemplativa: ${golden.licenses.contemplativa.priceUsd}`);
 
 // 8. Reglas de singularidad universal y dilución de foto ordinaria

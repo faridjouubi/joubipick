@@ -607,8 +607,9 @@ const aiQueue = new AiVisionQueue({
     const weightedSum = 0.15 * nextDims.social + 0.25 * nextDims.tecnica + 0.25 * nextDims.artistica + 0.15 * nextDims.comercial + 0.20 * nextDims.cultural;
     const rawOmega = weightedSum - 2.0 * nextDims.control;
     const omega = Number(Math.max(0, nextDims.tecnica < 0.35 ? Math.min(rawOmega, 0.5) : rawOmega).toFixed(4));
-    const jpk = Number((500 * Math.pow(omega, 1.5)).toFixed(2));
-    const vfUsd = Number((jpk * 0.05).toFixed(2));
+    const jpk = Number((25 * Math.pow(omega, 1.5)).toFixed(2));
+    const vfUsd = jpk;
+    const exclusiveLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold);
 
     const updated = new IDU({
       ...item,
@@ -619,6 +620,12 @@ const aiQueue = new AiVisionQueue({
       omega,
       jpk,
       vfUsd,
+      exclusiveLocked,
+      licenses: {
+        total: { priceUsd: vfUsd, available: !exclusiveLocked },
+        parcial: { priceUsd: Number((vfUsd * 0.09).toFixed(4)), available: !item.exclusiveSold },
+        contemplativa: { priceUsd: Number((vfUsd * 0.005).toFixed(4)), available: !item.exclusiveSold }
+      },
       sourceMetadata: {
         ...(item.sourceMetadata || {}),
         aiAnalyzedAt: aiRes.analyzedAt,

@@ -13,8 +13,8 @@
     "antiCheatOmegaCap": 0.50
   },
   "valuation": {
-    "jpkBase": 500,
-    "jpkToUsdt": 0.05,
+    "jpkBase": 25,
+    "jpkToUsdt": 1.0,
     "omegaGamma": 1.5,
     "excellenceMinOmega": 0.50,
     "excellencePower": 1.4,
@@ -37,7 +37,7 @@
     },
     "licensePhi": {
       "contemplativa": 0.005,
-      "parcial": 0.10,
+      "parcial": 0.09,
       "total": 1.0
     }
   },

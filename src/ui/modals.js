@@ -8,6 +8,7 @@ import {
   isNonContentWord,
   isHashOrGarbageToken
 } from '../services/speechSearch.js';
+import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
 import { isGenericFillerWord } from '../services/deviceVault.js';
 
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
@@ -1854,26 +1855,35 @@ export class ModalManager {
       <div class="metrics-row-pdf">
         <div class="metric-box-pdf">Ω (UVF): ${Number(item.omega ?? 0).toFixed(2)}</div>
         <div class="metric-box-pdf">Clúster Kc: ${item.clusterKc ?? 1}</div>
-        <div class="metric-box-pdf">JPK: ${Number(item.jpk ?? 0).toFixed(2)}</div>
-        <div class="metric-box-pdf">VF: $${Number(item.vfUsd ?? item.priceUSDT ?? 0).toFixed(2)}</div>
+        <div class="metric-box-pdf">JPK: ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)}</div>
+        <div class="metric-box-pdf">VF: $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
       </div>
 
-      ${isAvailable ? `
+      ${isAvailable ? (() => {
+        const vfVal = Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0);
+        const exclLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold || lic.total?.available === false);
+        const totalPrice = Number(lic.total?.priceUsd || vfVal);
+        const parcialPrice = Number(lic.parcial?.priceUsd || (vfVal * 0.09));
+        const contempPrice = Number(lic.contemplativa?.priceUsd || (vfVal * 0.005));
+        return `
         <div class="lic-row-pdf">
+          ${!exclLocked ? `
           <button type="button" class="lic-btn-pdf" data-type="total">
-            <span class="lic-type-pdf">Total</span>
-            <span class="lic-price-pdf">$${Number(lic.total?.priceUsd ?? item.vfUsd ?? 0).toFixed(2)}</span>
+            <span class="lic-type-pdf">Exclusiva</span>
+            <span class="lic-price-pdf">$${totalPrice.toFixed(2)}</span>
           </button>
+          ` : ''}
           <button type="button" class="lic-btn-pdf" data-type="parcial">
-            <span class="lic-type-pdf">Parcial</span>
-            <span class="lic-price-pdf">$${Number(lic.parcial?.priceUsd ?? 0).toFixed(2)}</span>
+            <span class="lic-type-pdf">Compartida (9%)</span>
+            <span class="lic-price-pdf">$${parcialPrice.toFixed(2)}</span>
           </button>
           <button type="button" class="lic-btn-pdf" data-type="contemplativa">
-            <span class="lic-type-pdf">Contemplativa</span>
-            <span class="lic-price-pdf">$${Number(lic.contemplativa?.priceUsd ?? 0).toFixed(2)}</span>
+            <span class="lic-type-pdf">Recreativa</span>
+            <span class="lic-price-pdf">$${contempPrice.toFixed(contempPrice > 0 && contempPrice < 0.05 ? 3 : 2)}</span>
           </button>
         </div>
-      ` : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
+      `;
+      })() : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
       ${this.renderFichaVisualFooter(item)}
     `;
 
@@ -2028,31 +2038,19 @@ export class ModalManager {
 
     document.getElementById('ad-copy-json-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const exportObj = {
-        id: item.id,
-        title: item.title,
-        sourceMetadata: item.sourceMetadata || null,
-        technicalBreakdown: item.technicalBreakdown || null,
-        compositionMetrics: item.compositionMetrics || null,
-        dimensions: item.dimensions || null,
-        omega: item.omega ?? null,
-        jpk: item.jpk ?? null,
-        vfUsd: item.vfUsd ?? null,
-        geografia: item.geografia || null,
-        reservedData: { geoExact: null },
-        atomicTagsByDimension: item.atomicTagsByDimension || null,
-        tags: orderedTags
-      };
-      const text = JSON.stringify(exportObj, null, 2);
       try {
+        const nodeIdentity = await getOrCreateLocalNodeIdentity();
+        const portable = buildPortableFicha({ ...item, tags: orderedTags }, { nodeId: nodeIdentity.nodeId });
+        const signed = await signPortableFicha(portable, nodeIdentity);
+        const text = JSON.stringify(signed, null, 2);
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(text);
-          this.onShowToast?.(`JSON de ${item.id} copiado (${orderedTags.length} etiquetas)`);
+          this.onShowToast?.(`Ficha firmada ${item.id} copiada (${orderedTags.length} etiquetas)`);
         } else {
           this.onShowToast?.('Portapapeles no disponible en este contexto');
         }
       } catch {
-        this.onShowToast?.('No se pudo copiar al portapapeles');
+        this.onShowToast?.('No se pudo generar o copiar la ficha firmada');
       }
     });
 

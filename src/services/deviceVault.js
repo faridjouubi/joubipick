@@ -1143,8 +1143,8 @@ export function analyzeOfflineIdu({
   const rawOmega = weightedSum - 2.0 * clamp01Local(dims.control);
   const technicalCapApplied = clamp01Local(dims.tecnica) < 0.35 && rawOmega > 0.5;
   const omega = Number(Math.max(0, clamp01Local(dims.tecnica) < 0.35 ? Math.min(rawOmega, 0.5) : rawOmega).toFixed(4));
-  const jpk = Number((500 * Math.pow(omega, 1.5)).toFixed(2));
-  const vfUsd = Number((jpk * 0.05).toFixed(2));
+  const jpk = Number((25 * Math.pow(omega, 1.5)).toFixed(2));
+  const vfUsd = jpk;
   const uid = id || `IDU-GP-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const byDim = atomicTagsByDimension || classifyAtomicTagsByDimension(cleanTags);
 
@@ -1169,9 +1169,9 @@ export function analyzeOfflineIdu({
     vfUsd,
     available: (dims.control || 0) <= 0.5 && omega > 0,
     licenses: {
-      total: { priceUsd: vfUsd },
-      parcial: { priceUsd: Number((vfUsd * 0.1).toFixed(4)) },
-      contemplativa: { priceUsd: Number((vfUsd * 0.005).toFixed(4)) }
+      total: { priceUsd: vfUsd, available: true },
+      parcial: { priceUsd: Number((vfUsd * 0.09).toFixed(4)), available: true },
+      contemplativa: { priceUsd: Number((vfUsd * 0.005).toFixed(4)), available: true }
     },
     tags: cleanTags,
     atomicTagsByDimension: byDim,
