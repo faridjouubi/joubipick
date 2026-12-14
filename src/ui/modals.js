@@ -51,6 +51,7 @@ export class ModalManager {
     onImportVaultBackup,
     onSyncUfiNode,
     onNavigateCardItem,
+    onBillboardConfigChange,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -88,6 +89,7 @@ export class ModalManager {
     this.onImportVaultBackup = onImportVaultBackup;
     this.onSyncUfiNode = onSyncUfiNode;
     this.onNavigateCardItem = onNavigateCardItem;
+    this.onBillboardConfigChange = onBillboardConfigChange;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -2254,39 +2256,49 @@ export class ModalManager {
 
   renderEventsConfigOverlay() {
     const STORAGE_KEY = 'joubipick_events_config_v1';
+    const FREQ_KEY = 'joubipick_billboard_freq_sec_v1';
     let configs = [];
+    let freqSec = 7;
     try {
       configs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
       if (!Array.isArray(configs)) configs = [];
+      const savedFreq = Number(localStorage.getItem(FREQ_KEY));
+      if (Number.isFinite(savedFreq) && savedFreq >= 3 && savedFreq <= 60) freqSec = savedFreq;
     } catch { configs = []; }
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>Configuración Detallada · Convocatorias UFI</span></div>
-        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Promociones y Comerciales</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>Configuración Detallada · Convocatorias y Valla UFI</span></div>
+        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Promociones y Valla Comercial</div>
 
         <div class="ad-section">
-          <div class="ad-section-title">Crear o configurar convocatoria</div>
+          <div class="ad-section-title">Crear o configurar diapositiva / convocatoria</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
+              <option value="Comercial">Campaña / Valla comercial</option>
               <option value="Evento">Evento programado</option>
-              <option value="Concurso">Concurso fotográfico</option>
-              <option value="Misión">Misión de ciencia ciudadana / emergencia</option>
+              <option value="Concurso">Concurso patrocinado</option>
+              <option value="Misión">Misión / Estudio científico</option>
               <option value="Promoción">Promoción especial</option>
-              <option value="Comercial">Campaña / Enlace comercial</option>
             </select>
-            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria o campaña..." />
+            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la valla o convocatoria..." />
             <div style="display:flex;gap:6px;">
               <select id="evcfg-access" class="auth-key-input" style="flex:1;">
                 <option value="Abierta">Invitación abierta</option>
                 <option value="Cerrada">Invitación cerrada / gremio</option>
               </select>
-              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región / Macro (ej. Global)" />
+              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región (ej. Global)" />
             </div>
-            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Premio, incentivo JPK o condiciones..." />
-            <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="justify-content:center;">+ Guardar configuración</button>
+            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio JPK o llamado a la acción..." />
+            <input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />
+            <input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o red social destino (opcional, https://...)" />
+            <div style="display:flex;align-items:center;gap:8px;font-size:0.72rem;">
+              <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Frecuencia valla (seg):</label>
+              <input id="evcfg-freq" type="number" min="3" max="60" value="${freqSec}" class="auth-key-input" style="width:76px;" />
+              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">+ Guardar en valla</button>
+            </div>
           </div>
         </div>
 
@@ -2326,13 +2338,19 @@ export class ModalManager {
       const access = document.getElementById('evcfg-access')?.value || 'Abierta';
       const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
       const reward = String(document.getElementById('evcfg-reward')?.value || '').trim();
+      const imageUrl = String(document.getElementById('evcfg-img')?.value || '').trim();
+      const linkUrl = String(document.getElementById('evcfg-url')?.value || '').trim();
+      const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 7));
+      try { localStorage.setItem(FREQ_KEY, String(nextFreq)); } catch {}
       if (!title) {
-        this.onShowToast?.('Escribe un título para guardar la configuración');
+        this.onBillboardConfigChange?.();
+        this.onShowToast?.(`Frecuencia de valla actualizada (${nextFreq} s)`);
         return;
       }
-      configs.unshift({ kind, title, access, region, reward, createdAt: new Date().toISOString() });
+      configs.unshift({ kind, title, access, region, reward, imageUrl, linkUrl, createdAt: new Date().toISOString() });
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
-      this.onShowToast?.(`Configuración [${kind}] guardada`);
+      this.onBillboardConfigChange?.();
+      this.onShowToast?.(`Diapositiva [${kind}] añadida a la valla y Novedades`);
       this.render();
     });
 
@@ -2343,6 +2361,7 @@ export class ModalManager {
         if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
           configs.splice(idx, 1);
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
+          this.onBillboardConfigChange?.();
           this.render();
         }
       });

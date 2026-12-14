@@ -47,8 +47,43 @@ export class Canvas {
 
     this.rafId = null;
     this.dirty = true;
+    this.billboardSlides = [
+      { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
+      { kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Ver Novedades ↗', action: 'notif', colorA: '#7C3AED', colorB: '#0B57D0' },
+      { kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Explorar Misiones ↗', action: 'eventsConfig', colorA: '#137333', colorB: '#007B83' }
+    ];
+    this.billboardIndex = 0;
+    this.billboardIntervalMs = 7000;
+    this.billboardTimer = null;
 
     this.init();
+  }
+
+  setBillboardConfig({ slides = null, intervalMs = 7000 } = {}) {
+    if (Array.isArray(slides) && slides.length > 0) {
+      this.billboardSlides = slides;
+      this.billboardIndex = 0;
+      for (const s of slides) {
+        if (s?.imageUrl) this.loadImageUrl(s.imageUrl, false);
+      }
+    }
+    const nextMs = Math.max(2500, Math.min(60000, Number(intervalMs) || 7000));
+    this.billboardIntervalMs = nextMs;
+    if (this.billboardTimer) clearInterval(this.billboardTimer);
+    if (this.billboardSlides.length > 1) {
+      this.billboardTimer = setInterval(() => {
+        this.billboardIndex = (this.billboardIndex + 1) % this.billboardSlides.length;
+        this.requestRender();
+      }, this.billboardIntervalMs);
+    }
+    this.requestRender();
+  }
+
+  getActiveBillboardSlide() {
+    if (!this.billboardSlides.length) {
+      return { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' };
+    }
+    return this.billboardSlides[this.billboardIndex % this.billboardSlides.length];
   }
 
   init() {
@@ -211,7 +246,8 @@ export class Canvas {
           x,
           y,
           rot: isPromoCandidate ? 0 : (src.rot || 0) + jitterRot,
-          isCommercialSlot: isPromoCandidate
+          isCommercialSlot: isPromoCandidate,
+          billboardSlide: isPromoCandidate ? this.getActiveBillboardSlide() : null
         });
       }
     }
@@ -501,25 +537,74 @@ export class Canvas {
       ctx.rotate(isFocal || item.isCommercialSlot ? 0 : (item.rot || 0));
 
       if (item.isCommercialSlot) {
-        const grad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
-        grad.addColorStop(0, '#0B57D0');
-        grad.addColorStop(1, '#137333');
+        const slide = item.billboardSlide || this.getActiveBillboardSlide();
+        const slideImg = slide?.imageUrl ? this.imageCache.get(slide.imageUrl) : null;
+
+        ctx.save();
         ctx.beginPath();
         ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
+        ctx.clip();
+
+        if (slideImg && slideImg.complete && slideImg.naturalWidth > 0) {
+          ctx.drawImage(slideImg, -halfW, -halfH, w, h);
+          const overlayGrad = ctx.createLinearGradient(0, -halfH, 0, halfH);
+          overlayGrad.addColorStop(0, 'rgba(15, 23, 42, 0.25)');
+          overlayGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.20)');
+          overlayGrad.addColorStop(1, 'rgba(15, 23, 42, 0.86)');
+          ctx.fillStyle = overlayGrad;
+          ctx.fillRect(-halfW, -halfH, w, h);
+        } else {
+          const grad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
+          grad.addColorStop(0, slide.colorA || '#0B57D0');
+          grad.addColorStop(1, slide.colorB || '#137333');
+          ctx.fillStyle = grad;
+          ctx.fillRect(-halfW, -halfH, w, h);
+        }
+
+        // Etiqueta superior de categoría (Valla / Concurso / Evento / Misión)
+        const tagText = String(slide.kind || 'Comercial').toUpperCase();
+        ctx.textAlign = 'center';
+        if (w > 58) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+          const pillW = Math.min(w - 10, Math.max(36, tagText.length * 5.2 + 12));
+          ctx.beginPath();
+          ctx.roundRect(-pillW / 2, -halfH + 6, pillW, 13, 6);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${Math.max(6, Math.min(8, Math.round(w * 0.08)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+          ctx.fillText(tagText, 0, -halfH + 15);
+        }
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.font = `700 ${Math.max(7, Math.round(w * 0.13))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
-        ctx.fillText('JPK · UFI', 0, -h * 0.08);
-        ctx.font = `600 ${Math.max(6, Math.round(w * 0.105))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+        ctx.font = `700 ${Math.max(7, Math.min(13, Math.round(w * 0.115)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+        const titleTxt = String(slide.title || 'JPK · UFI').slice(0, 20);
+        ctx.fillText(titleTxt, 0, slideImg ? halfH - 22 : -h * 0.04);
+
+        ctx.font = `600 ${Math.max(6, Math.min(10, Math.round(w * 0.09)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
         ctx.fillStyle = '#D3E3FD';
-        ctx.fillText('Comercial ↗', 0, h * 0.18);
+        const subTxt = String(slide.subtitle || 'Abrir ↗').slice(0, 22);
+        ctx.fillText(subTxt, 0, slideImg ? halfH - 10 : h * 0.18);
+
+        // Indicadores de secuencia de diapositivas
+        const totalSlides = Math.min(5, this.billboardSlides.length);
+        if (totalSlides > 1 && w > 56) {
+          const activeDot = this.billboardIndex % totalSlides;
+          const dotSpan = (totalSlides - 1) * 7;
+          for (let di = 0; di < totalSlides; di++) {
+            ctx.beginPath();
+            ctx.arc(-dotSpan / 2 + di * 7, halfH - 5, di === activeDot ? 2.2 : 1.5, 0, Math.PI * 2);
+            ctx.fillStyle = di === activeDot ? '#FFFFFF' : 'rgba(255,255,255,0.45)';
+            ctx.fill();
+          }
+        }
         ctx.textAlign = 'left';
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
         ctx.restore();
         continue;
       }

@@ -1098,6 +1098,7 @@ const modals = new ModalManager({
     const t = findTileNearCenter(nextItem.id);
     if (t) canvas.focusOn(t);
   },
+  onBillboardConfigChange: () => syncBillboardSlides(),
   onImportVaultBackup: async (file) => {
     try {
       const res = await importVaultBackup(file);
@@ -1445,7 +1446,16 @@ const canvas = new Canvas(
   viewportEl,
   (clickedItem) => {
     if (clickedItem?.isCommercialSlot) {
-      modals.open('commercial');
+      const slide = clickedItem.billboardSlide || canvas.getActiveBillboardSlide();
+      if (slide?.linkUrl && /^https?:\/\//i.test(slide.linkUrl)) {
+        window.open(slide.linkUrl, '_blank', 'noopener,noreferrer');
+      } else if (slide?.action === 'notif') {
+        modals.open('notif');
+      } else if (slide?.action === 'eventsConfig') {
+        modals.open('eventsConfig');
+      } else {
+        modals.open('commercial');
+      }
     } else {
       lastSelectedMosaicItem = clickedItem || null;
       modals.open('6d', null, clickedItem);
@@ -2195,6 +2205,7 @@ async function bootstrap() {
 
   reevaluateLegacyItems();
   enqueuePendingAiGallery();
+  syncBillboardSlides();
   syncGlobalUfiIndex({ silent: true });
 
   // Auto-sincronizar carpeta nativa /Pictures/Galeria JoubiPick (APK) o carpeta web vinculada al entrar
@@ -2208,6 +2219,59 @@ async function bootstrap() {
       if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
     });
   }
+}
+
+function syncBillboardSlides() {
+  const colorByKind = {
+    Comercial: ['#0B57D0', '#137333'],
+    Concurso: ['#7C3AED', '#0B57D0'],
+    Evento: ['#EA8600', '#D93025'],
+    'Misión': ['#137333', '#007B83'],
+    Promoción: ['#D93025', '#EA8600']
+  };
+  let custom = [];
+  let freqSec = 7;
+  try {
+    const raw = JSON.parse(localStorage.getItem('joubipick_events_config_v1') || '[]');
+    if (Array.isArray(raw)) custom = raw;
+    const f = Number(localStorage.getItem('joubipick_billboard_freq_sec_v1'));
+    if (Number.isFinite(f) && f >= 3 && f <= 60) freqSec = f;
+  } catch {}
+
+  const slides = [];
+  for (const c of custom) {
+    const [colorA, colorB] = colorByKind[c.kind] || ['#0B57D0', '#137333'];
+    slides.push({
+      kind: c.kind || 'Comercial',
+      title: c.title || 'JoubiPick',
+      subtitle: c.reward || (c.linkUrl ? 'Visitar enlace ↗' : 'Ver Novedades ↗'),
+      imageUrl: c.imageUrl || '',
+      linkUrl: c.linkUrl || '',
+      action: c.kind === 'Comercial' ? 'commercial' : 'notif',
+      colorA,
+      colorB
+    });
+  }
+  for (const evt of (atlasEvents || []).slice(0, 3)) {
+    slides.push({
+      kind: evt.kind || 'Evento',
+      title: evt.title || 'Evento UFI',
+      subtitle: evt.macro?.ciudad ? `${evt.macro.ciudad} · Novedades ↗` : 'Ver en Novedades ↗',
+      imageUrl: '',
+      linkUrl: '',
+      action: 'notif',
+      colorA: '#EA8600',
+      colorB: '#0B57D0'
+    });
+  }
+  if (slides.length === 0) {
+    slides.push(
+      { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
+      { kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Novedades y Premios ↗', action: 'notif', colorA: '#7C3AED', colorB: '#0B57D0' },
+      { kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Estudios y Misiones ↗', action: 'eventsConfig', colorA: '#137333', colorB: '#007B83' }
+    );
+  }
+  canvas.setBillboardConfig({ slides, intervalMs: freqSec * 1000 });
 }
 
 async function syncGlobalUfiIndex({ silent = false } = {}) {
