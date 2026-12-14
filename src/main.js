@@ -42,6 +42,10 @@ import {
   recordBillboardImpression,
   recordBillboardClick
 } from './services/billboardEngine.js';
+import {
+  IntroPresentationPlayer,
+  hasSeenIntroPresentation
+} from './ui/introPresentation.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -995,6 +999,20 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+const introPlayer = new IntroPresentationPlayer({
+  onShowToast: showToast,
+  onClose: () => {
+    if (!currentConsent?.accepted || currentConsent?.locationGeo === undefined) {
+      setTimeout(() => {
+        if (!modals.isOpen() && !mapExplorer.isOpen()) {
+          modals.open('auth');
+          syncAtlasFabVisibility();
+        }
+      }, 350);
+    }
+  }
+});
+
 const modals = new ModalManager({
   floatingLayer: floatingLayerEl,
   btnMenu: document.getElementById('btn-bottom-menu'),
@@ -1293,6 +1311,7 @@ const modals = new ModalManager({
     if (t) canvas.focusOn(t);
   },
   onBillboardConfigChange: () => syncBillboardSlides(),
+  onOpenIntroPresentation: () => introPlayer.open(0),
   onImportVaultBackup: async (file) => {
     try {
       const res = await importVaultBackup(file);
@@ -2397,8 +2416,11 @@ async function bootstrap() {
     setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
   }
 
-  // Solicitar autorizaciones en el primer ingreso o si falta confirmar permiso de ubicación
-  if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp) {
+  // Presentación de inicio (solo la primera vez, sin interrumpir enlaces compartidos)
+  const shouldShowIntro = !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp;
+  if (shouldShowIntro) {
+    setTimeout(() => introPlayer.open(0), 350);
+  } else if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp) {
     setTimeout(() => {
       if (!modals.isOpen() && !mapExplorer.isOpen()) {
         modals.open('auth');

@@ -31,6 +31,7 @@ import {
   isProfileTestModeEnabled,
   setProfileTestMode
 } from '../domain/profileAccess.js';
+import { downloadAllIntroSlidesPng } from './introPresentation.js';
 
 export class ModalManager {
   constructor({
@@ -65,6 +66,7 @@ export class ModalManager {
     onSyncUfiNode,
     onNavigateCardItem,
     onBillboardConfigChange,
+    onOpenIntroPresentation,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -103,6 +105,7 @@ export class ModalManager {
     this.onSyncUfiNode = onSyncUfiNode;
     this.onNavigateCardItem = onNavigateCardItem;
     this.onBillboardConfigChange = onBillboardConfigChange;
+    this.onOpenIntroPresentation = onOpenIntroPresentation;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -2445,7 +2448,11 @@ export class ModalManager {
           </div>
         </div>
 
-        <div style="display:flex;gap:6px;justify-content:flex-end;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;">▶ Ver presentación (6 diapos.)</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="flex:1;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>
+        </div>
+        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
           <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
@@ -2453,6 +2460,17 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('about-play-intro-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenIntroPresentation?.();
+    });
+    document.getElementById('about-download-png-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      this.onShowToast?.('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
+      await downloadAllIntroSlidesPng();
+      this.onShowToast?.('6 diapositivas PNG descargadas listas para tu editor de video');
+    });
     document.getElementById('about-open-guide-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('guide');
