@@ -180,9 +180,22 @@ export class ModalManager {
     if (ctx.total <= 1) return;
     const target = delta > 0 ? ctx.nextItem : ctx.prevItem;
     if (!target) return;
+
+    const prevStackScroll = this.floatingLayer?.querySelector('.floating-stack')?.scrollTop || 0;
+    const prevAdCardScroll = this.floatingLayer?.querySelector('.ad-detail-card')?.scrollTop || 0;
+
     this.currentCardItem = target;
     this.onNavigateCardItem?.(target);
     this.render();
+
+    const nextStack = this.floatingLayer?.querySelector('.floating-stack');
+    const nextAdCard = this.floatingLayer?.querySelector('.ad-detail-card');
+    if (nextStack && prevStackScroll > 0) {
+      nextStack.scrollTop = Math.min(prevStackScroll, Math.max(0, nextStack.scrollHeight - nextStack.clientHeight));
+    }
+    if (nextAdCard && prevAdCardScroll > 0) {
+      nextAdCard.scrollTop = Math.min(prevAdCardScroll, Math.max(0, nextAdCard.scrollHeight - nextAdCard.clientHeight));
+    }
   }
 
   renderCardNavBar(item) {
