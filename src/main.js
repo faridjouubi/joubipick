@@ -1764,8 +1764,11 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const sourceMetadata = {
       originalFilename: metaInfo.originalFilename,
       namingPattern: metaInfo.namingPattern,
-      sourceChannel: metaInfo.sourceChannel,
+      sourceChannel: fromCamera ? 'camera' : metaInfo.sourceChannel,
+      fromCamera: Boolean(fromCamera),
+      eventId: pendingEventParticipation?.id || null,
       capturedOrIngestedDate: capturedAt,
+      capturedTimestampMs: file.lastModified || Date.now(),
       dateOrigin: metaInfo.dateOrigin,
       fileHash,
       perceptualHash,

@@ -493,6 +493,56 @@ export class Canvas {
     ctx.fill();
   }
 
+  getVaultInstalledMs() {
+    if (this._vaultInstalledMs) return this._vaultInstalledMs;
+    try {
+      const raw = localStorage.getItem('joubipick_vault_installed_at_v1');
+      if (raw) {
+        const ms = Date.parse(raw);
+        if (Number.isFinite(ms)) {
+          this._vaultInstalledMs = ms;
+          return ms;
+        }
+      }
+    } catch {}
+    this._vaultInstalledMs = Date.now();
+    return this._vaultInstalledMs;
+  }
+
+  resolveTileFrameStyle(item, isFocal) {
+    if (isFocal) return { stroke: '#0B57D0', width: 2.5 };
+    const src = item?.sourceMetadata || {};
+    const macro = item?.geografia?.macro || {};
+    const geoSrc = String(macro.source || '');
+    const hasRealGps = geoSrc === 'gps_dispositivo' || geoSrc === 'exif_imagen';
+    const isCamera = Boolean(src.fromCamera) || src.sourceChannel === 'camera';
+    const capturedMs = Number(src.capturedTimestampMs) || Date.parse(String(src.capturedOrIngestedDate || '')) || 0;
+    const isPostInstall = capturedMs > 0 && capturedMs >= (this.getVaultInstalledMs() - 60000);
+
+    // 1. Amarillo: cámara reciente post-instalación + GPS
+    if (isCamera && hasRealGps && isPostInstall) {
+      return { stroke: '#F5B400', width: 1.7 };
+    }
+    // 2. Rojo: ubicada con GPS real (EXIF / dispositivo)
+    if (hasRealGps) {
+      return { stroke: '#D93025', width: 1.5 };
+    }
+    // 3. Púrpura: participante en Evento / Concurso / Misión
+    if (src.eventId || item?.eventId) {
+      return { stroke: '#7C3AED', width: 1.6 };
+    }
+    // 4. Verde: alta valoración / singularidad destacada con Visión IA
+    if (Number(item?.omega ?? 0) >= 0.75 && Boolean(src.aiAnalyzedAt)) {
+      return { stroke: '#137333', width: 1.5 };
+    }
+    // 5. Cian: representante de conjunto de ráfaga
+    if ((item?._burstCount || 0) > 1 || Boolean(item?.burstGroupId || src.burstGroupId)) {
+      return { stroke: '#007B83', width: 1.5 };
+    }
+    // Base: neutro limpio
+    return { stroke: '#DADCE0', width: 1 };
+  }
+
   render() {
     const { ctx, width, height, camera } = this;
     ctx.fillStyle = '#F8F9FA';
@@ -650,10 +700,11 @@ export class Canvas {
       }
       ctx.restore();
 
+      const frameStyle = this.resolveTileFrameStyle(item, isFocal);
       ctx.beginPath();
       ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
-      ctx.strokeStyle = isFocal ? '#0B57D0' : '#DADCE0';
-      ctx.lineWidth = isFocal ? 2.5 : 1;
+      ctx.strokeStyle = frameStyle.stroke;
+      ctx.lineWidth = frameStyle.width;
       ctx.stroke();
 
       if (isFocal && w > 115) {

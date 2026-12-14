@@ -7,6 +7,20 @@
 import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
+const VAULT_INSTALLED_AT_KEY = 'joubipick_vault_installed_at_v1';
+
+export function getVaultInstalledAt() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = localStorage.getItem(VAULT_INSTALLED_AT_KEY);
+      if (existing) return existing;
+      const nowIso = new Date().toISOString();
+      localStorage.setItem(VAULT_INSTALLED_AT_KEY, nowIso);
+      return nowIso;
+    }
+  } catch {}
+  return new Date().toISOString();
+}
 const ALT_NATIVE_FOLDER_NAME = 'JoubiPick';
 const DB_NAME = 'joubipick_galeria_v1';
 const DB_VERSION = 1;
@@ -66,6 +80,7 @@ async function idbSetMeta(key, value) {
 }
 
 export async function ensureVaultFolder() {
+  getVaultInstalledAt();
   const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
   if (nativeFs?.mkdir) {
     try {

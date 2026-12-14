@@ -2119,6 +2119,17 @@ export class ModalManager {
           <span>›</span>
         </button>
       </div>
+      <div style="margin-top:6px;padding:7px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
+        <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:3px;">Leyenda de marcos en el mosaico</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 10px;">
+          <span><strong style="color:#0B57D0;">■</strong> Foco central</span>
+          <span><strong style="color:#F5B400;">■</strong> Cámara nueva + GPS</span>
+          <span><strong style="color:#D93025;">■</strong> GPS real</span>
+          <span><strong style="color:#7C3AED;">■</strong> Evento / Misión</span>
+          <span><strong style="color:#137333;">■</strong> Alta valoración IA</span>
+          <span><strong style="color:#007B83;">■</strong> Conjunto ráfaga</span>
+        </div>
+      </div>
     `;
     card.addEventListener('click', (e) => e.stopPropagation());
     stack.appendChild(card);
