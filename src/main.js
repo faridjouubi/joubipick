@@ -22,6 +22,14 @@ import {
   classifyDuplicateOrBurst,
   applyBurstCollapseForMosaic
 } from './services/identity.js';
+import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from './services/signedFicha.js';
+import {
+  getUfiNodeConfig,
+  saveUfiNodeConfig,
+  fetchGlobalUfiFeed,
+  publishSignedFichaToUfi,
+  mergeLocalAndGlobalCatalog
+} from './services/ufiIndex.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -154,6 +162,7 @@ let selectedGeo = selectedLocation?.label || (typeof lastSession?.selectedGeo ==
 let onlyMyGallery = Boolean(lastSession?.onlyMyGallery);
 let sharedCpSpec = null;
 let serverConnected = false;
+let ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: 0, nodeUrl: '' };
 let currentConsent = null;
 let currentVaultInfo = null;
 let currentCameraConfig = null;
@@ -950,6 +959,10 @@ const modals = new ModalManager({
     const count = await exportVaultBackup();
     showToast(`Respaldo ${VAULT_FOLDER_NAME} exportado (${count} UF offline)`);
   },
+  onSyncUfiNode: async ({ nodeUrl, autoPublish } = {}) => {
+    saveUfiNodeConfig({ nodeUrl, autoPublish });
+    await syncGlobalUfiIndex({ silent: false });
+  },
   onImportVaultBackup: async (file) => {
     try {
       const res = await importVaultBackup(file);
@@ -1382,7 +1395,8 @@ function refreshCanvas() {
     linkedDirStatus: currentLinkedDirStatus,
     dirPickerSupported: isDirectoryPickerSupported(),
     isNativeApp: isNativeAndroidApp(),
-    serverConnected
+    serverConnected,
+    ufiGlobalStats
   });
   syncAtlasFabVisibility();
 }
@@ -2028,6 +2042,7 @@ async function bootstrap() {
 
   reevaluateLegacyItems();
   enqueuePendingAiGallery();
+  syncGlobalUfiIndex({ silent: true });
 
   // Auto-sincronizar carpeta nativa /Pictures/Galeria JoubiPick (APK) o carpeta web vinculada al entrar
   const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
@@ -2039,6 +2054,63 @@ async function bootstrap() {
     readNewFilesFromLinkedDirectory(existingSigs, { interactive: false }).then((scan) => {
       if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
     });
+  }
+}
+
+async function syncGlobalUfiIndex({ silent = false } = {}) {
+  const cfg = getUfiNodeConfig();
+  if (!cfg.nodeUrl && !serverConnected) {
+    ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: '' };
+    modals.setState({ ufiGlobalStats });
+    if (!silent) showToast('Configura primero la URL de un nodo UFI para sincronizar globalmente');
+    return;
+  }
+
+  let publishedCount = 0;
+  if (cfg.autoPublish) {
+    try {
+      const nodeIdentity = await getOrCreateLocalNodeIdentity();
+      const candidates = baseCatalog.filter(
+        (it) => Boolean(it.isUserUpload) && !it.isDerivative && !it.sourceMetadata?.publishedToUfiAt
+      );
+      for (const item of candidates.slice(0, 25)) {
+        const portable = buildPortableFicha(item, { nodeId: nodeIdentity.nodeId });
+        const signed = await signPortableFicha(portable, nodeIdentity);
+        const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
+        if (pubRes.success) {
+          item.sourceMetadata = { ...(item.sourceMetadata || {}), publishedToUfiAt: new Date().toISOString() };
+          await saveVaultItem(item);
+          publishedCount++;
+        }
+      }
+    } catch {}
+  }
+
+  const feedRes = await fetchGlobalUfiFeed(cfg.nodeUrl);
+  if (!feedRes.connected) {
+    ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
+    modals.setState({ ufiGlobalStats });
+    if (!silent) showToast('No se pudo conectar al nodo UFI configurado');
+    return;
+  }
+
+  const mergeRes = mergeLocalAndGlobalCatalog(baseCatalog, feedRes.items.map((raw) => new IDU(raw)));
+  if (mergeRes.addedFromGlobal > 0) {
+    baseCatalog = mergeRes.merged;
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+    refreshCanvas();
+  }
+
+  ufiGlobalStats = {
+    connected: true,
+    uniqueNodes: Math.max(feedRes.uniqueNodes, mergeRes.globalNodesCount),
+    totalGlobalAd: Math.max(feedRes.totalGlobalAd, mergeRes.globalTotalCount),
+    nodeUrl: cfg.nodeUrl
+  };
+  modals.setState({ ufiGlobalStats });
+  if (!silent) {
+    const pubPart = publishedCount > 0 ? ` · ${publishedCount} publicadas` : '';
+    showToast(`Índice UFI sincronizado: +${mergeRes.addedFromGlobal} UF globales (${ufiGlobalStats.uniqueNodes} nodos)${pubPart}`);
   }
 }
 

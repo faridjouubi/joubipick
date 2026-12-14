@@ -1,0 +1,192 @@
+/**
+ * Conector del Índice Global UFI (Capa Gratuita Federable) — JoubiPick Fase 3.
+ * Transmite y consulta ÚNICAMENTE fichas JSON firmadas (ECDSA P-256) + miniatura
+ * optimizada (<= 50 KB WebP) con `geoExact: null`. Jamás envía originales HD.
+ */
+import { verifyPortableFicha } from './signedFicha.js';
+import { classifyDuplicateOrBurst } from './identity.js';
+
+const UFI_CFG_KEY = 'joubipick_ufi_node_config_v1';
+const MAX_THUMB_DATAURL_CHARS = 75000;
+
+export function getUfiNodeConfig() {
+  const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_UFI_INDEX_URL) || '';
+  const defaults = {
+    nodeUrl: String(envUrl || '').trim().replace(/\/+$/, ''),
+    autoPublish: false,
+    mirrorUrls: []
+  };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(UFI_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...defaults,
+          ...parsed,
+          nodeUrl: String(parsed?.nodeUrl ?? defaults.nodeUrl).trim().replace(/\/+$/, ''),
+          autoPublish: Boolean(parsed?.autoPublish),
+          mirrorUrls: Array.isArray(parsed?.mirrorUrls) ? parsed.mirrorUrls : []
+        };
+      }
+    }
+  } catch {}
+  return defaults;
+}
+
+export function saveUfiNodeConfig(cfg) {
+  const current = getUfiNodeConfig();
+  const next = {
+    ...current,
+    ...cfg,
+    nodeUrl: String(cfg?.nodeUrl ?? current.nodeUrl).trim().replace(/\/+$/, ''),
+    autoPublish: Boolean(cfg?.autoPublish ?? current.autoPublish),
+    mirrorUrls: Array.isArray(cfg?.mirrorUrls) ? cfg.mirrorUrls : current.mirrorUrls
+  };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(UFI_CFG_KEY, JSON.stringify(next));
+    }
+  } catch {}
+  return next;
+}
+
+/**
+ * Valida antes de enviar o ingerir una ficha UFI que respete privacidad y firma.
+ */
+export async function validateSignedFichaForUfi(signedFicha) {
+  if (!signedFicha || typeof signedFicha !== 'object') {
+    return { ok: false, reason: 'ficha_vacia' };
+  }
+  if (!signedFicha.idu || !signedFicha.nodeId) {
+    return { ok: false, reason: 'campos_obligatorios_faltantes' };
+  }
+  if (signedFicha.geografia?.geoExact !== null && signedFicha.geografia?.geoExact !== undefined) {
+    return { ok: false, reason: 'geoExact_no_aislado' };
+  }
+  if (signedFicha.reservedData?.geoExact !== null && signedFicha.reservedData?.geoExact !== undefined) {
+    return { ok: false, reason: 'reservedData_geoExact_no_aislado' };
+  }
+  if (typeof signedFicha.thumbnailUrl === 'string' && signedFicha.thumbnailUrl.length > MAX_THUMB_DATAURL_CHARS) {
+    return { ok: false, reason: 'miniatura_excede_tope_50kb' };
+  }
+  const sigCheck = await verifyPortableFicha(signedFicha);
+  if (!sigCheck.valid) {
+    return { ok: false, reason: sigCheck.reason || 'firma_invalida' };
+  }
+  return { ok: true, reason: 'ok' };
+}
+
+/**
+ * Publica una ficha JSON firmada en el nodo UFI configurado.
+ */
+export async function publishSignedFichaToUfi(signedFicha, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  const check = await validateSignedFichaForUfi(signedFicha);
+  if (!check.ok) {
+    return { success: false, error: check.reason };
+  }
+  try {
+    const res = await fetch(`${base}/api/ufi/fichas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signedFicha)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      return { success: false, error: data.error || `http_${res.status}` };
+    }
+    return data;
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  }
+}
+
+/**
+ * Consulta el índice global UFI, verifica criptográficamente cada ficha recibida
+ * y descarta cualquiera que haya sido alterada o viole `geoExact: null`.
+ */
+export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250 } = {}) {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${base}/api/ufi/feed?limit=${encodeURIComponent(limit)}`);
+    if (!res.ok) return { connected: false, items: [], uniqueNodes: 0, totalGlobalAd: 0 };
+    const data = await res.json();
+    if (!data?.success || !Array.isArray(data.items)) {
+      return { connected: false, items: [], uniqueNodes: 0, totalGlobalAd: 0 };
+    }
+    const verified = [];
+    for (const ficha of data.items) {
+      const check = await validateSignedFichaForUfi(ficha);
+      if (check.ok) {
+        verified.push({
+          ...ficha,
+          id: ficha.idu,
+          iduId: ficha.idu,
+          ownerId: ficha.nodeId,
+          isGlobalUfi: true,
+          isUserUpload: false
+        });
+      }
+    }
+    return {
+      connected: true,
+      items: verified,
+      uniqueNodes: Number(data.uniqueNodes || new Set(verified.map((x) => x.nodeId)).size),
+      totalGlobalAd: Number(data.totalGlobalAd || verified.length)
+    };
+  } catch {
+    return { connected: false, items: [], uniqueNodes: 0, totalGlobalAd: 0 };
+  }
+}
+
+/**
+ * Fusiona UF locales con UF globales verificadas del índice UFI:
+ * - Preserva siempre las UF locales del dispositivo.
+ * - Añade UF de otros nodos evitando duplicados exactos y aplicando la regla de
+ *   primer registro ante copias externas (`external_copy_conflict`).
+ */
+export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
+  const merged = [...localItems];
+  const existingIds = new Set(merged.map((it) => it?.id).filter(Boolean));
+  const nodes = new Set();
+  let addedFromGlobal = 0;
+  let conflictSkipped = 0;
+
+  for (const it of merged) {
+    if (it?.nodeId || it?.ownerId) nodes.add(it.nodeId || it.ownerId);
+  }
+
+  for (const g of globalItems) {
+    const gid = g?.id || g?.idu;
+    if (!gid) continue;
+    if (g.nodeId || g.ownerId) nodes.add(g.nodeId || g.ownerId);
+    if (existingIds.has(gid)) continue;
+
+    const dup = classifyDuplicateOrBurst(
+      {
+        fileHash: g.fileHash,
+        perceptualHash: g.perceptualHash,
+        ownerId: g.nodeId || g.ownerId || 'global-peer',
+        capturedAt: g.issuedAt
+      },
+      merged
+    );
+    if (dup.kind === 'identical_copy' || dup.kind === 'external_copy_conflict') {
+      conflictSkipped++;
+      continue;
+    }
+
+    existingIds.add(gid);
+    merged.push({ ...g, id: gid, iduId: gid, isGlobalUfi: true });
+    addedFromGlobal++;
+  }
+
+  return {
+    merged,
+    addedFromGlobal,
+    conflictSkipped,
+    globalNodesCount: nodes.size,
+    globalTotalCount: merged.length
+  };
+}

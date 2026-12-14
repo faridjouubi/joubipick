@@ -21,6 +21,7 @@ import {
   CONTROL_SYMBOL,
   CONTROL_STATES
 } from './validator.js';
+import { validateSignedFichaForUfi } from '../src/services/ufiIndex.js';
 
 const __serverDir = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_USER_GALLERY_PATH = path.resolve(__serverDir, '..', 'data', 'galeria-joubipick', 'user-gallery.json');
@@ -904,6 +905,41 @@ export function createSovereignServer(customSchemaPath, options = {}) {
 
         state.processedIdempotencyKeys.set(idempotencyKey, receipt);
         return sendJson(res, 200, { success: true, receipt });
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/ufi/feed') {
+        if (!state.ufiFichas) state.ufiFichas = new Map();
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
+        const items = Array.from(state.ufiFichas.values()).slice(0, limit);
+        const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
+        return sendJson(res, 200, {
+          success: true,
+          nodeVersion: 'ufi-index-v1',
+          totalGlobalAd: state.ufiFichas.size,
+          uniqueNodes,
+          items
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/ufi/fichas') {
+        if (!state.ufiFichas) state.ufiFichas = new Map();
+        const ficha = await readBody(req);
+        const check = await validateSignedFichaForUfi(ficha);
+        if (!check.ok) {
+          return sendJson(res, 400, { success: false, error: check.reason });
+        }
+        const existing = state.ufiFichas.get(ficha.idu);
+        if (existing && existing.nodeId !== ficha.nodeId) {
+          return sendJson(res, 409, { success: false, error: 'external_copy_conflict' });
+        }
+        state.ufiFichas.set(ficha.idu, ficha);
+        const uniqueNodes = new Set(Array.from(state.ufiFichas.values()).map((x) => x.nodeId).filter(Boolean)).size;
+        return sendJson(res, 201, {
+          success: true,
+          idu: ficha.idu,
+          totalGlobalAd: state.ufiFichas.size,
+          uniqueNodes
+        });
       }
 
       return sendJson(res, 404, { success: false, error: 'Ruta no encontrada' });

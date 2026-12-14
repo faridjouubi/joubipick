@@ -9,6 +9,7 @@ import {
   isHashOrGarbageToken
 } from '../services/speechSearch.js';
 import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
+import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord } from '../services/deviceVault.js';
 
 const PROFILE_RANK = { PI: 1, PE: 2, PP: 3 };
@@ -48,6 +49,7 @@ export class ModalManager {
     onApproveConsent,
     onExportVaultBackup,
     onImportVaultBackup,
+    onSyncUfiNode,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -83,6 +85,7 @@ export class ModalManager {
     this.onApproveConsent = onApproveConsent;
     this.onExportVaultBackup = onExportVaultBackup;
     this.onImportVaultBackup = onImportVaultBackup;
+    this.onSyncUfiNode = onSyncUfiNode;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -2041,8 +2044,10 @@ export class ModalManager {
     const allItems = this.state.allItems || [];
     const userUploads = allItems.filter((it) => Boolean(it.isUserUpload));
     const totalAdLocal = allItems.length;
-    const estimatedUsers = Math.max(1, this.state.serverConnected ? 128 : 1);
-    const totalUfiEstimate = Math.max(totalAdLocal, userUploads.length + (this.state.serverConnected ? 1200 : 0));
+    const ufiStats = this.state.ufiGlobalStats || { connected: false, uniqueNodes: 0, totalGlobalAd: 0 };
+    const ufiCfg = getUfiNodeConfig();
+    const estimatedUsers = Math.max(1, Number(ufiStats.uniqueNodes || 0) || (this.state.serverConnected ? 1 : 1));
+    const totalUfiEstimate = Math.max(totalAdLocal, Number(ufiStats.totalGlobalAd || 0));
 
     let commState = { balanceJpk: 0, pendingOps: [], history: [] };
     try {
@@ -2063,7 +2068,7 @@ export class ModalManager {
             <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
             <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
             <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
-            <div>Red activa: <strong>${this.state.serverConnected ? 'Nodo federado' : 'Local / PWA'}</strong></div>
+            <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
           </div>
         </div>
 
@@ -2101,6 +2106,18 @@ export class ModalManager {
           ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no registras operaciones cerradas.</div>`}
         </div>
 
+        <div class="ad-section">
+          <div class="ad-section-title">5. Nodo Índice Global UFI (Federación)</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
+            <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
+              <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
+              <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
+            </label>
+            <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+          </div>
+        </div>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar 5 USDT/USDC</button>
           <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
@@ -2109,6 +2126,14 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('ufi-sync-now-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const nodeUrl = String(document.getElementById('ufi-node-url-inp')?.value || '').trim();
+      const autoPublish = Boolean(document.getElementById('ufi-autopublish-chk')?.checked);
+      await this.onSyncUfiNode?.({ nodeUrl, autoPublish });
+      this.render();
+    });
 
     document.getElementById('comm-topup-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
