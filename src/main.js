@@ -728,20 +728,50 @@ const aiQueue = new AiVisionQueue({
       .sort((a, b) => b.peso - a.peso)
       .slice(0, 180);
 
-    const byDim = classifyAtomicTagsByDimension(mergedTags, geoTerms, []);
+    const fallbackByDim = classifyAtomicTagsByDimension(mergedTags, geoTerms, []);
+    const aiDimsTags = aiRes.aiDimensionsTags || {};
+    const uniq = (arr) => Array.from(new Set((arr || []).filter(Boolean)));
+    const byDim = {
+      ...fallbackByDim,
+      social: uniq([...(aiDimsTags.social || []), ...(fallbackByDim.social || [])]),
+      artistica: uniq([...(aiDimsTags.artistica || []), ...(fallbackByDim.artistica || [])]),
+      cultural: uniq([...(aiDimsTags.cultural || []), ...(fallbackByDim.cultural || [])])
+    };
 
     const prevDims = item.dimensions || {};
     const aiDims = aiRes.dimensions || {};
     const blend = (a, b) => Number((0.7 * (Number(a) || 0) + 0.3 * (Number(b) || 0)).toFixed(2));
     const tecnicaVal = Number((prevDims.tecnica ?? aiDims.tecnica ?? 0.5).toFixed(2));
+    const controlVal = Number(Math.max(
+      Number(prevDims.control ?? 0),
+      Number(aiDims.control ?? 0),
+      aiRes.isSensitiveDocument ? 0.65 : 0
+    ).toFixed(2));
     const nextDims = {
       social: blend(aiDims.social, prevDims.social),
       tecnica: tecnicaVal,
       artistica: blend(aiDims.artistica, prevDims.artistica),
       comercial: blend(aiDims.comercial, prevDims.comercial),
       cultural: blend(aiDims.cultural, prevDims.cultural),
-      control: Number(Math.max(Number(prevDims.control ?? 0), Number(aiDims.control ?? 0)).toFixed(2))
+      control: controlVal
     };
+
+    // Salvaguarda automática de menores: degrada geografía a nivel país/macro amplio
+    let nextGeo = item.geografia;
+    if (aiRes.containsMinor && item.geografia?.macro) {
+      nextGeo = {
+        ...item.geografia,
+        geoExact: null,
+        macro: {
+          ...item.geografia.macro,
+          ciudad: null,
+          sector: null,
+          lat: null,
+          lng: null,
+          privacyDegraded: 'minor_guard'
+        }
+      };
+    }
 
     const weightedSum = 0.15 * nextDims.social + 0.25 * nextDims.tecnica + 0.25 * nextDims.artistica + 0.15 * nextDims.comercial + 0.20 * nextDims.cultural;
     const rawOmega = weightedSum - 2.0 * nextDims.control;
@@ -756,9 +786,11 @@ const aiQueue = new AiVisionQueue({
       atomicTagsByDimension: byDim,
       atomicTagsCount: mergedTags.length,
       dimensions: nextDims,
+      geografia: nextGeo,
       omega,
       jpk,
       vfUsd,
+      available: controlVal <= 0.5 && omega > 0,
       exclusiveLocked,
       licenses: {
         total: { priceUsd: vfUsd, available: !exclusiveLocked },
@@ -771,7 +803,9 @@ const aiQueue = new AiVisionQueue({
         aiModel: aiRes.model,
         aiDescription: aiRes.description || '',
         aiIndustries: Array.isArray(aiRes.industries) ? aiRes.industries : [],
-        mediaType: aiRes.mediaType || ''
+        mediaType: aiRes.mediaType || '',
+        containsMinor: Boolean(aiRes.containsMinor),
+        isSensitiveDocument: Boolean(aiRes.isSensitiveDocument)
       }
     });
     updated.isUserUpload = true;

@@ -11,31 +11,47 @@ const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const DEFAULT_INTERVAL_MS = 4200;
 
-export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.0).
-Examina la imagen (fotografía, ilustración, gráfico o documento) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
+export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.1).
+Examina la imagen (fotografía, ilustración, gráfico, documento, captura o imagen generada por IA) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
+
+Objetivo principal: generar etiquetas atómicas de MÁXIMA UTILIDAD PARA BÚSQUEDA HUMANA. Piensa en todas las palabras concretas que cualquier persona escribiría para encontrar esta imagen.
 
 Directrices mandatorias:
 1. Todo el contenido debe estar en idioma español.
-2. Términos atómicos simples: cada "termino" debe ser una ÚNICA palabra en minúsculas, sin tildes, sin espacios, sin guiones ni guiones bajos. Sustantivos en singular y verbos en infinitivo.
-3. PROHIBIDO usar palabras genéricas de relleno o vacías: nunca devuelvas "escena", "entorno", "superficie", "forma", "objeto", "objetos", "atencion", "protagonista", "presencia", "frescura", "pureza", "amplitud", "riqueza", "uniforme", "estabilidad", "bonito", "hermoso", "increible".
+2. Términos atómicos simples: cada "termino" debe ser una ÚNICA palabra en minúsculas, sin tildes, sin espacios, sin guiones ni guiones bajos. Sustantivos en singular; acciones en infinitivo o participio común (ej. sonreir, saludar, sentado, caminar).
+3. PROHIBIDO usar palabras genéricas de relleno o vacías: nunca devuelvas "escena", "entorno", "superficie", "forma", "objeto", "objetos", "atencion", "protagonista", "presencia", "frescura", "pureza", "amplitud", "riqueza", "uniforme", "estabilidad", "bonito", "hermoso", "increible", "elemento", "ambiente", "espacio".
 4. Clasificación directa y precisa:
-   - "tipo_medio": fotografia | ilustracion | grafico | documento | captura (no llames fotografia a un dibujo).
-   - "social": realiza un INVENTARIO VISUAL EXHAUSTIVO (12 a 30 palabras únicas) cubriendo 4 capas: (1) recinto/lugar visible (bano, cocina, dormitorio, etc.), (2) cada objeto y aparato visible principal y secundario (sanitario, lavamanos, grifo, toalla, espejo, papel, puerta, ventana, tuberia, hombre, lentes, barba, etc.), (3) materiales y acabados observables (ceramica, granito, vidrio, bloque, madera, metal), (4) sinónimos atómicos de búsqueda (ej. sanitario y wc; lavamanos y lavabo), acciones en infinitivo y texto visible (OCR). Prohibido resumir con palabras genéricas (ambiente, espacio, escena, entorno).
-   - "artistica": estilo visual, técnica gráfica/pictórica, emoción/atmósfera y paleta cromática real (ej. puntillismo, trazo, minimalista, monocromo, blanco, negro, gris, calma, dramatismo).
-   - "cultural": solo si hay lugar, arquitectura o tradición identificable.
+   - "tipo_medio": fotografia | ilustracion | grafico | documento | captura | generada_ia (distingue claramente una foto real de una ilustración, captura de pantalla o imagen generada por IA).
+   - "social": realiza un INVENTARIO VISUAL EXHAUSTIVO orientado a búsqueda (18 a 38 palabras únicas) cubriendo OBLIGATORIAMENTE estas 6 capas:
+     (1) Sujetos, partes visibles y rasgos físicos/vestimenta sin identificar a nadie (ej. hombre, mujer, nino, nina, mayor, mano, barba, cana, lentes, camisa, sueter).
+     (2) Cada objeto, alimento, vehículo o elemento en primer plano, plano medio y fondo o detrás de ventanas/reflejos (ej. mesa, taza, plato, pan, cafe, ventana, camioneta, auto, reflejo, arbol, poste, casa, perro).
+     (3) Materiales, texturas y acabados observables (ej. vidrio, metal, madera, ceramica, granito, tela, concreto).
+     (4) Acciones, gestos y posturas visibles (ej. sonreir, saludar, sentado, conversar, desayunar, mirar, posar, trabajar).
+     (5) Recinto, contexto social y sinónimos naturales de búsqueda (ej. cafeteria, restaurante, reunion, familia, amigo, desayuno, bano, cocina, oficina, calle, playa).
+     (6) Texto visible relevante (OCR en palabras simples).
+   - "artistica": estilo visual, técnica, encuadre, luz, atmósfera y colores reales predominantes (ej. retrato, selfie, calido, contraste, natural, blanco, negro, verde, marron).
+   - "cultural": solo si hay lugar, arquitectura, patrimonio o tradición identificable.
+   - "detalles_perifericos": 4 a 10 detalles secundarios del fondo o reflejos que también sirvan para buscar (ej. camioneta, reflejo, azucarero, boligrafo, marco).
    - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
-5. Prohibido alucinar GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
-6. Dimensiones propuestas en [0.0, 1.0]: social, tecnica, artistica, comercial, cultural, opond (0.0 = legítimo).
+5. Seguridad y privacidad obligatorias:
+   - "contiene_menor": true si aparecen niños, niñas o menores de edad claramente visibles; false en caso contrario.
+   - "es_documento_sensible": true si la imagen muestra una cédula de identidad, DNI, pasaporte, licencia de conducir, tarjeta bancaria o documento personal privado; si es true, eleva "opond" a >= 0.65.
+6. Prohibido alucinar GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
+7. Dimensiones propuestas en [0.0, 1.0]: social, tecnica, artistica, comercial, cultural, opond (0.0 = legítimo).
 
 Esquema JSON exacto:
 {
-  "tipo_medio": "fotografia | ilustracion | grafico | documento | captura",
+  "tipo_medio": "fotografia | ilustracion | grafico | documento | captura | generada_ia",
+  "privacidad": {
+    "contiene_menor": false,
+    "es_documento_sensible": false
+  },
   "observacion": {
     "descripcion_literal": "Descripción concisa en español de lo que realmente se ve.",
     "social": [{ "termino": "palabra", "peso": 0.95 }],
     "artistica": [{ "termino": "palabra", "peso": 0.80 }],
     "cultural": [{ "termino": "palabra", "peso": 0.60 }],
-    "detalles_perifericos": [{ "termino": "palabra", "peso": 0.35 }],
+    "detalles_perifericos": [{ "termino": "palabra", "peso": 0.45 }],
     "industrias_comerciales": ["Industria 1", "Industria 2"]
   },
   "dimensiones_propuestas": {
@@ -119,14 +135,14 @@ export function parseAiVisionPayload(rawJson) {
     }
   };
 
-  // Compatibilidad con esquema v2.0 (social/artistica/cultural) y v1.1 (sujetos_principales/entorno_y_fondo)
+  // Compatibilidad con esquema v2.1 / v2.0 (social/artistica/cultural) y v1.1 (sujetos_principales/entorno_y_fondo)
   pushAtomicTags(tagMap, data?.tipo_medio, 0.82);
   pushDim('social', obs.social, 0.92);
   pushDim('artistica', obs.artistica, 0.78);
   pushDim('cultural', obs.cultural, 0.70);
   pushDim('social', obs.sujetos_principales, 0.92);
   pushDim('social', obs.entorno_y_fondo, 0.65);
-  pushAtomicTags(tagMap, obs.detalles_perifericos, 0.38);
+  pushDim('social', obs.detalles_perifericos, 0.48);
 
   const atr = obs.atributos_tecnicos || {};
   pushAtomicTags(tagMap, atr.tipo_plano, 0.55);
@@ -149,11 +165,16 @@ export function parseAiVisionPayload(rawJson) {
     : [];
 
   const dp = data?.dimensiones_propuestas || {};
+  const priv = data?.privacidad || {};
   const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+  const containsMinor = Boolean(priv.contiene_menor) || byDimRaw.social.some((t) => t === 'nino' || t === 'nina' || t === 'bebe' || t === 'infante');
+  const isSensitiveDocument = Boolean(priv.es_documento_sensible) || byDimRaw.social.some((t) => t === 'cedula' || t === 'pasaporte' || t === 'dni');
 
   return {
     mediaType: normalizeAtomicTermLocal(data?.tipo_medio || ''),
     description: String(obs.descripcion_literal || '').trim(),
+    containsMinor,
+    isSensitiveDocument,
     tags,
     aiDimensionsTags: byDimRaw,
     industries,
@@ -163,7 +184,7 @@ export function parseAiVisionPayload(rawJson) {
       artistica: clamp01(dp.artistica),
       comercial: clamp01(dp.comercial),
       cultural: clamp01(dp.cultural),
-      control: clamp01(dp.opond ?? dp.control)
+      control: Math.max(clamp01(dp.opond ?? dp.control), isSensitiveDocument ? 0.65 : 0)
     },
     geografiaMacro: data?.geografia?.macro || null
   };
