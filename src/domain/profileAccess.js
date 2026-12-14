@@ -18,6 +18,38 @@ export const PROFILE_LABELS = Object.freeze({
 
 export const PROFILE_VERIFY_KEY = 'joubipick_profile_verification_v1';
 export const PROFILE_TEST_MODE_KEY = 'joubipick_profile_test_mode_v1';
+export const GOVERNANCE_ROLE_KEY = 'joubipick_governance_role_v1';
+
+export const GOVERNANCE_ROLES = Object.freeze({
+  USER: 'USER',
+  AUDITOR: 'AUDITOR',
+  ADMIN: 'ADMIN'
+});
+
+export function getGovernanceRole() {
+  try {
+    if (typeof localStorage === 'undefined') return GOVERNANCE_ROLES.USER;
+    const raw = String(localStorage.getItem(GOVERNANCE_ROLE_KEY) || '').toUpperCase();
+    if (raw === GOVERNANCE_ROLES.ADMIN || raw === GOVERNANCE_ROLES.AUDITOR) return raw;
+  } catch {}
+  return GOVERNANCE_ROLES.USER;
+}
+
+export function setGovernanceRole(role) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const norm = String(role || '').toUpperCase();
+    const valid = (norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR)
+      ? norm
+      : GOVERNANCE_ROLES.USER;
+    localStorage.setItem(GOVERNANCE_ROLE_KEY, valid);
+  } catch {}
+}
+
+export function canDownloadIntroSlides(role = getGovernanceRole()) {
+  const norm = String(role || '').toUpperCase();
+  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+}
 
 /**
  * Definición de permisos por función:
@@ -37,7 +69,8 @@ export const FEATURE_POLICY = Object.freeze({
   iduCertificates: { minProfile: 'PP', restrictedMode: 'lock', label: 'Certificados criptográficos de autenticidad IDU' },
   billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
   ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
-  scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' }
+  scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' },
+  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' }
 });
 
 export function hasProfileRank(currentProfile, minProfile = 'PI') {
@@ -46,13 +79,23 @@ export function hasProfileRank(currentProfile, minProfile = 'PI') {
   return cur >= req;
 }
 
-export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = false } = {}) {
+export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = false, governanceRole = getGovernanceRole() } = {}) {
   if (featureId === 'anyAdDetail' && isOwnItem) {
     return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
   }
   const rule = FEATURE_POLICY[featureId];
   if (!rule) {
     return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
+  }
+  if (Array.isArray(rule.requiredGovernanceRoles) && rule.requiredGovernanceRoles.length > 0) {
+    const allowed = rule.requiredGovernanceRoles.includes(String(governanceRole || '').toUpperCase());
+    return {
+      allowed,
+      visible: allowed || rule.restrictedMode !== 'hide',
+      minProfile: rule.minProfile,
+      restrictedMode: rule.restrictedMode,
+      label: rule.label || featureId
+    };
   }
   const allowed = hasProfileRank(currentProfile, rule.minProfile);
   const visible = allowed || rule.restrictedMode !== 'hide';

@@ -25,11 +25,15 @@ import {
 import {
   PROFILE_RANK,
   PROFILE_LABELS,
+  GOVERNANCE_ROLES,
   evaluateFeatureAccess,
   getProfileVerificationState,
   saveProfileVerification,
   isProfileTestModeEnabled,
-  setProfileTestMode
+  setProfileTestMode,
+  getGovernanceRole,
+  setGovernanceRole,
+  canDownloadIntroSlides
 } from '../domain/profileAccess.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 
@@ -1369,6 +1373,29 @@ export class ModalManager {
               row.appendChild(chip);
             });
             body.appendChild(row);
+
+            const govRow = document.createElement('div');
+            govRow.className = 'tag-cloud';
+            govRow.style.marginTop = '6px';
+            const curGov = getGovernanceRole();
+            [
+              { key: GOVERNANCE_ROLES.USER, label: 'Rol: Estándar' },
+              { key: GOVERNANCE_ROLES.AUDITOR, label: 'Rol: Auditor' },
+              { key: GOVERNANCE_ROLES.ADMIN, label: 'Rol: Administrador' }
+            ].forEach((r) => {
+              const gChip = document.createElement('button');
+              gChip.type = 'button';
+              gChip.className = 'pick-chip' + (curGov === r.key ? ' active' : '');
+              gChip.textContent = r.label;
+              gChip.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                setGovernanceRole(r.key);
+                this.onShowToast?.(`Rol de gobernanza: ${r.label}`);
+                this.render();
+              });
+              govRow.appendChild(gChip);
+            });
+            body.appendChild(govRow);
           }
 
           const testToggle = document.createElement('label');
@@ -2450,7 +2477,7 @@ export class ModalManager {
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;">▶ Ver presentación (6 diapos.)</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="flex:1;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>
+          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="flex:1;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>` : ''}
         </div>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>

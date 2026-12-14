@@ -3,8 +3,20 @@ import assert from 'node:assert/strict';
 import {
   evaluateFeatureAccess,
   saveProfileVerification,
-  getProfileVerificationState
+  getProfileVerificationState,
+  canDownloadIntroSlides
 } from '../src/domain/profileAccess.js';
+
+test('Descarga de diapositivas PNG: exclusiva de Administrador y Auditor', () => {
+  assert.equal(canDownloadIntroSlides('USER'), false);
+  assert.equal(canDownloadIntroSlides(''), false);
+  assert.equal(canDownloadIntroSlides('AUDITOR'), true);
+  assert.equal(canDownloadIntroSlides('ADMIN'), true);
+
+  assert.equal(evaluateFeatureAccess('PP', 'downloadIntroSlides', { governanceRole: 'USER' }).visible, false);
+  assert.equal(evaluateFeatureAccess('PI', 'downloadIntroSlides', { governanceRole: 'AUDITOR' }).allowed, true);
+  assert.equal(evaluateFeatureAccess('PI', 'downloadIntroSlides', { governanceRole: 'ADMIN' }).allowed, true);
+});
 
 test('Matriz de perfiles (Opción A Híbrida): PI cómodo para explorar/comprar pero sin herramientas operativas', () => {
   // PI puede explorar, comprar JPK y ver Análisis AD de sus propias fotos

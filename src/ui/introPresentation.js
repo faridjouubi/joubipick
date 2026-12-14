@@ -5,6 +5,8 @@
  * tipografía Outfit + Plus Jakarta Sans, íconos circulares planos y colores sólidos (cero degradados).
  */
 
+import { canDownloadIntroSlides } from '../domain/profileAccess.js';
+
 const INTRO_SEEN_KEY = 'joubipick_intro_seen_v1';
 
 export const INTRO_SLIDES = Object.freeze([
@@ -410,9 +412,11 @@ export class IntroPresentationPlayer {
             <button type="button" id="intro-start-btn" style="width:100%;padding:12px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.88rem;cursor:pointer;">
               Explorar JoubiPick →
             </button>
-            <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.75rem;cursor:pointer;">
-              ⬇ Descargar las 6 diapositivas PNG (9:16 · 1080×1920)
-            </button>
+            ${canDownloadIntroSlides() ? `
+              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.75rem;cursor:pointer;">
+                ⬇ Descargar las 6 diapositivas PNG (9:16 · 1080×1920)
+              </button>
+            ` : ''}
           ` : `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <button type="button" id="intro-prev-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;${this.index === 0 ? 'opacity:0.4;' : ''}">‹ Anterior</button>
