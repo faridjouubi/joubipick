@@ -1673,7 +1673,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         file,
         selectedLocation,
         locationAuthorized: currentConsent?.locationGeo !== false,
-        allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext)
+        allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext),
+        allowDeviceGpsFallback: fromCamera
       })
     ]);
     const deterministicId = fileHash ? deriveDeterministicIdu(fileHash) : null;

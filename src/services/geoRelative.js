@@ -306,7 +306,13 @@ export function inferTimezoneMacro() {
  * Resuelve la ubicación relativa (geoMacro) combinando EXIF de imagen, GPS del dispositivo,
  * selección de mapa o zona horaria del dispositivo. Nunca almacena ni devuelve geoExact.
  */
-export async function resolveRelativeLocation({ file = null, selectedLocation = null, locationAuthorized = true, allowPrompt = false } = {}) {
+export async function resolveRelativeLocation({
+  file = null,
+  selectedLocation = null,
+  locationAuthorized = true,
+  allowPrompt = false,
+  allowDeviceGpsFallback = false
+} = {}) {
   if (locationAuthorized) {
     const exifGps = file ? await extractExifGpsFromFile(file) : null;
     if (exifGps) {
@@ -314,10 +320,12 @@ export async function resolveRelativeLocation({ file = null, selectedLocation = 
       return { macro: { ...macro, source: 'exif_imagen' }, es_espacio_publico: true };
     }
 
-    const devGps = await getDeviceCoordinates({ allowPrompt });
-    if (devGps) {
-      const macro = await reverseMacroGeocode(devGps.lat, devGps.lng);
-      return { macro: { ...macro, source: 'gps_dispositivo' }, es_espacio_publico: true };
+    if (allowDeviceGpsFallback) {
+      const devGps = await getDeviceCoordinates({ allowPrompt });
+      if (devGps) {
+        const macro = await reverseMacroGeocode(devGps.lat, devGps.lng);
+        return { macro: { ...macro, source: 'gps_dispositivo' }, es_espacio_publico: true };
+      }
     }
   }
 
@@ -331,6 +339,22 @@ export async function resolveRelativeLocation({ file = null, selectedLocation = 
         lat: roundMacroCoord(selectedLocation.lat),
         lng: roundMacroCoord(selectedLocation.lng),
         source: 'mapa_usuario'
+      },
+      es_espacio_publico: true
+    };
+  }
+
+  // Archivos sin EXIF propio (p. ej. IA, capturas o descargas): no heredan GPS del dispositivo
+  if (!allowDeviceGpsFallback) {
+    return {
+      macro: {
+        pais: null,
+        region: null,
+        ciudad: null,
+        sector: null,
+        lat: null,
+        lng: null,
+        source: 'sin_gps_propio'
       },
       es_espacio_publico: true
     };

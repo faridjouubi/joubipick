@@ -514,17 +514,18 @@ export class Canvas {
     const src = item?.sourceMetadata || {};
     const macro = item?.geografia?.macro || {};
     const geoSrc = String(macro.source || '');
-    const hasRealGps = geoSrc === 'gps_dispositivo' || geoSrc === 'exif_imagen';
-    const isCamera = Boolean(src.fromCamera) || src.sourceChannel === 'camera';
+    const hasOwnExifGps = geoSrc === 'exif_imagen';
+    const isLiveCamera = Boolean(src.fromCamera);
+    const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
     const capturedMs = Number(src.capturedTimestampMs) || Date.parse(String(src.capturedOrIngestedDate || '')) || 0;
     const isPostInstall = capturedMs > 0 && capturedMs >= (this.getVaultInstalledMs() - 60000);
 
-    // 1. Amarillo: cámara reciente post-instalación + GPS
-    if (isCamera && hasRealGps && isPostInstall) {
+    // 1. Amarillo: captura en vivo con cámara post-instalación + GPS
+    if (hasLiveCameraGps && isPostInstall) {
       return { stroke: '#F5B400', width: 1.7 };
     }
-    // 2. Rojo: ubicada con GPS real (EXIF / dispositivo)
-    if (hasRealGps) {
+    // 2. Rojo: únicamente imágenes con GPS propio incrustado en el archivo (EXIF)
+    if (hasOwnExifGps) {
       return { stroke: '#D93025', width: 1.5 };
     }
     // 3. Púrpura: participante en Evento / Concurso / Misión
