@@ -194,16 +194,15 @@ export class Canvas {
     const colMin = Math.floor(minWX / MOSAIC_STEP_X) - 1;
     const colMax = Math.ceil(maxWX / MOSAIC_STEP_X) + 1;
 
-    const isMaxZoomOut = zoom <= 0.46;
     const tiles = [];
     for (let row = rowMin; row <= rowMax; row++) {
       for (let col = colMin; col <= colMax; col++) {
         const idx = pickSemanticTileIndex(row, col, this.seedCount, pool.length);
         const src = pool[idx];
         const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
-        // En zoom-out máximo (8x13), reserva una celda espaciada para acceso directo comercial
-        const isPromoCandidate = isMaxZoomOut
-          && (((row % 16) + 16) % 16 === 3)
+        // Valla publicitaria / enlace comercial fija en la malla a cualquier nivel de zoom
+        // (nunca ocupa el foco inicial 0,0 y render() garantiza máximo 1 visible en pantalla)
+        const isPromoCandidate = (((row % 16) + 16) % 16 === 3)
           && (((col % 12) + 12) % 12 === 2);
 
         tiles.push({
