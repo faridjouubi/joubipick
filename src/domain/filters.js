@@ -243,8 +243,8 @@ export function pickSemanticTileIndex(row, col, seedCount, poolLength) {
   return rank[v];
 }
 
-export const MOSAIC_STEP_X = 170;
-export const MOSAIC_STEP_Y = 136;
+export const MOSAIC_STEP_X = 142;
+export const MOSAIC_STEP_Y = 112;
 
 /**
  * Calcula las coordenadas dispersas y rotación sutil de una celda `(row, col)`

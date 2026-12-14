@@ -194,19 +194,25 @@ export class Canvas {
     const colMin = Math.floor(minWX / MOSAIC_STEP_X) - 1;
     const colMax = Math.ceil(maxWX / MOSAIC_STEP_X) + 1;
 
+    const isMaxZoomOut = zoom <= 0.46;
     const tiles = [];
     for (let row = rowMin; row <= rowMax; row++) {
       for (let col = colMin; col <= colMax; col++) {
         const idx = pickSemanticTileIndex(row, col, this.seedCount, pool.length);
         const src = pool[idx];
         const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
+        // En zoom-out máximo (8x13), reserva una celda espaciada para acceso directo comercial
+        const isPromoCandidate = isMaxZoomOut
+          && (((row % 16) + 16) % 16 === 3)
+          && (((col % 12) + 12) % 12 === 2);
 
         tiles.push({
           ...src,
           tileKey: `${src.id}_${row}_${col}`,
           x,
           y,
-          rot: (src.rot || 0) + jitterRot
+          rot: isPromoCandidate ? 0 : (src.rot || 0) + jitterRot,
+          isCommercialSlot: isPromoCandidate
         });
       }
     }
@@ -227,13 +233,13 @@ export class Canvas {
     let sx = rawSx;
     let sy = rawSy;
     if (rawDist > 1) {
-      const lensZone = Math.min(1, rawDist / (240 * camera.zoom));
-      const push = 42 * Math.sin(lensZone * Math.PI) * (1 - normDist * 0.45) * camera.zoom;
+      const lensZone = Math.min(1, rawDist / (245 * camera.zoom));
+      const push = 52 * Math.sin(lensZone * Math.PI) * (1 - normDist * 0.42) * camera.zoom;
       sx += ((rawSx - cx) / rawDist) * push;
       sy += ((rawSy - cy) / rawDist) * push;
     }
 
-    const scale = (0.94 + 0.52 * focalPower) * camera.zoom;
+    const scale = (0.96 + 0.78 * focalPower) * camera.zoom;
     const { baseW, baseH } = this.getCardBaseDimensions(item);
     return {
       sx,
@@ -472,6 +478,19 @@ export class Canvas {
 
     visible.sort((a, b) => b.dist - a.dist);
 
+    // Garantía estricta: en zoom-out máximo nunca se muestran 2 accesos comerciales a la vez en pantalla
+    let promoRenderedInViewport = false;
+    for (const entry of visible) {
+      if (entry.item.isCommercialSlot) {
+        const insideScreen = entry.sx >= 0 && entry.sx <= width && entry.sy >= 0 && entry.sy <= height;
+        if (insideScreen && !promoRenderedInViewport) {
+          promoRenderedInViewport = true;
+        } else {
+          entry.item.isCommercialSlot = false;
+        }
+      }
+    }
+
     for (const { item, sx, sy, normDist, w, h } of visible) {
       const halfW = w / 2;
       const halfH = h / 2;
@@ -480,7 +499,31 @@ export class Canvas {
 
       ctx.save();
       ctx.translate(sx, sy);
-      ctx.rotate(isFocal ? 0 : (item.rot || 0));
+      ctx.rotate(isFocal || item.isCommercialSlot ? 0 : (item.rot || 0));
+
+      if (item.isCommercialSlot) {
+        const grad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
+        grad.addColorStop(0, '#0B57D0');
+        grad.addColorStop(1, '#137333');
+        ctx.beginPath();
+        ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.font = `700 ${Math.max(7, Math.round(w * 0.13))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+        ctx.fillText('JPK · UFI', 0, -h * 0.08);
+        ctx.font = `600 ${Math.max(6, Math.round(w * 0.105))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
+        ctx.fillStyle = '#D3E3FD';
+        ctx.fillText('Comercial ↗', 0, h * 0.18);
+        ctx.textAlign = 'left';
+        ctx.restore();
+        continue;
+      }
 
       // Sombra vectorial ligera (sin shadowBlur CPU) para 60 FPS fluidos en móvil
       ctx.fillStyle = isFocal ? 'rgba(11, 87, 208, 0.14)' : 'rgba(60, 64, 67, 0.08)';

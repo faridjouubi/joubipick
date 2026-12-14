@@ -442,12 +442,52 @@ export class MapExplorer {
       }
     }
 
+    // Registro de cajas en pantalla para colapsar etiquetas superpuestas a puntos de color
+    const placedBoxes = [];
+    const overlapsExisting = (pt, w, h) => {
+      const halfW = w / 2;
+      const halfH = h / 2;
+      for (const b of placedBoxes) {
+        if (Math.abs(pt.x - b.x) < (halfW + b.halfW + 6) && Math.abs(pt.y - b.y) < (halfH + b.halfH + 4)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const eventColorFor = (evt) => {
+      const k = String(evt?.kind || '').toLowerCase();
+      if (k.includes('concurso')) return '#9334E6';
+      if (k.includes('mision') || k.includes('misión')) return '#137333';
+      if (k.includes('promo') || k.includes('comercial')) return '#D93025';
+      return '#EA8600';
+    };
+
     if (showCc) {
       this.atlasCollections.forEach((col) => {
         const lat = Number(col.macro?.lat);
         const lng = Number(col.macro?.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
+        const pt = this.map ? this.map.latLngToContainerPoint([lat, lng]) : null;
+        const shouldCollapse = !pt || zoom <= 5 || overlapsExisting(pt, 140, 28);
+        if (shouldCollapse) {
+          const dot = L.circleMarker([lat, lng], {
+            radius: 6.5,
+            color: '#FFFFFF',
+            weight: 2,
+            fillColor: '#0B57D0',
+            fillOpacity: 0.96
+          });
+          dot.bindTooltip(`CC · ${col.title.replace(/^CC · /, '')}`, { direction: 'top', opacity: 0.92 });
+          dot.on('click', (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            this.showAtlasDetail({ kind: 'CC', data: col });
+          });
+          dot.addTo(this.atlasLayer);
+          return;
+        }
+
+        placedBoxes.push({ x: pt.x, y: pt.y, halfW: 70, halfH: 14 });
         const icon = L.divIcon({
           className: 'atlas-marker-wrap',
           html: `<div class="atlas-pill-marker is-cc">CC · ${col.title.replace(/^CC · /, '')}</div>`,
@@ -469,6 +509,27 @@ export class MapExplorer {
         const lng = Number(evt.macro?.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
+        const pt = this.map ? this.map.latLngToContainerPoint([lat, lng]) : null;
+        const shouldCollapse = !pt || zoom <= 6 || overlapsExisting(pt, 124, 28);
+        if (shouldCollapse) {
+          const fillColor = eventColorFor(evt);
+          const dot = L.circleMarker([lat, lng], {
+            radius: 6.5,
+            color: '#FFFFFF',
+            weight: 2,
+            fillColor,
+            fillOpacity: 0.96
+          });
+          dot.bindTooltip(`${evt.organizerRole || 'PE'} · ${evt.kind || 'Evento'}`, { direction: 'top', opacity: 0.92 });
+          dot.on('click', (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            this.showAtlasDetail({ kind: 'EVENT', data: evt });
+          });
+          dot.addTo(this.atlasLayer);
+          return;
+        }
+
+        placedBoxes.push({ x: pt.x, y: pt.y, halfW: 62, halfH: 14 });
         const icon = L.divIcon({
           className: 'atlas-marker-wrap',
           html: `<div class="atlas-pill-marker is-event">${evt.organizerRole} · ${evt.kind}</div>`,

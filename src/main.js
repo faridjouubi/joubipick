@@ -73,6 +73,7 @@ const screenEl = document.getElementById('screen');
 const splashEl = document.getElementById('splash-screen');
 const viewportEl = document.getElementById('canvas-container');
 const atlasFabEl = document.getElementById('atlas-fab');
+const cameraFabEl = document.getElementById('camera-fab');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -1151,10 +1152,23 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
   onShowToast: showToast
 });
 
+function syncCameraFabPosition() {
+  if (!atlasFabEl || !cameraFabEl) return;
+  const left = atlasFabEl.offsetLeft || 12;
+  const top = atlasFabEl.offsetTop || 12;
+  cameraFabEl.style.left = `${left}px`;
+  cameraFabEl.style.top = `${top + 46}px`;
+}
+
 function syncAtlasFabVisibility() {
   if (!atlasFabEl) return;
-  const hide = modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
+  // Siempre visibles en cualquier vista del mosaico; solo se ocultan si el Atlas está abierto o durante el splash
+  const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
   atlasFabEl.classList.toggle('is-hidden', hide);
+  if (cameraFabEl) {
+    cameraFabEl.classList.toggle('is-hidden', hide);
+    syncCameraFabPosition();
+  }
 }
 
 function openAtlasMode() {
@@ -1198,6 +1212,7 @@ function initDraggableAtlasFab() {
       const clamped = clampPosition(saved.left, saved.top);
       atlasFabEl.style.left = `${clamped.left}px`;
       atlasFabEl.style.top = `${clamped.top}px`;
+      syncCameraFabPosition();
     }
   } catch {}
 
@@ -1225,6 +1240,7 @@ function initDraggableAtlasFab() {
     const clamped = clampPosition(startOffset.left + dx, startOffset.top + dy);
     atlasFabEl.style.left = `${clamped.left}px`;
     atlasFabEl.style.top = `${clamped.top}px`;
+    syncCameraFabPosition();
   });
 
   const finishDrag = (e) => {
@@ -1257,7 +1273,10 @@ initDraggableAtlasFab();
 
 const canvas = new Canvas(
   viewportEl,
-  (clickedItem) => modals.open('6d', null, clickedItem),
+  (clickedItem) => {
+    if (clickedItem?.isCommercialSlot) modals.open('commercial');
+    else modals.open('6d', null, clickedItem);
+  },
   {
     isInteractionBlocked: () => modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done'),
     onCameraChange: () => scheduleSaveSession()
@@ -1421,8 +1440,14 @@ document.getElementById('btn-top-profile')?.addEventListener('click', () => {
 });
 document.getElementById('btn-bottom-menu')?.addEventListener('click', () => {
   mapExplorer.close();
-  modals.open('menu');
+  modals.open('menuBottom');
   syncAtlasFabVisibility();
+});
+cameraFabEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mapExplorer.close();
+  modals.close();
+  cameraPickerEl?.click();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   mapExplorer.close();

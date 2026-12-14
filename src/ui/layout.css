@@ -278,6 +278,17 @@ body {
   pointer-events: none;
 }
 
+.camera-fab {
+  top: 58px;
+  left: 12px;
+  background: #137333;
+  cursor: pointer;
+}
+
+.camera-fab:hover {
+  background: #0d652d;
+}
+
 .canvas-element {
   position: absolute;
   inset: 0;

@@ -232,6 +232,9 @@ export class ModalManager {
   render() {
     this.floatingLayer.innerHTML = '';
     if (this.activeOverlay === 'menu') this.renderMenuOverlay();
+    else if (this.activeOverlay === 'menuBottom') this.renderBottomMenuOverlay();
+    else if (this.activeOverlay === 'commercial') this.renderCommercialModuleOverlay();
+    else if (this.activeOverlay === 'eventsConfig') this.renderEventsConfigOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
@@ -241,6 +244,14 @@ export class ModalManager {
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
     else if (this.activeOverlay === '6d') this.render6DOverlay();
     else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
+  }
+
+  getProfileDisplayName() {
+    try {
+      const saved = String(localStorage.getItem('joubipick_profile_name') || '').trim();
+      if (saved) return saved;
+    } catch {}
+    return this.userProfile === 'PE' ? 'Entidad' : 'Usuario';
   }
 
   renderVaultOverlay() {
@@ -887,8 +898,15 @@ export class ModalManager {
     const usageDetail = `${fmtSize(usedBytes)} de ${fmtSize(quotaBytes)}`;
     const planText = PROFILE_LABELS[this.userProfile] || 'JoubiPick Inicial (PI)';
 
+    const greetingText = this.userProfile === 'PI'
+      ? 'Hola, Bienvenido'
+      : `Hola, ${this.escAttr(this.getProfileDisplayName())}`;
+
     stack.innerHTML = `
-      <div class="g1-greeting">Hola, perfil ${this.userProfile}</div>
+      <div class="g1-greeting" style="display:flex;align-items:center;justify-content:center;gap:8px;">
+        <span>${greetingText}</span>
+        ${this.userProfile !== 'PI' ? '<button type="button" class="g1-link-btn" id="g1-edit-name-btn" style="font-size:0.72rem;">Editar</button>' : ''}
+      </div>
 
       <div class="g1-hero-card">
         <div class="g1-hero-top">
@@ -938,6 +956,14 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
 
+    document.getElementById('g1-edit-name-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = window.prompt('Nombre de usuario para tu perfil:', this.getProfileDisplayName());
+      if (next && next.trim()) {
+        try { localStorage.setItem('joubipick_profile_name', next.trim()); } catch {}
+        this.render();
+      }
+    });
     document.getElementById('g1-upgrade-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('menu', 'config');
@@ -1869,16 +1895,16 @@ export class ModalManager {
         <div class="lic-row-pdf">
           ${!exclLocked ? `
           <button type="button" class="lic-btn-pdf" data-type="total">
-            <span class="lic-type-pdf">Exclusiva</span>
+            <span class="lic-type-pdf">Licencia comercial exclusiva</span>
             <span class="lic-price-pdf">$${totalPrice.toFixed(2)}</span>
           </button>
           ` : ''}
           <button type="button" class="lic-btn-pdf" data-type="parcial">
-            <span class="lic-type-pdf">Compartida (9%)</span>
+            <span class="lic-type-pdf">Licencia comercial compartida</span>
             <span class="lic-price-pdf">$${parcialPrice.toFixed(2)}</span>
           </button>
           <button type="button" class="lic-btn-pdf" data-type="contemplativa">
-            <span class="lic-type-pdf">Recreativa</span>
+            <span class="lic-type-pdf">Licencia recreativa</span>
             <span class="lic-price-pdf">$${contempPrice.toFixed(contempPrice > 0 && contempPrice < 0.05 ? 3 : 2)}</span>
           </button>
         </div>
@@ -1924,6 +1950,249 @@ export class ModalManager {
         </div>
       </div>
     `;
+  }
+
+  renderBottomMenuOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-bottom-left';
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.maxWidth = '330px';
+    card.innerHTML = `
+      <div class="auth-badge">🌐 Ecosistema UFI · Menú Comercial</div>
+      <div class="auth-title" style="font-size:0.95rem;">Mercado, Eventos y Exploración</div>
+      <div style="display:flex;flex-direction:column;gap:7px;">
+        <button type="button" class="sub-fn-btn primary-md" id="bm-open-commercial">
+          <span>💱 Módulo Comercial y Valores de Referencia</span>
+          <span>›</span>
+        </button>
+        <button type="button" class="sub-fn-btn tonal-md" id="bm-open-events">
+          <span>🎯 Eventos, Concursos, Misiones y Promociones</span>
+          <span>›</span>
+        </button>
+        <button type="button" class="sub-fn-btn" id="bm-open-atlas">
+          <span>🗺️ Abrir Atlas Fotográfico y Novedades</span>
+          <span>›</span>
+        </button>
+        <button type="button" class="sub-fn-btn" id="bm-inspect-6d">
+          <span>🔍 Ficha 6D del foco central</span>
+          <span>›</span>
+        </button>
+        <button type="button" class="sub-fn-btn" id="bm-inspect-ad">
+          <span>📊 Análisis completo AD del foco</span>
+          <span>›</span>
+        </button>
+      </div>
+    `;
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('bm-open-commercial')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('commercial');
+    });
+    document.getElementById('bm-open-events')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('eventsConfig');
+    });
+    document.getElementById('bm-open-atlas')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenMap?.();
+    });
+    document.getElementById('bm-inspect-6d')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onInspectCenter?.();
+    });
+    document.getElementById('bm-inspect-ad')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onInspectCenterAd?.();
+    });
+  }
+
+  renderCommercialModuleOverlay() {
+    const allItems = this.state.allItems || [];
+    const userUploads = allItems.filter((it) => Boolean(it.isUserUpload));
+    const totalAdLocal = allItems.length;
+    const estimatedUsers = Math.max(1, this.state.serverConnected ? 128 : 1);
+    const totalUfiEstimate = Math.max(totalAdLocal, userUploads.length + (this.state.serverConnected ? 1200 : 0));
+
+    let commState = { balanceJpk: 0, pendingOps: [], history: [] };
+    try {
+      const saved = JSON.parse(localStorage.getItem('joubipick_commercial_ledger_v1') || 'null');
+      if (saved && typeof saved === 'object') commState = { ...commState, ...saved };
+    } catch {}
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge">💱 Módulo Comercial · Valores de Referencia</div>
+        <div class="auth-title" style="font-size:0.96rem;">Economía UFI, Saldo y Operaciones</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Indicadores del Universo Fotográfico (UFI)</div>
+          <div class="ad-kv-grid">
+            <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
+            <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
+            <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
+            <div>Red activa: <strong>${this.state.serverConnected ? 'Nodo federado' : 'Local / PWA'}</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Valores y Conversiones Oficiales</div>
+          <div class="ad-kv-grid">
+            <div>Paridad JPK: <strong>1 JPK = 1 USDT = 1 USDC</strong></div>
+            <div>Paquete inicial: <strong>5 USDT/USDC (5 JPK)</strong></div>
+            <div>Retiro mínimo autor: <strong>20 USDT/USDC</strong></div>
+            <div>Redes óptimas: <strong>BEP-20 · Polygon · Binance Pay</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Tu Saldo y Operaciones en Curso</div>
+          <div class="ad-kv-grid">
+            <div>Saldo disponible: <strong>${Number(commState.balanceJpk || 0).toFixed(2)} JPK</strong></div>
+            <div>En curso: <strong>${commState.pendingOps.length}</strong></div>
+            <div>Histórico total: <strong>${commState.history.length}</strong></div>
+            <div>Revisión compra: <strong>24–48 h</strong></div>
+          </div>
+          ${commState.pendingOps.length > 0 ? `
+            <div style="font-size:0.72rem;margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+              ${commState.pendingOps.map((op) => `<div>• <strong>${this.escAttr(op.idu || 'IDU')}</strong> · ${this.escAttr(op.license || 'Recreativa')} · <em>${this.escAttr(op.status || 'En revisión')}</em></div>`).join('')}
+            </div>
+          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Sin operaciones en curso. Las compras por IDU, liberaciones y liquidaciones aparecerán aquí con su estado en tiempo real.</div>`}
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">4. Histórico de Operaciones</div>
+          ${commState.history.length > 0 ? `
+            <div style="font-size:0.72rem;display:flex;flex-direction:column;gap:4px;max-height:110px;overflow-y:auto;">
+              ${commState.history.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date || '')} · <strong>${this.escAttr(h.type || 'Operación')}</strong> · ${this.escAttr(String(h.amountJpk ?? 0))} JPK (${this.escAttr(h.status || 'Cerrada')})</div>`).join('')}
+            </div>
+          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no registras operaciones cerradas.</div>`}
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar 5 USDT/USDC</button>
+          <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('comm-topup-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShowToast?.('Pasarela USDT/USDC (BEP-20 / Polygon / Binance Pay) se conectará en la Fase 4');
+    });
+    document.getElementById('comm-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderEventsConfigOverlay() {
+    const STORAGE_KEY = 'joubipick_events_config_v1';
+    let configs = [];
+    try {
+      configs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      if (!Array.isArray(configs)) configs = [];
+    } catch { configs = []; }
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge">🎯 Configuración Detallada · Convocatorias UFI</div>
+        <div class="auth-title" style="font-size:0.95rem;">Eventos, Concursos, Misiones, Promociones y Comerciales</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Crear o configurar convocatoria</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <select id="evcfg-kind" class="auth-key-input">
+              <option value="Evento">Evento programado</option>
+              <option value="Concurso">Concurso fotográfico</option>
+              <option value="Misión">Misión de ciencia ciudadana / emergencia</option>
+              <option value="Promoción">Promoción especial</option>
+              <option value="Comercial">Campaña / Enlace comercial</option>
+            </select>
+            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria o campaña..." />
+            <div style="display:flex;gap:6px;">
+              <select id="evcfg-access" class="auth-key-input" style="flex:1;">
+                <option value="Abierta">Invitación abierta</option>
+                <option value="Cerrada">Invitación cerrada / gremio</option>
+              </select>
+              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región / Macro (ej. Global)" />
+            </div>
+            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Premio, incentivo JPK o condiciones..." />
+            <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="justify-content:center;">+ Guardar configuración</button>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Configuraciones guardadas (${configs.length})</div>
+          ${configs.length === 0 ? `
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay configuraciones creadas. Agrega arriba eventos, concursos, misiones, promociones o campañas comerciales.</div>
+          ` : `
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;font-size:0.72rem;">
+              ${configs.map((c, idx) => `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
+                  <div>
+                    <strong>[${this.escAttr(c.kind)}] ${this.escAttr(c.title)}</strong>
+                    <div style="color:var(--md-text-secondary);">${this.escAttr(c.access)} · ${this.escAttr(c.region || 'Global')}${c.reward ? ` · ${this.escAttr(c.reward)}` : ''}</div>
+                  </div>
+                  <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div style="display:flex;gap:6px;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn" id="evcfg-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('evcfg-save-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const kind = document.getElementById('evcfg-kind')?.value || 'Evento';
+      const title = String(document.getElementById('evcfg-title')?.value || '').trim();
+      const access = document.getElementById('evcfg-access')?.value || 'Abierta';
+      const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
+      const reward = String(document.getElementById('evcfg-reward')?.value || '').trim();
+      if (!title) {
+        this.onShowToast?.('Escribe un título para guardar la configuración');
+        return;
+      }
+      configs.unshift({ kind, title, access, region, reward, createdAt: new Date().toISOString() });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
+      this.onShowToast?.(`Configuración [${kind}] guardada`);
+      this.render();
+    });
+
+    stack.querySelectorAll('[data-evcfg-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.evcfgDel);
+        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
+          configs.splice(idx, 1);
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(configs)); } catch {}
+          this.render();
+        }
+      });
+    });
+
+    document.getElementById('evcfg-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
   }
 
   renderAdDetailOverlay() {
