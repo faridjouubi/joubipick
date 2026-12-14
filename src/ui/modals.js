@@ -558,11 +558,13 @@ export class ModalManager {
           }).join('')}
         </div>
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar</button>
-          <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;">⬆ Importar</button>
-          <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
-          <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;">Cerrar</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          ${evaluateFeatureAccess(this.userProfile, 'exportVault').allowed ? `
+            <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar</button>
+            <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;">⬆ Importar</button>
+            <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
+          ` : ''}
+          <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
     `;
