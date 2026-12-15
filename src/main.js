@@ -17,7 +17,13 @@ import {
   sortPoolByActivePonderDimensions
 } from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
-import { getAiVisionConfig, saveAiVisionConfig, isAiVisionReady, AiVisionQueue } from './services/aiVision.js';
+import {
+  getAiVisionConfig,
+  saveAiVisionConfig,
+  isAiVisionReady,
+  AiVisionQueue,
+  isSvgPlaceholderThumbnail
+} from './services/aiVision.js';
 import {
   computeFileHash,
   deriveDeterministicIdu,
@@ -71,6 +77,7 @@ import {
   saveVaultItem,
   getAllVaultItems,
   clearVaultItems,
+  deleteVaultItemsByIds,
   exportVaultBackup,
   importVaultBackup,
   getCameraConfig,
@@ -495,6 +502,7 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
         const baseH = Math.round(baseW / ratio);
         URL.revokeObjectURL(objectUrl);
         resolve({
+          decodedOk: true,
           dataUrl,
           perceptualHash,
           aspect: Number(ratio.toFixed(2)),
@@ -507,12 +515,12 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
         });
       } catch {
         URL.revokeObjectURL(objectUrl);
-        resolve({ dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.25, visualTags: [], technicalBreakdown: null });
+        resolve({ decodedOk: false, dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.25, visualTags: [], technicalBreakdown: null });
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      resolve({ dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.20, visualTags: [], technicalBreakdown: null });
+      resolve({ decodedOk: false, dataUrl: makeSvgPlaceholderThumb(fallbackTitle), aspect: 1.33, baseW: 185, baseH: 140, tecnica: 0.20, visualTags: [], technicalBreakdown: null });
     };
     img.src = objectUrl;
   });
@@ -521,7 +529,7 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
 function getFullVisualUniverse() {
   const visual = baseCatalog.filter((it) => {
     const u = String(it.thumbnailUrl || it.mediaUrl || '');
-    return Boolean(u) && !u.startsWith('blob:');
+    return Boolean(u) && !u.startsWith('blob:') && !isSvgPlaceholderThumbnail(u);
   });
   const sharedFirst = visual.filter((it) => Boolean(it.isSharedFocus));
   const userFirst = visual.filter((it) => !it.isSharedFocus && Boolean(it.isUserUpload));
@@ -1045,7 +1053,7 @@ const aiQueue = new AiVisionQueue({
 function enqueuePendingAiGallery() {
   if (!isAiVisionReady() || aiQueue.userPaused) return 0;
   const pending = baseCatalog.filter(
-    (it) => Boolean(it.isUserUpload) && !it.sourceMetadata?.aiAnalyzedAt && Boolean(it.thumbnailUrl || it.mediaUrl)
+    (it) => Boolean(it.isUserUpload) && !it.sourceMetadata?.aiAnalyzedAt && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   );
   if (pending.length === 0) return 0;
   return aiQueue.enqueue(pending);
@@ -1462,6 +1470,26 @@ const modals = new ModalManager({
       showToast(`No se pudo importar el respaldo: ${err?.message || 'archivo inválido'}`);
     }
   },
+  onPurgePlaceholderItems: async () => {
+    const badIds = baseCatalog
+      .filter((it) => Boolean(it.isUserUpload) && isSvgPlaceholderThumbnail(it))
+      .map((it) => it.id);
+    if (badIds.length === 0) {
+      showToast('No hay archivos sin imagen real pendientes de limpiar');
+      return 0;
+    }
+    const idSet = new Set(badIds);
+    await deleteVaultItemsByIds(badIds);
+    baseCatalog = baseCatalog.filter((it) => !idSet.has(it.id));
+    if (baseCatalog.length === 0) {
+      baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+    }
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+    refreshCanvas();
+    saveSessionNow();
+    showToast(`Se limpiaron ${badIds.length} archivo(s) sin imagen real (.HEIC / ilegibles)`);
+    return badIds.length;
+  },
   onClearUserBatch: async () => {
     aiQueue.clear();
     await clearVaultItems();
@@ -1836,7 +1864,9 @@ function syncAtlasFabVisibility() {
     });
   }
   if (notifFabEl) {
-    const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+    const userUploadCount = baseCatalog.filter(
+    (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
+  ).length;
     const feed = buildNotificationsAndNewsFeed({
       profile: modals.userProfile,
       allItems: baseCatalog,
@@ -2130,7 +2160,9 @@ function refreshCanvas() {
   const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
   const matchedItems = Array.isArray(filtered._matchedItems) ? filtered._matchedItems : [];
-  const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+  const userUploadCount = baseCatalog.filter(
+    (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
+  ).length;
   canvas.setItems(filtered);
   modals.setState({
     allItems: baseCatalog,
@@ -2302,6 +2334,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   let identicalCount = 0;
   let derivativeCount = 0;
   let burstGroupedCount = 0;
+  let skippedUnreadableCount = 0;
 
   for (const file of newFiles) {
     const sourceSignature = `${file.name}::${file.size}`;
@@ -2319,6 +2352,10 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         allowDeviceGpsFallback: fromCamera
       })
     ]);
+    if (!thumbMeta?.decodedOk) {
+      skippedUnreadableCount++;
+      continue;
+    }
     const deterministicId = fileHash ? deriveDeterministicIdu(fileHash) : null;
     const perceptualHash = thumbMeta.perceptualHash || null;
     const capturedAt = metaInfo.inferredDate || new Date().toISOString().slice(0, 10);
@@ -2502,19 +2539,24 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
   if (focusTarget) canvas.focusOn(focusTarget);
   saveSessionNow();
-  const totalUserCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+  const totalUserCount = baseCatalog.filter(
+    (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
+  ).length;
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
     pendingEventParticipation = null;
+  } else if (addedCount === 0 && skippedUnreadableCount > 0 && identicalCount === 0 && derivativeCount === 0) {
+    showToast(`${skippedUnreadableCount} archivo(s) omitidos (formato .HEIC o no decodificable en navegador)`);
   } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0)) {
     showToast(`Sin duplicados: ${identicalCount} copia(s) idéntica(s) y ${derivativeCount} derivada(s) agrupadas bajo su IDU original`);
-  } else if (totalUserCount === 1 && addedCount === 1) {
+  } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0) {
     showToast('1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias');
   } else {
     const extras = [];
     if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
     if (derivativeCount > 0) extras.push(`${derivativeCount} derivada(s) agrupadas`);
     if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
+    if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
     showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}`);
   }

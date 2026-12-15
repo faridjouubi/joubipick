@@ -563,11 +563,18 @@ export class AiVisionQueue {
   }
 }
 
+export function isSvgPlaceholderThumbnail(urlOrItem) {
+  const url = typeof urlOrItem === 'string'
+    ? urlOrItem
+    : (urlOrItem?.thumbnailUrl || urlOrItem?.mediaUrl || '');
+  return String(url || '').trim().toLowerCase().startsWith('data:image/svg+xml');
+}
+
 function normalizeTagLabel(entry) {
   if (typeof entry === 'string') return entry.trim().toLowerCase();
   if (Array.isArray(entry)) return String(entry[0] || '').trim().toLowerCase();
   if (entry && typeof entry === 'object') {
-    return String(entry.term || entry.label || entry.tag || '').trim().toLowerCase();
+    return String(entry.termino || entry.term || entry.label || entry.tag || '').trim().toLowerCase();
   }
   return '';
 }

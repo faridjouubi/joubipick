@@ -55,7 +55,7 @@ import {
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
-import { buildAtomicTaxonomySummary, filterAiHubAdItems } from '../services/aiVision.js';
+import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
   COLLECTION_LICENSE_LABELS,
   MAX_THIRD_PARTY_COLLECTION_DAYS,
@@ -119,6 +119,7 @@ export class ModalManager {
     onDownloadIntroSlidesPng,
     onDownloadEconomySlidesPng,
     onDownloadPonderSlidesPng,
+    onPurgePlaceholderItems,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -176,6 +177,7 @@ export class ModalManager {
     this.onDownloadIntroSlidesPng = onDownloadIntroSlidesPng;
     this.onDownloadEconomySlidesPng = onDownloadEconomySlidesPng;
     this.onDownloadPonderSlidesPng = onDownloadPonderSlidesPng;
+    this.onPurgePlaceholderItems = onPurgePlaceholderItems;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -628,6 +630,12 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
+
     document.getElementById('vault-add-folder-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -702,7 +710,10 @@ export class ModalManager {
 
   renderAiHubOverlay() {
     const allItems = Array.isArray(this.state.allItems) ? this.state.allItems : [];
-    const userItems = allItems.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl));
+    const placeholderItems = allItems.filter((it) => Boolean(it.isUserUpload) && isSvgPlaceholderThumbnail(it));
+    const userItems = allItems.filter(
+      (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
+    );
     const userSummary = buildAtomicTaxonomySummary(userItems);
     const aiCfg = this.state.aiConfig || {};
     const aiSt = this.state.aiStatus || {};
@@ -904,6 +915,12 @@ export class ModalManager {
         <div style="font-size:0.73rem;color:var(--md-text-secondary);">
           ${userSummary.totalItems} UF propias · ${userSummary.aiAnalyzedCount} con Gemini IA · ${userSummary.uniqueTagCount} etiquetas atómicas
         </div>
+        ${placeholderItems.length > 0 ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.70rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 9px;">
+            <span><strong>${placeholderItems.length}</strong> archivo(s) sin imagen real (.HEIC / ilegibles) ocultos del mosaico.</span>
+            <button type="button" class="vault-mini-btn" id="aihub-purge-placeholders" style="flex-shrink:0;">Limpiar</button>
+          </div>
+        ` : ''}
 
         <div class="aihub-tabs" role="tablist" aria-label="Secciones de Joubi AI">
           <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Motor IA</button>
@@ -921,6 +938,12 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
 
     stack.querySelectorAll('[data-aihub-tab]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -1160,6 +1183,12 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
 
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
 
     const keyInput = document.getElementById('inp-auth-ai-key');
     const keyStatus = document.getElementById('auth-ai-key-status');
@@ -4331,6 +4360,12 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
+
     document.getElementById('cols-new-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canCreate) {
@@ -4448,6 +4483,12 @@ export class ModalManager {
       `;
 
       stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
       document.getElementById('cc-lic-select')?.addEventListener('change', (e) => {
         licenseType = e.target.value;
         const nextEcon = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
@@ -4651,6 +4692,12 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onPurgePlaceholderItems?.();
+      this.render();
+    });
 
     const buyerLabel = `${this.getProfileDisplayName()} (${this.userProfile})`;
     const refreshAfterAction = () => {

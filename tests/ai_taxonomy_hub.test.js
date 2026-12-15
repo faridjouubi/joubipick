@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAtomicTaxonomySummary, filterAiHubAdItems } from '../src/services/aiVision.js';
+import {
+  buildAtomicTaxonomySummary,
+  filterAiHubAdItems,
+  isSvgPlaceholderThumbnail
+} from '../src/services/aiVision.js';
 
 const SAMPLE_ITEMS = [
   {
@@ -49,4 +53,30 @@ test('filterAiHubAdItems filtra correctamente por todos los estados del Centro J
   assert.deepEqual(filterAiHubAdItems(SAMPLE_ITEMS, 'pending').map((x) => x.id), ['IDU-2']);
   assert.deepEqual(filterAiHubAdItems(SAMPLE_ITEMS, 'low').map((x) => x.id), ['IDU-2']);
   assert.deepEqual(filterAiHubAdItems(SAMPLE_ITEMS, 'opond').map((x) => x.id), ['IDU-2', 'IDU-3']);
+});
+
+test('buildAtomicTaxonomySummary reconoce tags en español { termino, peso } y isSvgPlaceholderThumbnail detecta SVG', () => {
+  const vaultItems = [
+    {
+      id: 'UF-ES-1',
+      tags: [{ termino: 'cocina', peso: 0.9 }, { termino: 'horno', peso: 0.85 }, { termino: 'granito', peso: 0.8 }],
+      thumbnailUrl: 'data:image/webp;base64,AAAA',
+      dimensions: { control: 0 }
+    },
+    {
+      id: 'UF-ES-2',
+      tags: [{ termino: 'cocina', peso: 0.92 }, { termino: 'madera', peso: 0.8 }],
+      thumbnailUrl: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E',
+      dimensions: { control: 0 }
+    }
+  ];
+
+  const sum = buildAtomicTaxonomySummary(vaultItems);
+  assert.equal(sum.uniqueTagCount, 4);
+  assert.equal(sum.topTags[0].term, 'cocina');
+  assert.equal(sum.topTags[0].count, 2);
+
+  assert.equal(isSvgPlaceholderThumbnail(vaultItems[0]), false);
+  assert.equal(isSvgPlaceholderThumbnail(vaultItems[1]), true);
+  assert.equal(isSvgPlaceholderThumbnail('https://example.com/a.jpg'), false);
 });

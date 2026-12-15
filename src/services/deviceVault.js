@@ -421,6 +421,27 @@ export async function clearVaultItems() {
   }
 }
 
+/** Elimina de IndexedDB únicamente los registros cuyos IDs se indican. */
+export async function deleteVaultItemsByIds(ids = []) {
+  const cleanIds = Array.from(new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean)));
+  if (cleanIds.length === 0) return 0;
+  try {
+    const db = await openVaultDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_ITEMS, 'readwrite');
+      const store = tx.objectStore(STORE_ITEMS);
+      for (const id of cleanIds) {
+        store.delete(id);
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+    return cleanIds.length;
+  } catch {
+    return 0;
+  }
+}
+
 export async function exportVaultBackup() {
   const [items, consent] = await Promise.all([getAllVaultItems(), getConsent()]);
   const payload = {
