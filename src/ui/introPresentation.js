@@ -97,6 +97,108 @@ export const INTRO_SLIDES = Object.freeze([
   }
 ]);
 
+export const ECONOMY_SLIDES = Object.freeze([
+  {
+    id: 'eco-1-como-se-valora',
+    step: '01 / 07',
+    badge: 'NÚCLEO ECONÓMICO',
+    accent: '#0B57D0',
+    badgeBg: '#E8F0FE',
+    title: '¿Cómo se calcula\nel valor de tu foto?',
+    lead: 'En JoubiPick el precio no lo inventa un algoritmo opaco. Nace de una cadena clara y verificable: calidad 6D, escasez real y mercado.',
+    highlights: [
+      { icon: 'layers', color: '#0B57D0', text: 'Paso 1 · Se miden 5 dimensiones positivas (POND) y el filtro ético (OPOND)' },
+      { icon: 'spark', color: '#137333', text: 'Paso 2 · Se obtiene el puntaje compuesto Ω (UVF) entre 0.00 y 1.00' },
+      { icon: 'market', color: '#EA8600', text: 'Paso 3 · La singularidad en el universo UFI ajusta el valor final en JPK / USDT' }
+    ]
+  },
+  {
+    id: 'eco-2-cinco-dimensiones',
+    step: '02 / 07',
+    badge: 'FÓRMULA 6D (POND)',
+    accent: '#137333',
+    badgeBg: '#E6F4EA',
+    title: 'Cinco miradas,\nun puntaje justo.',
+    lead: 'Cada fotografía suma aportes de 5 dimensiones complementarias: ninguna sola domina el 100%, premiando obras completas.',
+    highlights: [
+      { icon: 'camera', color: '#137333', text: '/ Técnica (25%) y + Artística (25%): nitidez, luz, encuadre y armonía visual' },
+      { icon: 'globe', color: '#007B83', text: '# Cultural (20%) y * Social (15%): contexto territorial, historia y descriptores' },
+      { icon: 'market', color: '#EA8600', text: '$ Comercial (15%): utilidad real de mercado, resolución y limpieza óptica' }
+    ]
+  },
+  {
+    id: 'eco-3-calidad-y-candados',
+    step: '03 / 07',
+    badge: 'CALIDAD Y CONTROL',
+    accent: '#7C3AED',
+    badgeBg: '#F3E8FF',
+    title: 'Calidad verificable,\ncero trampas.',
+    lead: 'El doble candado clasifica la aptitud real (HD+, HD, STD, REG) y protege al comprador contra imágenes borrosas o indebidas.',
+    highlights: [
+      { icon: 'check', color: '#7C3AED', text: 'HD+ (≥12 MP) · HD (≥4 MP) · STD (≥1 MP) · REG (referencia/documental)' },
+      { icon: 'shield', color: '#EA8600', text: 'Tope anti-engaño: si / Técnica < 0.35, Ω se frena en 0.50 (crecimiento = 0)' },
+      { icon: 'lock', color: '#D93025', text: 'Filtro & OPOND: penaliza al doble (−2.0×) y bloquea contenido irregular' }
+    ]
+  },
+  {
+    id: 'eco-4-puerta-excelencia',
+    step: '04 / 07',
+    badge: 'VALOR BASE Y PUERTA',
+    accent: '#EA8600',
+    badgeBg: '#FEF7E0',
+    title: 'La puerta de\nexcelencia: Ω = 0.50.',
+    lead: 'El valor base crece en curva (JPK_base = 25 · Ω^1.5). Superar Ω = 0.50 abre la puerta para multiplicar valor por escasez.',
+    highlights: [
+      { icon: 'sliders', color: '#0B57D0', text: 'Con Ω = 0.50 la base es ~8.84 JPK; con Ω = 0.85 sube a ~19.59 JPK' },
+      { icon: 'target', color: '#137333', text: 'Debajo de Ω = 0.50 la puerta queda cerrada: una foto floja nunca se infla' },
+      { icon: 'spark', color: '#EA8600', text: 'Arriba de Ω = 0.50 cada punto extra potencia el multiplicador de singularidad' }
+    ]
+  },
+  {
+    id: 'eco-5-singularidad-dilucion',
+    step: '05 / 07',
+    badge: 'SINGULARIDAD VS DILUCIÓN',
+    accent: '#007B83',
+    badgeBg: '#E4F7FB',
+    title: 'Lo escaso crece.\nLo común se diluye.',
+    lead: 'Comparamos el tamaño del universo (N) contra cuántas fotos similares existen (Kc): E = N / ((Kc + 3) · 1000).',
+    highlights: [
+      { icon: 'spark', color: '#7C3AED', text: 'Si E > 1 y Ω > 0.50: tu foto es escasa y puede multiplicar hasta ×25 su base' },
+      { icon: 'layers', color: '#EA8600', text: 'Si E ≤ 1 (muchas fotos iguales): crecimiento = 0 y baja hasta piso ×0.25' },
+      { icon: 'globe', color: '#007B83', text: 'Más usuarios activos (U) amplifican la demanda real hasta ×1.35' }
+    ]
+  },
+  {
+    id: 'eco-6-licencias-paridad',
+    step: '06 / 07',
+    badge: 'LICENCIAS Y PARIDAD',
+    accent: '#0B57D0',
+    badgeBg: '#E8F0FE',
+    title: '1 JPK = 1 USDT.\nTres usos claros.',
+    lead: 'El Valor Fotográfico (VF) corresponde a la licencia exclusiva total. Las demás son fracciones transparentes del mismo valor.',
+    highlights: [
+      { icon: 'market', color: '#137333', text: 'Recreativa (0.5% del VF): disfrute personal, colección y uso no comercial' },
+      { icon: 'book', color: '#0B57D0', text: 'Comercial Compartida (9% del VF): medios, web, campañas y uso editorial' },
+      { icon: 'shield', color: '#7C3AED', text: 'Comercial Exclusiva (100%): derechos únicos · comisión decreciente por tramos' }
+    ]
+  },
+  {
+    id: 'eco-7-conclusiones-usuario',
+    step: '07 / 07',
+    badge: 'GUÍA PRÁCTICA',
+    accent: '#137333',
+    badgeBg: '#E6F4EA',
+    title: 'Conclusiones para\nel usuario común.',
+    lead: 'No necesitas equipos costosos para destacar, pero sí cuidar la autenticidad, la nitidez y la originalidad de tu mirada.',
+    highlights: [
+      { icon: 'camera', color: '#137333', text: 'Sube el archivo original (evita reenvíos de WhatsApp) para lograr HD / HD+' },
+      { icon: 'pin', color: '#0B57D0', text: 'Captura momentos únicos con ubicación propia: menos similares (Kc) = más valor' },
+      { icon: 'sliders', color: '#EA8600', text: 'Prueba el Ecualizador de Valor UF para simular cada factor en tiempo real' }
+    ],
+    isFinal: true
+  }
+]);
+
 const ICON_PATHS = {
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -109,7 +211,9 @@ const ICON_PATHS = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   spark: '<polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/>',
-  market: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/>'
+  market: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/>',
+  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>'
 };
 
 export function hasSeenIntroPresentation() {
@@ -170,8 +274,10 @@ function loadSvgIconImage(iconName) {
  * Renderiza una diapositiva en PNG 9:16 Full HD (1080×1920) con estética blanca sólida
  * Google / Material Design 3, íconos circulares planos y cero degradados.
  */
-export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, height = 1920 } = {}) {
-  const slide = INTRO_SLIDES[slideIndex] || INTRO_SLIDES[0];
+export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, height = 1920, deck = 'intro' } = {}) {
+  const slides = deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
+  const slide = slides[slideIndex] || slides[0];
+  const total = slides.length;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -181,10 +287,10 @@ export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, he
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
 
-  // Barra superior de progreso (6 segmentos sólidos)
+  // Barra superior de progreso (segmentos sólidos)
   const barGap = 16;
-  const barW = (width - 140 - barGap * 5) / 6;
-  for (let i = 0; i < 6; i++) {
+  const barW = (width - 140 - barGap * (total - 1)) / total;
+  for (let i = 0; i < total; i++) {
     ctx.fillStyle = i <= slideIndex ? slide.accent : '#E8EAED';
     ctx.beginPath();
     ctx.roundRect(70 + i * (barW + barGap), 76, barW, 12, 6);
@@ -291,15 +397,17 @@ export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, he
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
 }
 
-export async function downloadAllIntroSlidesPng(onProgress = null) {
-  for (let i = 0; i < INTRO_SLIDES.length; i++) {
-    onProgress?.(i + 1, INTRO_SLIDES.length);
-    const blob = await renderIntroSlidePngBlob(i);
+export async function downloadAllIntroSlidesPng(onProgress = null, deck = 'intro') {
+  const slides = deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
+  const prefix = deck === 'economy' ? 'joubipick-economia' : 'joubipick-intro';
+  for (let i = 0; i < slides.length; i++) {
+    onProgress?.(i + 1, slides.length);
+    const blob = await renderIntroSlidePngBlob(i, { deck });
     if (!blob) continue;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `joubipick-intro-0${i + 1}-${INTRO_SLIDES[i].id}.png`;
+    a.download = `${prefix}-0${i + 1}-${slides[i].id}.png`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -308,11 +416,18 @@ export async function downloadAllIntroSlidesPng(onProgress = null) {
   }
 }
 
+export async function downloadAllEconomySlidesPng(onProgress = null) {
+  return downloadAllIntroSlidesPng(onProgress, 'economy');
+}
+
 export class IntroPresentationPlayer {
-  constructor({ onClose, onShowToast } = {}) {
+  constructor({ onClose, onShowToast, onShareDeck, onOpenEqualizer } = {}) {
     this.onClose = onClose;
     this.onShowToast = onShowToast;
+    this.onShareDeck = onShareDeck;
+    this.onOpenEqualizer = onOpenEqualizer;
     this.root = null;
+    this.deck = 'intro';
     this.index = 0;
     this.paused = false;
     this.durationMs = 4600;
@@ -320,10 +435,16 @@ export class IntroPresentationPlayer {
     this.touchStartX = null;
   }
 
-  open(startIndex = 0) {
+  getSlides() {
+    return this.deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
+  }
+
+  open(startIndex = 0, deck = 'intro') {
     this.close({ silent: true });
-    this.index = Math.max(0, Math.min(INTRO_SLIDES.length - 1, startIndex));
-    this.paused = false;
+    this.deck = deck === 'economy' ? 'economy' : 'intro';
+    const slides = this.getSlides();
+    this.index = Math.max(0, Math.min(slides.length - 1, startIndex));
+    this.paused = this.deck === 'economy';
 
     const overlay = document.createElement('div');
     overlay.id = 'joubipick-intro-overlay';
@@ -347,14 +468,14 @@ export class IntroPresentationPlayer {
       this.root.remove();
       this.root = null;
     }
-    markIntroPresentationSeen();
+    if (this.deck === 'intro') markIntroPresentationSeen();
     if (!silent) this.onClose?.();
   }
 
   scheduleNext() {
     if (this.timer) clearTimeout(this.timer);
     if (this.paused || !this.root) return;
-    if (this.index >= INTRO_SLIDES.length - 1) return;
+    if (this.index >= this.getSlides().length - 1) return;
     this.timer = setTimeout(() => {
       if (!this.root || this.paused) return;
       this.index++;
@@ -365,12 +486,15 @@ export class IntroPresentationPlayer {
 
   renderSlide() {
     if (!this.root) return;
-    const slide = INTRO_SLIDES[this.index];
+    const slides = this.getSlides();
+    const slide = slides[this.index];
+    const isEco = this.deck === 'economy';
+    const canAdminTools = canDownloadIntroSlides();
     this.root.innerHTML = `
-      <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,760px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:18px 18px 16px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">
+      <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,780px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:18px 18px 16px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">
         <div>
-          <div style="display:flex;gap:6px;margin-bottom:14px;">
-            ${INTRO_SLIDES.map((s, i) => `
+          <div style="display:flex;gap:5px;margin-bottom:14px;">
+            ${slides.map((s, i) => `
               <div style="flex:1;height:5px;border-radius:999px;background:${i <= this.index ? slide.accent : '#E8EAED'};transition:background 0.25s;"></div>
             `).join('')}
           </div>
@@ -379,9 +503,10 @@ export class IntroPresentationPlayer {
             <div style="font-family:'Outfit',sans-serif;font-weight:700;font-size:1.22rem;letter-spacing:-0.02em;">
               <span style="color:#0B57D0;">J</span><span style="color:#D93025;">o</span><span style="color:#F5B400;">u</span><span style="color:#0B57D0;">b</span><span style="color:#137333;">i</span><span style="color:#444746;">Pick</span>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
+            <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-size:0.74rem;color:#5F6368;font-weight:600;">${slide.step}</span>
-              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 12px;font-size:0.74rem;font-weight:600;cursor:pointer;">Saltar ✕</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:700;cursor:pointer;">↗ Compartir</button>` : ''}
+              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 11px;font-size:0.74rem;font-weight:600;cursor:pointer;">Cerrar ✕</button>
             </div>
           </div>
 
@@ -389,11 +514,11 @@ export class IntroPresentationPlayer {
             ${slide.badge}
           </div>
 
-          <h2 style="margin:0 0 10px;font-family:'Outfit',sans-serif;font-size:1.68rem;line-height:1.12;font-weight:800;color:#1F1F1F;white-space:pre-line;">
+          <h2 style="margin:0 0 10px;font-family:'Outfit',sans-serif;font-size:1.62rem;line-height:1.12;font-weight:800;color:#1F1F1F;white-space:pre-line;">
             ${slide.title}
           </h2>
 
-          <p style="margin:0 0 18px;font-size:0.84rem;line-height:1.48;color:#5F6368;">
+          <p style="margin:0 0 16px;font-size:0.83rem;line-height:1.46;color:#5F6368;">
             ${slide.lead}
           </p>
 
@@ -401,7 +526,7 @@ export class IntroPresentationPlayer {
             ${slide.highlights.map((h) => `
               <div style="display:flex;align-items:center;gap:12px;background:#F8F9FA;border:1px solid #DADCE0;border-radius:16px;padding:11px 12px;">
                 ${renderCircularFlatIcon(h.icon, h.color, 38)}
-                <span style="font-size:0.80rem;line-height:1.34;font-weight:600;color:#1F1F1F;">${h.text}</span>
+                <span style="font-size:0.79rem;line-height:1.34;font-weight:600;color:#1F1F1F;">${h.text}</span>
               </div>
             `).join('')}
           </div>
@@ -409,18 +534,28 @@ export class IntroPresentationPlayer {
 
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
           ${slide.isFinal ? `
-            <button type="button" id="intro-start-btn" style="width:100%;padding:12px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.88rem;cursor:pointer;">
-              Explorar JoubiPick →
-            </button>
-            ${canDownloadIntroSlides() ? `
-              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.75rem;cursor:pointer;">
-                ⬇ Descargar las 6 diapositivas PNG (9:16 · 1080×1920)
+            ${isEco && this.onOpenEqualizer ? `
+              <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;">
+                🎚 Probar Ecualizador de Valor UF →
+              </button>
+            ` : `
+              <button type="button" id="intro-start-btn" style="width:100%;padding:12px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.88rem;cursor:pointer;">
+                Explorar JoubiPick →
+              </button>
+            `}
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="intro-prev-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.76rem;font-weight:600;cursor:pointer;">‹ Anterior</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.76rem;font-weight:700;cursor:pointer;">↗ Compartir</button>` : ''}
+            </div>
+            ${canAdminTools ? `
+              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.74rem;cursor:pointer;">
+                ⬇ Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)
               </button>
             ` : ''}
           ` : `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <button type="button" id="intro-prev-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;${this.index === 0 ? 'opacity:0.4;' : ''}">‹ Anterior</button>
-              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;">${this.paused ? '▶ Seguir' : '⏸ Pausa'}</button>
+              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;">${this.paused ? '▶ Auto' : '⏸ Pausa'}</button>
               <button type="button" id="intro-next-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:none;background:${slide.accent};color:#FFFFFF;font-size:0.78rem;font-weight:700;cursor:pointer;">Siguiente ›</button>
             </div>
           `}
@@ -436,7 +571,7 @@ export class IntroPresentationPlayer {
       if (this.touchStartX === null) return;
       const dx = (e.changedTouches?.[0]?.clientX ?? this.touchStartX) - this.touchStartX;
       this.touchStartX = null;
-      if (dx < -45 && this.index < INTRO_SLIDES.length - 1) {
+      if (dx < -45 && this.index < slides.length - 1) {
         this.index++;
         this.renderSlide();
         this.scheduleNext();
@@ -449,6 +584,12 @@ export class IntroPresentationPlayer {
 
     this.root.querySelector('#intro-skip-btn')?.addEventListener('click', () => this.close());
     this.root.querySelector('#intro-start-btn')?.addEventListener('click', () => this.close());
+    this.root.querySelector('#intro-open-eq-btn')?.addEventListener('click', () => {
+      this.close({ silent: true });
+      this.onOpenEqualizer?.();
+    });
+    this.root.querySelector('#intro-share-btn')?.addEventListener('click', () => this.onShareDeck?.(this.deck));
+    this.root.querySelector('#intro-share-bottom-btn')?.addEventListener('click', () => this.onShareDeck?.(this.deck));
     this.root.querySelector('#intro-prev-btn')?.addEventListener('click', () => {
       if (this.index > 0) {
         this.index--;
@@ -457,7 +598,7 @@ export class IntroPresentationPlayer {
       }
     });
     this.root.querySelector('#intro-next-btn')?.addEventListener('click', () => {
-      if (this.index < INTRO_SLIDES.length - 1) {
+      if (this.index < slides.length - 1) {
         this.index++;
         this.renderSlide();
         this.scheduleNext();
@@ -471,9 +612,9 @@ export class IntroPresentationPlayer {
     });
     this.root.querySelector('#intro-export-png-btn')?.addEventListener('click', async () => {
       this.paused = true;
-      this.onShowToast?.('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
-      await downloadAllIntroSlidesPng();
-      this.onShowToast?.('6 diapositivas PNG descargadas listas para tu editor de video');
+      this.onShowToast?.(`Generando ${slides.length} diapositivas PNG 1080×1920 (9:16)…`);
+      await downloadAllIntroSlidesPng(null, this.deck);
+      this.onShowToast?.(`${slides.length} diapositivas PNG descargadas listas para compartir o editar`);
     });
   }
 }

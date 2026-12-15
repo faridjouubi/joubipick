@@ -123,6 +123,11 @@ export function canAccessMasterCounter(role = getGovernanceRole()) {
   return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
 }
 
+export function canAccessAdminPedagogyHub(role = getGovernanceRole()) {
+  const norm = String(role || '').toUpperCase();
+  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+}
+
 export function canEditGovernancePolicy(role = getGovernanceRole()) {
   const norm = String(role || '').toUpperCase();
   if (norm === GOVERNANCE_ROLES.ADMIN) return true;
@@ -150,7 +155,8 @@ export const FEATURE_POLICY = Object.freeze({
   ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
   scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' },
   downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' },
-  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' }
+  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' },
+  adminPresentationsHub: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Centro de Presentaciones y Ecualizador Económico' }
 });
 
 export function hasProfileRank(currentProfile, minProfile = 'PI') {

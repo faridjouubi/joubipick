@@ -80,6 +80,8 @@ export class ModalManager {
     onShareContest,
     onShareApp,
     onShareIntroSlides,
+    onShareEconomySlides,
+    onShareEqualizer,
     onProfileChange,
     onShowToast,
     onApproveConsent,
@@ -89,6 +91,10 @@ export class ModalManager {
     onNavigateCardItem,
     onBillboardConfigChange,
     onOpenIntroPresentation,
+    onOpenEconomyPresentation,
+    onOpenEconomyEqualizer,
+    onDownloadIntroSlidesPng,
+    onDownloadEconomySlidesPng,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -122,6 +128,8 @@ export class ModalManager {
     this.onShareContest = onShareContest;
     this.onShareApp = onShareApp;
     this.onShareIntroSlides = onShareIntroSlides;
+    this.onShareEconomySlides = onShareEconomySlides;
+    this.onShareEqualizer = onShareEqualizer;
     this.onProfileChange = onProfileChange;
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
@@ -131,6 +139,10 @@ export class ModalManager {
     this.onNavigateCardItem = onNavigateCardItem;
     this.onBillboardConfigChange = onBillboardConfigChange;
     this.onOpenIntroPresentation = onOpenIntroPresentation;
+    this.onOpenEconomyPresentation = onOpenEconomyPresentation;
+    this.onOpenEconomyEqualizer = onOpenEconomyEqualizer;
+    this.onDownloadIntroSlidesPng = onDownloadIntroSlidesPng;
+    this.onDownloadEconomySlidesPng = onDownloadEconomySlidesPng;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -3217,6 +3229,37 @@ export class ModalManager {
           `}
         </div>
 
+        <div class="ad-section">
+          <div class="ad-section-title">4. Presentaciones y Ecualizador Económico (Admin / Auditor)</div>
+          <div style="display:flex;flex-direction:column;gap:7px;font-size:0.72rem;">
+            <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Presentación Inicial JoubiPick (6 diapositivas)</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="vault-mini-btn" id="gov-open-intro">▶ Ver</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-intro">↗ Compartir</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-dl-intro">⬇ PNGs</button>
+              </div>
+            </div>
+            <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Núcleo Económico JoubiPick (7 diapositivas)</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Fórmulas 6D, calidad HD+/HD/STD/REG, puerta Ω=0.50, singularidad, dilución y licencias en lenguaje sencillo.</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="vault-mini-btn" id="gov-open-eco">▶ Ver</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eco">↗ Compartir</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-dl-eco">⬇ PNGs</button>
+              </div>
+            </div>
+            <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ecualizador Interactivo de Valor UF</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Simulador en vivo de 5 POND + OPOND, calidad física y singularidad (Kc, N, U).</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="vault-mini-btn" id="gov-open-eq">🎚 Abrir</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eq">↗ Compartir</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div style="display:flex;justify-content:flex-end;">
           <button type="button" class="sub-fn-btn" id="gov-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
@@ -3255,6 +3298,41 @@ export class ModalManager {
       });
       this.onShowToast?.('Política de autorizaciones AD guardada');
       this.render();
+    });
+    document.getElementById('gov-open-intro')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenIntroPresentation?.();
+    });
+    document.getElementById('gov-share-intro')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareIntroSlides?.();
+    });
+    document.getElementById('gov-dl-intro')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onDownloadIntroSlidesPng?.();
+    });
+    document.getElementById('gov-open-eco')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyPresentation?.();
+    });
+    document.getElementById('gov-share-eco')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareEconomySlides?.();
+    });
+    document.getElementById('gov-dl-eco')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onDownloadEconomySlidesPng?.();
+    });
+    document.getElementById('gov-open-eq')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyEqualizer?.();
+    });
+    document.getElementById('gov-share-eq')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareEqualizer?.();
     });
     document.getElementById('gov-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

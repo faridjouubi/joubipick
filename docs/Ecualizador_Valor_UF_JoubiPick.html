@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Ecualizador de Valor UF · JoubiPick</title>
+  <style>
+    :root {
+      --bg: #F1F3F4;
+      --card: #FFFFFF;
+      --surface: #F8F9FA;
+      --border: #DADCE0;
+      --text: #202124;
+      --muted: #5F6368;
+      --blue: #1A73E8;
+      --green: #137333;
+      --purple: #7C3AED;
+      --amber: #E37400;
+      --teal: #007B83;
+      --red: #D93025;
+      --gray: #5F6368;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 12px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      background: var(--blue);
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .muted { color: var(--muted); }
+    .xs { font-size: 12px; }
+    h1 {
+      margin: 6px 0 2px;
+      font-size: 19px;
+      line-height: 1.25;
+    }
+    h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    p.sub {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Mode toggle */
+    .mode-box {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .mode-btn.active-blue { background: var(--blue); color: #FFFFFF; }
+    .mode-btn.active-green { background: var(--green); color: #FFFFFF; }
+
+    /* Presets */
+    .presets {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding-top: 10px;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .preset-btn {
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .preset-btn:hover, .preset-btn:active {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    /* Master Console */
+    .master-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 760px) {
+      .master-grid {
+        grid-template-columns: 4fr 5fr 3fr;
+        align-items: center;
+      }
+      .master-col-price {
+        border-right: 1px solid var(--border);
+        padding-right: 14px;
+        border-bottom: 0 !important;
+        padding-bottom: 0 !important;
+      }
+    }
+    .master-col-price {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    .price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    .big-price {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    @media (min-width: 520px) {
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .kpi-val {
+      font-size: 15px;
+      font-weight: 800;
+      margin: 2px 0;
+    }
+    .lic-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .lic-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    /* Omega VU bar */
+    .vu-wrap { margin-top: 12px; }
+    .vu-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      margin-bottom: 5px;
+      flex-wrap: wrap;
+    }
+    .vu-track {
+      position: relative;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .vu-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 100ms ease-out;
+    }
+    .vu-marker {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: var(--text);
+      opacity: 0.75;
+    }
+    .diag {
+      margin-top: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    /* Main Banks */
+    .banks-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 860px) {
+      .banks-grid { grid-template-columns: 7fr 5fr; }
+    }
+    .bank-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .faders-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    @media (min-width: 560px) {
+      .faders-grid { grid-template-columns: repeat(6, 1fr); }
+    }
+    .channel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .eq-fader-wrap {
+      position: relative;
+      height: 150px;
+      width: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .eq-track-bg {
+      position: absolute;
+      width: 10px;
+      height: 134px;
+      border-radius: 999px;
+      background: #E0E3E7;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .eq-track-fill {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      border-radius: 999px;
+      transition: height 70ms ease-out;
+    }
+    .eq-ticks {
+      position: absolute;
+      inset: 8px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+      opacity: 0.45;
+    }
+    .eq-tick {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+    }
+    .eq-tick span {
+      width: 5px;
+      height: 1px;
+      background: var(--muted);
+    }
+    input[type="range"].eq-vertical {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 134px;
+      height: 36px;
+      background: transparent;
+      transform: rotate(-90deg);
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+      touch-action: none;
+    }
+    input[type="range"].eq-vertical:focus { outline: none; }
+    input[type="range"].eq-vertical::-webkit-slider-runnable-track {
+      height: 10px;
+      background: transparent;
+      border-radius: 999px;
+    }
+    input[type="range"].eq-vertical::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 14px;
+      border-radius: 4px;
+      background: var(--text);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      margin-top: -2px;
+    }
+    input[type="range"].eq-vertical::-moz-range-thumb {
+      width: 22px;
+      height: 14px;
+      border-radius: 4px;
+      background: var(--text);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Horizontal controls for Banks 2 & 3 */
+    .side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .ctrl-block { margin-bottom: 10px; }
+    .ctrl-block:last-child { margin-bottom: 0; }
+    .ctrl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    input[type="range"].h-slider {
+      width: 100%;
+      height: 6px;
+      cursor: pointer;
+    }
+    .scale-marks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Contribution stacked bar */
+    .stack-bar {
+      height: 14px;
+      width: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin: 8px 0;
+    }
+    .stack-seg { height: 100%; transition: width 100ms ease-out; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      margin-right: 5px;
+    }
+    .foot {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Encabezado -->
+    <div class="card">
+      <div class="header-top">
+        <div>
+          <div class="brand-row">
+            <span class="pill">JoubiPick · Simulador Explicativo</span>
+            <span class="xs muted mono">Núcleo económico v3.1 · 100% offline</span>
+          </div>
+          <h1>Ecualizador de Valor Fotográfico (UF)</h1>
+          <p class="sub">Desliza los controles como un ecualizador de sonido para ver cómo las 6 dimensiones, la calidad física y la singularidad construyen el valor final.</p>
+        </div>
+        <div class="mode-box">
+          <button id="mode-current" type="button" class="mode-btn active-blue">Fórmula actual (v3.1)</button>
+          <button id="mode-aligned" type="button" class="mode-btn">Simular Nivel B</button>
+        </div>
+      </div>
+
+      <div class="presets">
+        <span class="xs muted" style="font-weight:700;flex-shrink:0;">Escenarios:</span>
+        <button data-preset="whatsapp_reg" class="preset-btn">WhatsApp REG (zona gris)</button>
+        <button data-preset="std_daily" class="preset-btn">Cotidiana STD</button>
+        <button data-preset="editorial_hd" class="preset-btn">Editorial HD</button>
+        <button data-preset="unique_hdplus" class="preset-btn">Obra Única HD+</button>
+        <button data-preset="anticheat" class="preset-btn">Tope Anti-Engaño</button>
+      </div>
+    </div>
+
+    <!-- Consola de Salida Maestra -->
+    <div class="card">
+      <div class="master-grid">
+        <div class="master-col-price">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span class="xs muted" style="font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Valor Final UF</span>
+            <span id="out-tier-badge" class="pill" style="background:var(--green);">HD</span>
+          </div>
+          <div class="price-row">
+            <span id="out-vf" class="big-price mono">$0.00</span>
+            <span class="xs muted mono">USDT · <strong id="out-jpk" style="color:var(--text);">0.00 JPK</strong></span>
+          </div>
+          <div id="out-tier-usage" class="xs muted" style="margin-top:4px;"></div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="xs muted">Ω (UVF)</div>
+            <div id="out-omega" class="kpi-val mono">0.000</div>
+            <div id="out-gate-tag" class="xs" style="font-weight:700;"></div>
+          </div>
+          <div class="kpi">
+            <div class="xs muted">JPK Base</div>
+            <div id="out-base-jpk" class="kpi-val mono">0.00</div>
+            <div class="xs muted mono">25·Ω^1.5</div>
+          </div>
+          <div class="kpi">
+            <div class="xs muted">Singularidad</div>
+            <div id="out-growth" class="kpi-val mono" style="color:var(--green);">×1.00</div>
+            <div id="out-scarcity" class="xs muted mono">E=0.0</div>
+          </div>
+          <div class="kpi">
+            <div class="xs muted">Dilución</div>
+            <div id="out-dilution" class="kpi-val mono" style="color:var(--amber);">×1.00</div>
+            <div id="out-net-mult" class="xs muted mono">Neto ×1.00</div>
+          </div>
+        </div>
+
+        <div class="lic-list">
+          <div class="lic-row"><span class="muted">Recreativa (0.5%)</span><strong id="lic-rec" class="mono">$0.00</strong></div>
+          <div class="lic-row"><span class="muted">Compartida (9%)</span><strong id="lic-par" class="mono">$0.00</strong></div>
+          <div class="lic-row"><span class="muted">Exclusiva (100%)</span><strong id="lic-tot" class="mono">$0.00</strong></div>
+        </div>
+      </div>
+
+      <div class="vu-wrap">
+        <div class="vu-head">
+          <span class="muted" style="font-weight:700;">Nivel compuesto Ω (UVF) — Puerta de excelencia en 0.50</span>
+          <span id="out-omega-explain" class="mono"></span>
+        </div>
+        <div class="vu-track">
+          <div id="vu-omega-bar" class="vu-fill" style="width:50%;background:var(--blue);"></div>
+          <div class="vu-marker" title="Puerta de excelencia Ω = 0.50"></div>
+        </div>
+      </div>
+
+      <div id="diag-banner" class="diag"></div>
+    </div>
+
+    <!-- Bancos de Faders -->
+    <div class="banks-grid">
+      <!-- Banco 1: 6 canales verticales -->
+      <div class="card">
+        <div class="bank-head">
+          <div>
+            <h2>Banco 1 · Mezcla 6D (5 POND + OPOND)</h2>
+            <p class="sub">Cada canal aporta su peso a Ω. OPOND penaliza al doble (−2.0×).</p>
+          </div>
+          <span id="pond-sum-badge" class="xs mono" style="padding:4px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border);font-weight:700;">POND 0.00</span>
+        </div>
+
+        <div class="faders-grid">
+          <div class="channel">
+            <span id="val-social" class="xs mono" style="font-weight:800;">0.68</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-social" class="eq-track-fill" style="height:68%;background:var(--blue);"></div></div>
+              <input id="sl-social" type="range" min="0" max="1" step="0.01" value="0.68" class="eq-vertical" aria-label="Social" />
+            </div>
+            <span class="xs" style="font-weight:700;">* Social</span>
+            <span class="xs muted mono">15%</span>
+          </div>
+
+          <div class="channel">
+            <span id="val-tecnica" class="xs mono" style="font-weight:800;">0.78</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-tecnica" class="eq-track-fill" style="height:78%;background:var(--green);"></div></div>
+              <input id="sl-tecnica" type="range" min="0" max="1" step="0.01" value="0.78" class="eq-vertical" aria-label="Técnica" />
+            </div>
+            <span class="xs" style="font-weight:700;">/ Técnica</span>
+            <span class="xs muted mono">25%</span>
+          </div>
+
+          <div class="channel">
+            <span id="val-artistica" class="xs mono" style="font-weight:800;">0.76</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-artistica" class="eq-track-fill" style="height:76%;background:var(--purple);"></div></div>
+              <input id="sl-artistica" type="range" min="0" max="1" step="0.01" value="0.76" class="eq-vertical" aria-label="Artística" />
+            </div>
+            <span class="xs" style="font-weight:700;">+ Artística</span>
+            <span class="xs muted mono">25%</span>
+          </div>
+
+          <div class="channel">
+            <span id="val-comercial" class="xs mono" style="font-weight:800;">0.72</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-comercial" class="eq-track-fill" style="height:72%;background:var(--amber);"></div></div>
+              <input id="sl-comercial" type="range" min="0" max="1" step="0.01" value="0.72" class="eq-vertical" aria-label="Comercial" />
+            </div>
+            <span class="xs" style="font-weight:700;">$ Comerc.</span>
+            <span id="lbl-comm-cap" class="xs muted mono">15%</span>
+          </div>
+
+          <div class="channel">
+            <span id="val-cultural" class="xs mono" style="font-weight:800;">0.65</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-cultural" class="eq-track-fill" style="height:65%;background:var(--teal);"></div></div>
+              <input id="sl-cultural" type="range" min="0" max="1" step="0.01" value="0.65" class="eq-vertical" aria-label="Cultural" />
+            </div>
+            <span class="xs" style="font-weight:700;"># Cultural</span>
+            <span class="xs muted mono">20%</span>
+          </div>
+
+          <div class="channel">
+            <span id="val-opond" class="xs mono" style="font-weight:800;color:var(--red);">0.00</span>
+            <div class="eq-fader-wrap">
+              <div class="eq-ticks"><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div><div class="eq-tick"><span></span><span></span></div></div>
+              <div class="eq-track-bg"><div id="fill-opond" class="eq-track-fill" style="height:0%;background:var(--red);"></div></div>
+              <input id="sl-opond" type="range" min="0" max="0.6" step="0.01" value="0" class="eq-vertical" aria-label="OPOND" />
+            </div>
+            <span class="xs" style="font-weight:700;color:var(--red);">&amp; OPOND</span>
+            <span class="xs mono" style="color:var(--red);">−2.0×</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bancos 2 y 3 -->
+      <div class="side-col">
+        <div class="card">
+          <div class="bank-head">
+            <h2>Banco 2 · Doble Candado de Calidad</h2>
+            <span id="tier-pill-small" class="pill" style="background:var(--green);">HD</span>
+          </div>
+          <div class="ctrl-block">
+            <div class="ctrl-row">
+              <span class="muted">Resolución real (Megapíxeles)</span>
+              <strong id="val-mp" class="mono">6.5 MP</strong>
+            </div>
+            <input id="sl-mp" type="range" min="0.2" max="24" step="0.1" value="6.5" class="h-slider" style="accent-color:var(--blue);" />
+            <div class="scale-marks mono">
+              <span>0.2 (REG)</span><span>1.0 (STD)</span><span>4.0 (HD)</span><span>12+ (HD+)</span>
+            </div>
+          </div>
+          <div class="ctrl-block">
+            <div class="ctrl-row">
+              <span class="muted">Nitidez óptica efectiva</span>
+              <strong id="val-sharp" class="mono">76%</strong>
+            </div>
+            <input id="sl-sharp" type="range" min="15" max="100" step="1" value="76" class="h-slider" style="accent-color:var(--green);" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="bank-head">
+            <h2>Banco 3 · Singularidad y Universo UFI</h2>
+            <span id="scarcity-status" class="xs mono" style="font-weight:700;color:var(--green);">Escasa</span>
+          </div>
+          <div class="ctrl-block">
+            <div class="ctrl-row">
+              <span class="muted">Fotos similares en el clúster (Kc)</span>
+              <strong id="val-kc" class="mono">12 similares</strong>
+            </div>
+            <input id="sl-kc" type="range" min="1" max="500" step="1" value="12" class="h-slider" style="accent-color:var(--purple);" />
+            <div class="scale-marks mono">
+              <span>1 (única)</span><span>50</span><span>250</span><span>500 (común)</span>
+            </div>
+          </div>
+          <div class="ctrl-block">
+            <div class="ctrl-row">
+              <span class="muted">Universo fotográfico total (N)</span>
+              <strong id="val-n" class="mono">500,000 UF</strong>
+            </div>
+            <input id="sl-n" type="range" min="1000" max="2000000" step="5000" value="500000" class="h-slider" style="accent-color:var(--teal);" />
+          </div>
+          <div class="ctrl-block">
+            <div class="ctrl-row">
+              <span class="muted">Usuarios activos en la red (U)</span>
+              <strong id="val-u" class="mono">25,000</strong>
+            </div>
+            <input id="sl-u" type="range" min="0" max="250000" step="1000" value="25000" class="h-slider" style="accent-color:var(--amber);" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra de aportes -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h2>Aporte real de cada dimensión al valor base Ω</h2>
+        <span class="xs muted mono">15% Social · 25% Técnica · 25% Artística · 15% Comercial · 20% Cultural</span>
+      </div>
+      <div class="stack-bar">
+        <div id="seg-social" class="stack-seg" style="background:var(--blue);"></div>
+        <div id="seg-tecnica" class="stack-seg" style="background:var(--green);"></div>
+        <div id="seg-artistica" class="stack-seg" style="background:var(--purple);"></div>
+        <div id="seg-comercial" class="stack-seg" style="background:var(--amber);"></div>
+        <div id="seg-cultural" class="stack-seg" style="background:var(--teal);"></div>
+      </div>
+      <div id="seg-legend" class="legend mono"></div>
+    </div>
+
+    <div class="foot">JoubiPick · Herramienta didáctica independiente del núcleo económico v3.1 (no requiere internet)</div>
+  </div>
+
+  <script>
+    (function () {
+      const WEIGHTS = { social: 0.15, tecnica: 0.25, artistica: 0.25, comercial: 0.15, cultural: 0.20 };
+      const CFG = {
+        jpkBase: 25,
+        omegaGamma: 1.5,
+        excellenceMinOmega: 0.50,
+        excellencePower: 1.4,
+        clusterSmoothK: 3,
+        densityScale: 1000,
+        rarityExponent: 0.28,
+        growthWeight: 3.1,
+        lackDecay: 0.25,
+        maxGrowthMultiplier: 25,
+        dilutionFloor: 0.25,
+        halfUniverse: 450000,
+        universeExponent: 0.65,
+        userWeight: 0.35,
+        userHalf: 50000
+      };
+
+      const PRESETS = {
+        whatsapp_reg: { social: 0.85, tecnica: 0.48, artistica: 0.82, comercial: 0.45, cultural: 0.85, opond: 0.0, mp: 0.7, sharp: 52, kc: 4, n: 500000, u: 25000 },
+        std_daily: { social: 0.55, tecnica: 0.62, artistica: 0.58, comercial: 0.42, cultural: 0.50, opond: 0.0, mp: 2.1, sharp: 62, kc: 180, n: 500000, u: 25000 },
+        editorial_hd: { social: 0.68, tecnica: 0.78, artistica: 0.76, comercial: 0.72, cultural: 0.65, opond: 0.0, mp: 6.5, sharp: 76, kc: 12, n: 500000, u: 25000 },
+        unique_hdplus: { social: 0.88, tecnica: 0.92, artistica: 0.90, comercial: 0.86, cultural: 0.84, opond: 0.0, mp: 16.0, sharp: 88, kc: 1, n: 1200000, u: 80000 },
+        anticheat: { social: 0.90, tecnica: 0.28, artistica: 0.85, comercial: 0.40, cultural: 0.80, opond: 0.0, mp: 0.4, sharp: 30, kc: 2, n: 800000, u: 40000 }
+      };
+
+      let mode = 'current';
+      const $ = (id) => document.getElementById(id);
+      const sliders = {
+        social: $('sl-social'), tecnica: $('sl-tecnica'), artistica: $('sl-artistica'),
+        comercial: $('sl-comercial'), cultural: $('sl-cultural'), opond: $('sl-opond'),
+        mp: $('sl-mp'), sharp: $('sl-sharp'), kc: $('sl-kc'), n: $('sl-n'), u: $('sl-u')
+      };
+
+      function classifyTier(mp, tecnica, sharp, capped) {
+        if (!capped && mp >= 12.0 && tecnica >= 0.80 && sharp >= 70) {
+          return { tier: 'HD+', color: '#7C3AED', usage: 'Impresión gran formato, publicidad y exclusiva' };
+        }
+        if (!capped && mp >= 4.0 && tecnica >= 0.72 && sharp >= 65) {
+          return { tier: 'HD', color: '#137333', usage: 'Impresión, editorial profesional y comercial' };
+        }
+        if (!capped && mp >= 1.0 && tecnica >= 0.50) {
+          return { tier: 'STD', color: '#0B57D0', usage: 'Web, redes sociales, prensa digital y recreativo' };
+        }
+        return { tier: 'REG', color: '#5F6368', usage: 'Referencia visual, testimonio o archivo documental' };
+      }
+
+      function fmtUsd(v) { return '$' + (v >= 1 ? v.toFixed(2) : v.toFixed(4)); }
+      function fmtInt(n) { return Math.round(n).toLocaleString('en-US'); }
+
+      function updateModeButtons() {
+        $('mode-current').className = 'mode-btn' + (mode === 'current' ? ' active-blue' : '');
+        $('mode-aligned').className = 'mode-btn' + (mode === 'aligned' ? ' active-green' : '');
+      }
+
+      function render() {
+        const social = Number(sliders.social.value);
+        const tecnica = Number(sliders.tecnica.value);
+        const artistica = Number(sliders.artistica.value);
+        const rawComercial = Number(sliders.comercial.value);
+        const cultural = Number(sliders.cultural.value);
+        const opond = Number(sliders.opond.value);
+        const mp = Number(sliders.mp.value);
+        const sharp = Number(sliders.sharp.value);
+        const kc = Number(sliders.kc.value);
+        const n = Number(sliders.n.value);
+        const u = Number(sliders.u.value);
+
+        const minTechCap = mode === 'aligned' ? 0.50 : 0.35;
+        const tierObj = classifyTier(mp, tecnica, sharp, tecnica < 0.35);
+        const comercial = (mode === 'aligned' && tierObj.tier === 'REG') ? Math.min(rawComercial, 0.35) : rawComercial;
+
+        const pond =
+          WEIGHTS.social * social +
+          WEIGHTS.tecnica * tecnica +
+          WEIGHTS.artistica * artistica +
+          WEIGHTS.comercial * comercial +
+          WEIGHTS.cultural * cultural;
+
+        const rawOmega = Math.max(0, pond - 2.0 * opond);
+        const technicalCapApplied = tecnica < minTechCap && rawOmega > 0.50;
+        const omega = tecnica < minTechCap ? Math.min(rawOmega, 0.50) : rawOmega;
+
+        const baseJpk = CFG.jpkBase * Math.pow(omega, CFG.omegaGamma);
+        const gateNorm = Math.max(0, (omega - CFG.excellenceMinOmega) / (1 - CFG.excellenceMinOmega));
+        let qualityGate = Math.pow(gateNorm, CFG.excellencePower);
+        if (mode === 'aligned' && tierObj.tier === 'REG') qualityGate *= 0.25;
+
+        const userScale = 1 + CFG.userWeight * (u > 0 ? u / (u + CFG.userHalf) : 0);
+        const scarcityRatio = n / ((kc + CFG.clusterSmoothK) * CFG.densityScale);
+        const rawGrowth = scarcityRatio > 1 ? Math.pow(scarcityRatio, CFG.rarityExponent) - 1 : 0;
+        const growthFactor = Math.min(CFG.maxGrowthMultiplier, CFG.growthWeight * qualityGate * rawGrowth * userScale);
+
+        const lackOfScarcity = scarcityRatio >= 1 ? Math.exp(-(scarcityRatio - 1) * CFG.lackDecay) : 1;
+        const ordWeight = Math.min(1, Math.max(lackOfScarcity, 1 - qualityGate));
+        const univDilution = n > 0
+          ? CFG.dilutionFloor + (1 - CFG.dilutionFloor) / (1 + Math.pow(n / CFG.halfUniverse, CFG.universeExponent))
+          : 1;
+        const dilutionFactor = 1 - ordWeight * (1 - univDilution);
+        const netMultiplier = (1 + growthFactor) * dilutionFactor;
+        const jpk = baseJpk * netMultiplier;
+        const vf = jpk;
+
+        $('val-social').textContent = social.toFixed(2);
+        $('fill-social').style.height = (social * 100) + '%';
+        $('val-tecnica').textContent = tecnica.toFixed(2);
+        $('fill-tecnica').style.height = (tecnica * 100) + '%';
+        $('val-artistica').textContent = artistica.toFixed(2);
+        $('fill-artistica').style.height = (artistica * 100) + '%';
+        $('val-comercial').textContent = comercial.toFixed(2);
+        $('fill-comercial').style.height = (comercial * 100) + '%';
+        $('lbl-comm-cap').textContent = (mode === 'aligned' && tierObj.tier === 'REG' && rawComercial > 0.35) ? 'Tope 0.35' : '15%';
+        $('val-cultural').textContent = cultural.toFixed(2);
+        $('fill-cultural').style.height = (cultural * 100) + '%';
+        $('val-opond').textContent = opond.toFixed(2);
+        $('fill-opond').style.height = ((opond / 0.6) * 100) + '%';
+
+        $('val-mp').textContent = mp.toFixed(1) + ' MP';
+        $('val-sharp').textContent = sharp + '%';
+        $('val-kc').textContent = kc === 1 ? '1 (única)' : kc + ' similares';
+        $('val-n').textContent = fmtInt(n) + ' UF';
+        $('val-u').textContent = fmtInt(u);
+        $('pond-sum-badge').textContent = 'POND ' + pond.toFixed(3);
+
+        for (const el of [$('out-tier-badge'), $('tier-pill-small')]) {
+          el.textContent = tierObj.tier;
+          el.style.background = tierObj.color;
+        }
+        $('out-tier-usage').textContent = tierObj.usage;
+
+        $('out-vf').textContent = fmtUsd(vf);
+        $('out-jpk').textContent = jpk.toFixed(2) + ' JPK';
+        $('out-omega').textContent = omega.toFixed(3);
+        $('out-base-jpk').textContent = baseJpk.toFixed(2);
+        $('out-growth').textContent = '×' + (1 + growthFactor).toFixed(2);
+        $('out-scarcity').textContent = 'E=' + scarcityRatio.toFixed(1);
+        $('out-dilution').textContent = '×' + dilutionFactor.toFixed(2);
+        $('out-net-mult').textContent = 'Neto ×' + netMultiplier.toFixed(2);
+
+        $('lic-rec').textContent = fmtUsd(vf * 0.005);
+        $('lic-par').textContent = fmtUsd(vf * 0.09);
+        $('lic-tot').textContent = fmtUsd(vf);
+
+        const gateTag = $('out-gate-tag');
+        if (technicalCapApplied) {
+          gateTag.textContent = 'Topado (≤0.50)';
+          gateTag.style.color = 'var(--red)';
+        } else if (omega > 0.50) {
+          gateTag.textContent = 'Puerta abierta';
+          gateTag.style.color = 'var(--green)';
+        } else {
+          gateTag.textContent = 'Bajo puerta';
+          gateTag.style.color = 'var(--muted)';
+        }
+
+        const vuBar = $('vu-omega-bar');
+        vuBar.style.width = Math.min(100, omega * 100) + '%';
+        vuBar.style.background = technicalCapApplied ? 'var(--red)' : (omega > 0.50 ? 'var(--green)' : 'var(--blue)');
+        $('out-omega-explain').textContent = 'q = ' + qualityGate.toFixed(2) + ' · M_u = ×' + userScale.toFixed(2);
+
+        const scEl = $('scarcity-status');
+        if (scarcityRatio > 15) { scEl.textContent = 'Singularidad alta'; scEl.style.color = 'var(--purple)'; }
+        else if (scarcityRatio > 1) { scEl.textContent = 'Escasa (E > 1)'; scEl.style.color = 'var(--green)'; }
+        else { scEl.textContent = 'Ordinaria (E ≤ 1)'; scEl.style.color = 'var(--amber)'; }
+
+        const totalContrib = Math.max(0.0001, pond);
+        const parts = [
+          ['social', WEIGHTS.social * social, '#1A73E8', '* Social'],
+          ['tecnica', WEIGHTS.tecnica * tecnica, '#137333', '/ Técnica'],
+          ['artistica', WEIGHTS.artistica * artistica, '#7C3AED', '+ Artística'],
+          ['comercial', WEIGHTS.comercial * comercial, '#E37400', '$ Comercial'],
+          ['cultural', WEIGHTS.cultural * cultural, '#007B83', '# Cultural']
+        ];
+        let legendHtml = '';
+        for (const [key, val, color, label] of parts) {
+          $('seg-' + key).style.width = ((val / totalContrib) * 100).toFixed(1) + '%';
+          legendHtml += '<span><span class="dot" style="background:' + color + ';"></span>' + label + ': +' + val.toFixed(3) + '</span>';
+        }
+        if (opond > 0) {
+          legendHtml += '<span style="color:var(--red);font-weight:700;">−OPOND: −' + (2 * opond).toFixed(3) + '</span>';
+        }
+        $('seg-legend').innerHTML = legendHtml;
+
+        const diag = $('diag-banner');
+        if (opond >= 0.5) {
+          diag.innerHTML = '<strong style="color:var(--red);">Bloqueo por OPOND (&amp; ≥ 0.50):</strong> la penalización de control anula el valor comercial de la UF.';
+        } else if (technicalCapApplied) {
+          diag.innerHTML = '<strong style="color:var(--red);">Tope anti-engaño activo (/ Técnica &lt; ' + minTechCap.toFixed(2) + '):</strong> aunque el resto de dimensiones sume ' + rawOmega.toFixed(3) + ', Ω queda frenado en <strong>0.500</strong> y el crecimiento por singularidad se anula (×1.00).';
+        } else if (mode === 'current' && tierObj.tier === 'REG' && omega > 0.50 && growthFactor > 0.2) {
+          diag.innerHTML = '<strong style="color:var(--amber);">Desalineación visible (zona gris REG):</strong> la imagen es <strong>REG</strong> (' + mp.toFixed(1) + ' MP, / Técnica ' + tecnica.toFixed(2) + '), pero al superar 0.35 cruza Ω &gt; 0.50 y activa crecimiento por singularidad (<strong>×' + (1 + growthFactor).toFixed(2) + '</strong>). Cambia arriba a <em>"Simular Nivel B"</em> para ver la diferencia.';
+        } else if (scarcityRatio <= 1) {
+          diag.innerHTML = '<strong style="color:var(--amber);">Sin singularidad (E = ' + scarcityRatio.toFixed(2) + ' ≤ 1):</strong> hay demasiadas fotos similares (Kc=' + kc + ') para el universo actual. El crecimiento es 0 y la presión competitiva diluye el valor base en <strong>×' + dilutionFactor.toFixed(2) + '</strong>.';
+        } else if (omega <= 0.50) {
+          diag.innerHTML = '<strong>Puerta de excelencia cerrada (Ω ≤ 0.50):</strong> aunque la foto es escasa (E=' + scarcityRatio.toFixed(1) + '), necesita superar Ω = 0.50 para desbloquear el multiplicador de singularidad.';
+        } else {
+          diag.innerHTML = '<strong style="color:var(--green);">Efecto sinérgico activo:</strong> con categoría <strong>' + tierObj.tier + '</strong>, Ω = <strong>' + omega.toFixed(3) + '</strong> abre la puerta de excelencia y la escasez (E=' + scarcityRatio.toFixed(1) + ') multiplica el valor base por <strong>×' + netMultiplier.toFixed(2) + '</strong>.';
+        }
+      }
+
+      Object.values(sliders).forEach((el) => el.addEventListener('input', render));
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = PRESETS[btn.dataset.preset];
+          if (!p) return;
+          for (const [k, v] of Object.entries(p)) {
+            if (sliders[k]) sliders[k].value = v;
+          }
+          render();
+        });
+      });
+      $('mode-current').addEventListener('click', () => { mode = 'current'; updateModeButtons(); render(); });
+      $('mode-aligned').addEventListener('click', () => { mode = 'aligned'; updateModeButtons(); render(); });
+
+      updateModeButtons();
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -46,8 +46,11 @@ import {
 } from './services/billboardEngine.js';
 import {
   IntroPresentationPlayer,
-  hasSeenIntroPresentation
+  hasSeenIntroPresentation,
+  downloadAllIntroSlidesPng,
+  downloadAllEconomySlidesPng
 } from './ui/introPresentation.js';
+import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -325,6 +328,14 @@ function parseSharedRoute() {
     const cpParam = url.searchParams.get('cp');
     const evParam = url.searchParams.get('evento');
     const introParam = url.searchParams.get('presentacion') || url.searchParams.get('intro');
+    const ecoParam = url.searchParams.get('economia') || url.searchParams.get('nucleo');
+    const eqParam = url.searchParams.get('ecualizador') || url.searchParams.get('simulador');
+    if (eqParam === '1' || eqParam === 'true') {
+      return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showEqualizer: true };
+    }
+    if (ecoParam === '1' || ecoParam === 'true') {
+      return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showEconomy: true };
+    }
     if (introParam === '1' || introParam === 'true') {
       return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showIntro: true };
     }
@@ -406,6 +417,8 @@ function makeShareUrlForPayload(payload) {
   if (payload?.cpList) return `${base}/?cp=${encodeURIComponent(payload.cpList)}`;
   if (payload?.eventId) return `${base}/?evento=${encodeURIComponent(payload.eventId)}`;
   if (payload?.intro) return `${base}/?presentacion=1`;
+  if (payload?.economy) return `${base}/?economia=1`;
+  if (payload?.equalizer) return `${base}/?ecualizador=1`;
   return `${base}/`;
 }
 
@@ -1013,8 +1026,18 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+const economyEqualizer = new EconomyEqualizerModal({
+  onShareEqualizer: () => openShareEqualizerModal(),
+  onOpenEconomySlides: () => introPlayer.open(0, 'economy')
+});
+
 const introPlayer = new IntroPresentationPlayer({
   onShowToast: showToast,
+  onShareDeck: (deck) => {
+    if (deck === 'economy') openShareEconomySlidesModal();
+    else openShareIntroSlidesModal();
+  },
+  onOpenEqualizer: () => economyEqualizer.open(),
   onClose: () => {
     if (!currentConsent?.accepted || currentConsent?.locationGeo === undefined) {
       setTimeout(() => {
@@ -1325,7 +1348,19 @@ const modals = new ModalManager({
     if (t) canvas.focusOn(t);
   },
   onBillboardConfigChange: () => syncBillboardSlides(),
-  onOpenIntroPresentation: () => introPlayer.open(0),
+  onOpenIntroPresentation: () => introPlayer.open(0, 'intro'),
+  onOpenEconomyPresentation: () => introPlayer.open(0, 'economy'),
+  onOpenEconomyEqualizer: () => economyEqualizer.open(),
+  onDownloadIntroSlidesPng: async () => {
+    showToast('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
+    await downloadAllIntroSlidesPng();
+    showToast('6 diapositivas PNG iniciales descargadas');
+  },
+  onDownloadEconomySlidesPng: async () => {
+    showToast('Generando 7 diapositivas PNG del Núcleo Económico (1080×1920)…');
+    await downloadAllEconomySlidesPng();
+    showToast('7 diapositivas PNG del Núcleo Económico descargadas');
+  },
   onImportVaultBackup: async (file) => {
     try {
       const res = await importVaultBackup(file);
@@ -1445,6 +1480,8 @@ const modals = new ModalManager({
   },
   onShareApp: () => openShareAppModal(),
   onShareIntroSlides: () => openShareIntroSlidesModal(),
+  onShareEconomySlides: () => openShareEconomySlidesModal(),
+  onShareEqualizer: () => openShareEqualizerModal(),
   onProfileChange: () => saveSessionNow(),
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
@@ -1599,6 +1636,38 @@ function openShareIntroSlidesModal() {
     title: 'Enviar presentación JoubiPick (6 diapositivas)',
     subtitle: 'Quien abra este enlace verá de inmediato la presentación animada de 6 diapositivas',
     text: 'Conoce JoubiPick en 30 segundos (6 diapositivas) · Observatorio Fotográfico Global descentralizado donde tu mirada vale y tus originales HD siempre son tuyos:',
+    shareUrl,
+    buildShareUrl: buildUrl
+  });
+}
+
+function openShareEconomySlidesModal() {
+  const buildUrl = () => makeShareUrlForPayload({ economy: true });
+  const shareUrl = buildUrl();
+  modals.openShareModal({
+    kind: 'economy',
+    storyKind: 'NÚCLEO ECONÓMICO · 7 DIAPOSITIVAS',
+    storyTitle: '¿Cómo se calcula el valor de una foto en JoubiPick?',
+    storySubtitle: '5 POND + OPOND · Calidad HD+/HD/STD/REG · Singularidad y Licencias (1 JPK = 1 USDT)',
+    title: 'Compartir Núcleo Económico JoubiPick (7 diapositivas)',
+    subtitle: 'Quien abra este enlace verá la explicación sencilla paso a paso del cálculo de valor UF',
+    text: 'Descubre en 7 diapositivas sencillas cómo JoubiPick calcula el valor de cada fotografía (6D, calidad, singularidad y licencias):',
+    shareUrl,
+    buildShareUrl: buildUrl
+  });
+}
+
+function openShareEqualizerModal() {
+  const buildUrl = () => makeShareUrlForPayload({ equalizer: true });
+  const shareUrl = buildUrl();
+  modals.openShareModal({
+    kind: 'equalizer',
+    storyKind: 'SIMULADOR INTERACTIVO · VALOR UF',
+    storyTitle: 'Ecualizador de Valor Fotográfico JoubiPick',
+    storySubtitle: 'Mezcla 6D, Megapíxeles y Singularidad (Kc, N, U) en vivo para ver el valor en JPK / USDT',
+    title: 'Compartir Ecualizador Interactivo de Valor UF',
+    subtitle: 'Quien abra este enlace podrá mover los faders y simular el valor de una UF en vivo',
+    text: 'Prueba el Ecualizador interactivo de Valor UF de JoubiPick y experimenta cómo la calidad 6D y la singularidad determinan el valor en JPK/USDT:',
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2519,10 +2588,15 @@ async function bootstrap() {
     setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
   }
 
-  // Presentación de inicio (siempre si viene por ?presentacion=1, o solo la primera vez en visitas normales)
-  const shouldShowIntro = Boolean(sharedRoute.showIntro) || (!hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId);
-  if (shouldShowIntro) {
-    setTimeout(() => introPlayer.open(0), 350);
+  // Presentación de inicio / Núcleo Económico / Ecualizador por enlace compartido
+  const hasSpecialShare = Boolean(sharedRoute.showIntro || sharedRoute.showEconomy || sharedRoute.showEqualizer);
+  const shouldShowIntro = Boolean(sharedRoute.showIntro) || (!hasSpecialShare && !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId);
+  if (sharedRoute.showEqualizer) {
+    setTimeout(() => economyEqualizer.open(), 350);
+  } else if (sharedRoute.showEconomy) {
+    setTimeout(() => introPlayer.open(0, 'economy'), 350);
+  } else if (shouldShowIntro) {
+    setTimeout(() => introPlayer.open(0, 'intro'), 350);
   } else if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId) {
     setTimeout(() => {
       if (!modals.isOpen() && !mapExplorer.isOpen()) {
