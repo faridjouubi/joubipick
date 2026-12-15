@@ -19,12 +19,25 @@ export const PROFILE_LABELS = Object.freeze({
 export const PROFILE_VERIFY_KEY = 'joubipick_profile_verification_v1';
 export const PROFILE_TEST_MODE_KEY = 'joubipick_profile_test_mode_v1';
 export const GOVERNANCE_ROLE_KEY = 'joubipick_governance_role_v1';
+export const AUDITOR_KEY_HASH_KEY = 'joubipick_auditor_key_hash_v1';
 
 export const GOVERNANCE_ROLES = Object.freeze({
   USER: 'USER',
-  AUDITOR: 'AUDITOR',
-  ADMIN: 'ADMIN'
+  ADMIN: 'ADMIN',
+  AUDITOR: 'AUDITOR' // Figura máxima: acceso total en modo lectura; pasa a modo edición con clave privada
 });
+
+let _auditorEditSessionUnlocked = false;
+
+export async function sha256HexText(secret) {
+  const bytes = new TextEncoder().encode(String(secret || ''));
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  const { createHash } = await import('node:crypto');
+  return createHash('sha256').update(bytes).digest('hex');
+}
 
 export function getGovernanceRole() {
   try {
@@ -43,12 +56,78 @@ export function setGovernanceRole(role) {
       ? norm
       : GOVERNANCE_ROLES.USER;
     localStorage.setItem(GOVERNANCE_ROLE_KEY, valid);
+    if (valid !== GOVERNANCE_ROLES.AUDITOR) {
+      _auditorEditSessionUnlocked = false;
+    }
   } catch {}
+}
+
+export function hasAuditorPrivateKeyConfigured() {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return String(localStorage.getItem(AUDITOR_KEY_HASH_KEY) || '').length === 64;
+  } catch {
+    return false;
+  }
+}
+
+export async function setupAuditorPrivateKey(passphrase) {
+  const clean = String(passphrase || '').trim();
+  if (clean.length < 6) {
+    return { ok: false, error: 'La clave privada del Auditor debe tener al menos 6 caracteres.' };
+  }
+  const hash = await sha256HexText(`joubipick:auditor:${clean}`);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AUDITOR_KEY_HASH_KEY, hash);
+    }
+  } catch {}
+  _auditorEditSessionUnlocked = true;
+  return { ok: true };
+}
+
+export async function unlockAuditorEditMode(passphrase) {
+  const clean = String(passphrase || '').trim();
+  if (!clean) return { ok: false, error: 'Ingresa tu clave privada de Auditor.' };
+  let stored = '';
+  try {
+    if (typeof localStorage !== 'undefined') stored = String(localStorage.getItem(AUDITOR_KEY_HASH_KEY) || '');
+  } catch {}
+  if (!stored) {
+    return setupAuditorPrivateKey(clean);
+  }
+  const candidate = await sha256HexText(`joubipick:auditor:${clean}`);
+  if (candidate !== stored) {
+    _auditorEditSessionUnlocked = false;
+    return { ok: false, error: 'Clave privada de Auditor incorrecta.' };
+  }
+  _auditorEditSessionUnlocked = true;
+  return { ok: true };
+}
+
+export function lockAuditorEditMode() {
+  _auditorEditSessionUnlocked = false;
+}
+
+export function isAuditorEditUnlocked() {
+  return getGovernanceRole() === GOVERNANCE_ROLES.AUDITOR && _auditorEditSessionUnlocked;
 }
 
 export function canDownloadIntroSlides(role = getGovernanceRole()) {
   const norm = String(role || '').toUpperCase();
   return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+}
+
+export function canAccessMasterCounter(role = getGovernanceRole()) {
+  const norm = String(role || '').toUpperCase();
+  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+}
+
+export function canEditGovernancePolicy(role = getGovernanceRole()) {
+  const norm = String(role || '').toUpperCase();
+  if (norm === GOVERNANCE_ROLES.ADMIN) return true;
+  if (norm === GOVERNANCE_ROLES.AUDITOR) return _auditorEditSessionUnlocked;
+  return false;
 }
 
 /**
@@ -70,7 +149,8 @@ export const FEATURE_POLICY = Object.freeze({
   billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
   ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
   scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' },
-  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' }
+  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' },
+  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' }
 });
 
 export function hasProfileRank(currentProfile, minProfile = 'PI') {
@@ -80,6 +160,19 @@ export function hasProfileRank(currentProfile, minProfile = 'PI') {
 }
 
 export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = false, governanceRole = getGovernanceRole() } = {}) {
+  const gov = String(governanceRole || '').toUpperCase();
+  // Auditor es la figura máxima: tiene acceso a todo cuanto existe en la app (modo lectura por defecto, edición con clave privada)
+  if (gov === GOVERNANCE_ROLES.AUDITOR) {
+    const rule = FEATURE_POLICY[featureId];
+    return {
+      allowed: true,
+      visible: true,
+      readOnly: !_auditorEditSessionUnlocked,
+      minProfile: rule?.minProfile || 'PI',
+      restrictedMode: rule?.restrictedMode || 'lock',
+      label: rule?.label || featureId
+    };
+  }
   if (featureId === 'anyAdDetail' && isOwnItem) {
     return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
   }
@@ -88,7 +181,7 @@ export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = f
     return { allowed: true, visible: true, minProfile: 'PI', restrictedMode: 'lock' };
   }
   if (Array.isArray(rule.requiredGovernanceRoles) && rule.requiredGovernanceRoles.length > 0) {
-    const allowed = rule.requiredGovernanceRoles.includes(String(governanceRole || '').toUpperCase());
+    const allowed = rule.requiredGovernanceRoles.includes(gov);
     return {
       allowed,
       visible: allowed || rule.restrictedMode !== 'hide',

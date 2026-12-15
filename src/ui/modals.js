@@ -33,8 +33,22 @@ import {
   setProfileTestMode,
   getGovernanceRole,
   setGovernanceRole,
-  canDownloadIntroSlides
+  canDownloadIntroSlides,
+  hasAuditorPrivateKeyConfigured,
+  unlockAuditorEditMode,
+  lockAuditorEditMode,
+  isAuditorEditUnlocked,
+  canAccessMasterCounter,
+  canEditGovernancePolicy
 } from '../domain/profileAccess.js';
+import {
+  TRANSFER_POLICIES,
+  POLICY_LABELS,
+  getDataTransferPolicy,
+  saveDataTransferPolicy,
+  getMasterDataCounter,
+  requestDataTransferAuthorization
+} from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 
 export class ModalManager {
@@ -377,6 +391,22 @@ export class ModalManager {
     else if (this.activeOverlay === 'billboardPreview') this.renderBillboardPreviewOverlay();
     else if (this.activeOverlay === 'contestRules') this.renderContestRulesOverlay();
     else if (this.activeOverlay === 'profileUpgrade') this.renderProfileUpgradeOverlay();
+    else if (this.activeOverlay === 'dataGovernance') this.renderDataGovernanceOverlay();
+  }
+
+  async runAuthorizedDataTransfer(action, onApproved) {
+    const res = await requestDataTransferAuthorization({
+      action,
+      profile: this.userProfile,
+      actorId: `${this.userProfile}:${this.getProfileDisplayName()}`,
+      ufCount: this.state.userUploadCount || 0
+    });
+    if (res.ok) {
+      this.onShowToast?.(`Solicitud ${res.requestId || ''} autorizada (${action === 'import' ? 'Importar' : 'Exportar'} AD)`);
+      onApproved?.();
+      return;
+    }
+    this.onShowToast?.(res.reason || 'Solicitud no autorizada por JoubiPick');
   }
 
   openProfileUpgrade(targetProfile = 'PE', reason = '') {
@@ -650,12 +680,12 @@ export class ModalManager {
     });
     document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.onExportVaultBackup?.();
+      this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
     });
     const importInput = document.getElementById('vault-import-file');
     document.getElementById('vault-import-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      importInput?.click();
+      this.runAuthorizedDataTransfer('import', () => importInput?.click());
     });
     importInput?.addEventListener('change', async (e) => {
       const file = e.target?.files?.[0];
@@ -1210,7 +1240,7 @@ export class ModalManager {
         this.openProfileUpgrade(acc.minProfile, acc.label);
         return;
       }
-      this.onExportVaultBackup?.();
+      this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
     });
     document.getElementById('g1-clean-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1432,7 +1462,7 @@ export class ModalManager {
               } else if (fn.act === 'openAuth') {
                 this.open('auth');
               } else if (fn.act === 'exportVault') {
-                this.onExportVaultBackup?.();
+                this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
               } else if (fn.act === 'clearBatch') {
                 this.onClearUserBatch?.();
                 this.close();
@@ -2298,6 +2328,12 @@ export class ModalManager {
           <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>Sobre JoubiPick · Misión y Visión</span></span>
           <span>›</span>
         </button>
+        ${canAccessMasterCounter() ? `
+          <button type="button" class="sub-fn-btn tonal-md" id="bm-open-governance">
+            <span class="menu-flat-label">${this.renderFlatIcon('sliders', 4)}<span>Contador Maestro y Solicitudes AD (${getGovernanceRole()})</span></span>
+            <span>›</span>
+          </button>
+        ` : ''}
       </div>
       ${this.userProfile === 'PI' ? `
         <button type="button" class="sub-fn-btn tonal-md" id="bm-upgrade-pe" style="margin-top:7px;justify-content:center;font-size:0.73rem;">
@@ -2360,6 +2396,10 @@ export class ModalManager {
     document.getElementById('bm-open-about')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('about');
+    });
+    document.getElementById('bm-open-governance')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('dataGovernance');
     });
   }
 
@@ -2984,6 +3024,150 @@ export class ModalManager {
       this.syncBarStates();
       this.onProfileChange?.(nextLevel);
       this.onShowToast?.(`Perfil verificado y activado: ${PROFILE_LABELS[nextLevel]}`);
+      this.close();
+    });
+  }
+
+  renderDataGovernanceOverlay() {
+    if (!canAccessMasterCounter()) {
+      this.close();
+      return;
+    }
+    const role = getGovernanceRole();
+    const isAuditor = role === GOVERNANCE_ROLES.AUDITOR;
+    const canEdit = canEditGovernancePolicy(role);
+    const hasKey = hasAuditorPrivateKeyConfigured();
+    const counter = getMasterDataCounter();
+    const pol = counter.policy || getDataTransferPolicy();
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="background:${isAuditor ? '#F3E8FF' : '#E8F0FE'};color:${isAuditor ? '#4C1D95' : '#041E49'};">
+          ${isAuditor
+            ? (canEdit ? '🔓 AUDITOR (Figura Máxima) · Modo Edición' : '👁️ AUDITOR (Figura Máxima) · Modo Lectura')
+            : '🛡️ ADMINISTRADOR · Contador Maestro y Solicitudes AD'}
+        </div>
+        <div class="auth-title" style="font-size:0.96rem;">Control de Exportación / Importación de Data AD</div>
+
+        ${isAuditor ? `
+          <div class="ad-section" style="background:${canEdit ? '#E6F4EA' : '#FEF7E0'};border-radius:10px;padding:8px 10px;">
+            ${canEdit ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.73rem;color:#0D652D;">
+                <span><strong>Modo Edición de Auditor activo</strong> (clave privada verificada).</span>
+                <button type="button" class="vault-mini-btn secondary" id="gov-lock-auditor">🔒 Volver a lectura</button>
+              </div>
+            ` : `
+              <div style="font-size:0.72rem;color:#5F4300;margin-bottom:6px;">
+                Acceso total en <strong>modo solo lectura</strong>. ${hasKey ? 'Ingresa tu clave privada de Auditor para pasar a modo edición.' : 'Define tu clave privada personal de Auditor (mín. 6 caracteres) para habilitar modo edición.'}
+              </div>
+              <div style="display:flex;gap:6px;">
+                <input id="gov-auditor-key-inp" type="password" class="auth-key-input" placeholder="${hasKey ? 'Clave privada del Auditor...' : 'Crear clave privada del Auditor...'}" style="flex:1;" />
+                <button type="button" class="vault-mini-btn" id="gov-unlock-auditor">🔓 Editar</button>
+              </div>
+            `}
+          </div>
+        ` : ''}
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Contador Maestro (acceso exclusivo Administrador / Auditor)</div>
+          <div class="ad-kv-grid">
+            <div>Total solicitudes: <strong>${counter.totalRequests}</strong></div>
+            <div>Exportar / Importar: <strong>${counter.totalExports} / ${counter.totalImports}</strong></div>
+            <div>Autorizadas: <strong style="color:#0D652D;">${counter.authorizedCount}</strong></div>
+            <div>Diferidas (24 h): <strong style="color:#B06000;">${counter.deferredCount}</strong></div>
+            <div>Suspendidas: <strong style="color:#A50E0E;">${counter.suspendedCount}</strong></div>
+            <div>Bloqueos auto.: <strong style="color:#A50E0E;">${counter.autoBlockedCount}</strong></div>
+            <div>Última hora / 24 h: <strong>${counter.lastHourRequests} / ${counter.last24hRequests}</strong></div>
+            <div>Volumen total UF: <strong>${counter.totalUfVolume.toLocaleString('es')}</strong></div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Configurador de respuestas y bloqueo automático</div>
+          <div style="display:flex;flex-direction:column;gap:6px;font-size:0.73rem;">
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span>Respuesta para <strong>Exportar AD</strong>:</span>
+              <select id="gov-exp-policy" class="auth-key-input" style="width:175px;" ${canEdit ? '' : 'disabled'}>
+                <option value="${TRANSFER_POLICIES.AUTHORIZED}" ${pol.exportPolicy === TRANSFER_POLICIES.AUTHORIZED ? 'selected' : ''}>${POLICY_LABELS.authorized}</option>
+                <option value="${TRANSFER_POLICIES.DEFERRED_24H}" ${pol.exportPolicy === TRANSFER_POLICIES.DEFERRED_24H ? 'selected' : ''}>${POLICY_LABELS.deferred_24h}</option>
+                <option value="${TRANSFER_POLICIES.SUSPENDED}" ${pol.exportPolicy === TRANSFER_POLICIES.SUSPENDED ? 'selected' : ''}>${POLICY_LABELS.suspended}</option>
+              </select>
+            </label>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span>Respuesta para <strong>Importar AD</strong>:</span>
+              <select id="gov-imp-policy" class="auth-key-input" style="width:175px;" ${canEdit ? '' : 'disabled'}>
+                <option value="${TRANSFER_POLICIES.AUTHORIZED}" ${pol.importPolicy === TRANSFER_POLICIES.AUTHORIZED ? 'selected' : ''}>${POLICY_LABELS.authorized}</option>
+                <option value="${TRANSFER_POLICIES.DEFERRED_24H}" ${pol.importPolicy === TRANSFER_POLICIES.DEFERRED_24H ? 'selected' : ''}>${POLICY_LABELS.deferred_24h}</option>
+                <option value="${TRANSFER_POLICIES.SUSPENDED}" ${pol.importPolicy === TRANSFER_POLICIES.SUSPENDED ? 'selected' : ''}>${POLICY_LABELS.suspended}</option>
+              </select>
+            </label>
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+              <input type="checkbox" id="gov-autoblock-chk" ${pol.autoBlockEnabled ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
+              <span>Bloqueo automático por alta frecuencia (${pol.userMax24hBeforeDefer} req/24h → diferir · ${pol.userMax24hBeforeSuspend}+ → suspender · ${pol.globalMaxPerHour}/h global)</span>
+            </label>
+            ${canEdit ? `<button type="button" class="sub-fn-btn primary-md" id="gov-save-policy-btn" style="justify-content:center;">Guardar política de autorizaciones</button>` : ''}
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Registro reciente de solicitudes (${counter.recentEntries.length})</div>
+          ${counter.recentEntries.length === 0 ? `
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Sin solicitudes registradas todavía.</div>
+          ` : `
+            <div style="display:flex;flex-direction:column;gap:4px;max-height:130px;overflow-y:auto;font-size:0.69rem;">
+              ${counter.recentEntries.slice(0, 12).map((e) => `
+                <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;">
+                  <strong>${this.escAttr(e.id)}</strong> · ${e.action === 'import' ? 'Importar' : 'Exportar'} (${e.ufCount} UF) · <strong>${this.escAttr(POLICY_LABELS[e.decision] || e.decision)}</strong>${e.autoBlocked ? ' <span style="color:#A50E0E;">[Auto]</span>' : ''}
+                  <div style="color:var(--md-text-secondary);">${this.escAttr(e.actorId)} · ${this.escAttr(e.reason || '')}</div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn" id="gov-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('gov-unlock-auditor')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const secret = document.getElementById('gov-auditor-key-inp')?.value || '';
+      const res = await unlockAuditorEditMode(secret);
+      if (!res.ok) {
+        this.onShowToast?.(res.error);
+        return;
+      }
+      this.onShowToast?.('Modo Edición del Auditor desbloqueado');
+      this.render();
+    });
+    document.getElementById('gov-lock-auditor')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      lockAuditorEditMode();
+      this.onShowToast?.('Auditor en modo solo lectura');
+      this.render();
+    });
+    document.getElementById('gov-save-policy-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!canEditGovernancePolicy()) {
+        this.onShowToast?.('Modo solo lectura: activa edición con tu clave privada');
+        return;
+      }
+      saveDataTransferPolicy({
+        exportPolicy: document.getElementById('gov-exp-policy')?.value,
+        importPolicy: document.getElementById('gov-imp-policy')?.value,
+        autoBlockEnabled: Boolean(document.getElementById('gov-autoblock-chk')?.checked)
+      });
+      this.onShowToast?.('Política de autorizaciones AD guardada');
+      this.render();
+    });
+    document.getElementById('gov-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.close();
     });
   }

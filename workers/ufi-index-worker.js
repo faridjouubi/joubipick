@@ -183,6 +183,75 @@ export default {
       }, 201);
     }
 
+    // Nivel 2: Control centralizado de solicitudes de exportación/importación de data AD
+    if (request.method === 'POST' && url.pathname === '/api/ufi/data-requests') {
+      const body = await request.json().catch(() => null);
+      const action = body?.action === 'import' ? 'import' : 'export';
+      const profile = String(body?.profile || 'PE').toUpperCase();
+      const actorId = String(body?.actorId || 'anon').slice(0, 64);
+      const ufCount = Math.max(0, Number(body?.ufCount) || 0);
+      if (profile === 'PI') {
+        return jsonResponse({ success: false, decision: 'suspended', reason: 'Solo perfiles PE/PP' }, 403);
+      }
+
+      const now = Date.now();
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const HOUR_MS = 60 * 60 * 1000;
+      const policy = (await env.UFI_INDEX.get('__data_policy__', { type: 'json' })) || {
+        exportPolicy: 'authorized',
+        importPolicy: 'authorized',
+        autoBlockEnabled: true,
+        userMax24hBeforeDefer: 2,
+        userMax24hBeforeSuspend: 3,
+        globalMaxPerHour: 20,
+        maxUfPerHour: 500
+      };
+      const log = (await env.UFI_INDEX.get('__data_master_log__', { type: 'json' })) || [];
+      const user24h = log.filter((e) => e.actorId === actorId && now - Number(e.ts || 0) <= DAY_MS);
+      const global1h = log.filter((e) => now - Number(e.ts || 0) <= HOUR_MS).length;
+
+      let decision = action === 'export' ? policy.exportPolicy : policy.importPolicy;
+      let autoBlocked = false;
+      let reason = `Política vigente del servidor (${decision})`;
+      if (policy.autoBlockEnabled && decision !== 'suspended') {
+        if (global1h >= (policy.globalMaxPerHour || 20) || user24h.length >= (policy.userMax24hBeforeSuspend || 3)) {
+          decision = 'suspended';
+          autoBlocked = true;
+          reason = 'Bloqueo automático por alta frecuencia en el nodo UFI.';
+        } else if (user24h.length >= (policy.userMax24hBeforeDefer || 2) && decision === 'authorized') {
+          decision = 'deferred_24h';
+          autoBlocked = true;
+          reason = 'Escalado automático a Diferido (24 h) por frecuencia.';
+        }
+      }
+
+      const requestId = `REQ-${now.toString(36).toUpperCase()}`;
+      const unlockAt = decision === 'deferred_24h' ? now + DAY_MS : null;
+      log.unshift({ id: requestId, action, profile, actorId, ufCount, decision, autoBlocked, reason, unlockAt, ts: now });
+      await env.UFI_INDEX.put('__data_master_log__', JSON.stringify(log.slice(0, 1000)));
+      return jsonResponse({ success: true, requestId, decision, unlockAt, autoBlocked, reason });
+    }
+
+    if (url.pathname === '/api/ufi/data-requests/master' || url.pathname === '/api/ufi/data-requests/policy') {
+      const adminKey = request.headers.get('X-JoubiPick-Admin-Key') || '';
+      if (!env.ADMIN_TOKEN || adminKey !== env.ADMIN_TOKEN) {
+        return jsonResponse({ success: false, error: 'admin_auth_required' }, 401);
+      }
+      if (request.method === 'GET' && url.pathname === '/api/ufi/data-requests/master') {
+        const log = (await env.UFI_INDEX.get('__data_master_log__', { type: 'json' })) || [];
+        const policy = (await env.UFI_INDEX.get('__data_policy__', { type: 'json' })) || {};
+        return jsonResponse({ success: true, totalRequests: log.length, policy, recentEntries: log.slice(0, 50) });
+      }
+      if (request.method === 'POST' && url.pathname === '/api/ufi/data-requests/policy') {
+        const nextPolicy = await request.json().catch(() => null);
+        if (!nextPolicy || typeof nextPolicy !== 'object') {
+          return jsonResponse({ success: false, error: 'invalid_policy' }, 400);
+        }
+        await env.UFI_INDEX.put('__data_policy__', JSON.stringify({ ...nextPolicy, updatedAt: new Date().toISOString() }));
+        return jsonResponse({ success: true });
+      }
+    }
+
     return jsonResponse({ success: false, error: 'not_found' }, 404);
   }
 };
