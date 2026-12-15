@@ -201,6 +201,7 @@ let currentGeoStatus = null;
 let currentLinkedDirStatus = null;
 let lastMatchedPool = null;
 let lastSelectedMosaicItem = null;
+let uiComponentsReady = false;
 
 function base64UrlEncodeUtf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1566,14 +1567,6 @@ const modals = new ModalManager({
   }
 });
 
-if (lastSession?.userProfile && ['PI', 'PE', 'PP'].includes(lastSession.userProfile)) {
-  modals.userProfile = lastSession.userProfile;
-  modals.syncBarStates();
-}
-if (selectedTerms.length > 0) {
-  modals.setState({ selectedTerms: new Set(selectedTerms) });
-}
-
 const mapExplorer = new MapExplorer(mapLayerEl, {
   onPreviewLocation: (loc) => {
     selectedLocation = loc;
@@ -1685,6 +1678,15 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
   onShowToast: showToast
 });
 
+uiComponentsReady = true;
+if (lastSession?.userProfile && ['PI', 'PE', 'PP'].includes(lastSession.userProfile)) {
+  modals.userProfile = lastSession.userProfile;
+  modals.syncBarStates();
+}
+if (selectedTerms.length > 0) {
+  modals.setState({ selectedTerms: new Set(selectedTerms) });
+}
+
 function openShareIntroSlidesModal() {
   const buildUrl = () => makeShareUrlForPayload({ intro: true });
   const shareUrl = buildUrl();
@@ -1780,7 +1782,7 @@ function syncCameraFabPosition() {
 }
 
 function syncAtlasFabVisibility() {
-  if (!atlasFabEl) return;
+  if (!atlasFabEl || !uiComponentsReady) return;
   // Siempre visibles en cualquier vista del mosaico; solo se ocultan si el Atlas está abierto o durante el splash
   const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
   atlasFabEl.classList.toggle('is-hidden', hide);
