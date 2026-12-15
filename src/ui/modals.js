@@ -2358,6 +2358,8 @@ export class ModalManager {
     const card = document.createElement('div');
     card.className = 'auth-card';
     card.style.maxWidth = '330px';
+    card.style.maxHeight = 'calc(100vh - 148px)';
+    card.style.overflowY = 'auto';
     card.innerHTML = `
       <div class="auth-badge">Ecosistema UFI · Menú Comercial (${this.userProfile})</div>
       <div class="auth-title" style="font-size:0.95rem;">Mercado, Eventos y Exploración</div>
@@ -2402,9 +2404,15 @@ export class ModalManager {
           ✨ Verificar perfil a PE (retiros y concursos)
         </button>
       ` : ''}
-      <div style="margin-top:6px;padding:7px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
-        <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:3px;">Leyenda de marcos en el mosaico</div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px 10px;">
+      <details id="bm-legend-details" style="margin-top:6px;padding:6px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
+        <summary style="list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:700;color:var(--md-text-primary);user-select:none;">
+          <span>Leyenda de marcos en el mosaico</span>
+          <span style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--md-text-secondary);">
+            <span style="color:#0B57D0;">●</span><span style="color:#F5B400;">●</span><span style="color:#D93025;">●</span><span style="color:#7C3AED;">●</span><span style="color:#137333;">●</span><span style="color:#007B83;">●</span>
+            <span>▾</span>
+          </span>
+        </summary>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline);">
           <span><strong style="color:#0B57D0;">■</strong> Foco central</span>
           <span><strong style="color:#F5B400;">■</strong> Cámara en vivo + GPS</span>
           <span><strong style="color:#D93025;">■</strong> GPS propio (EXIF)</span>
@@ -2412,7 +2420,7 @@ export class ModalManager {
           <span><strong style="color:#137333;">■</strong> Alta valoración IA</span>
           <span><strong style="color:#007B83;">■</strong> Conjunto ráfaga</span>
         </div>
-      </div>
+      </details>
     `;
     card.addEventListener('click', (e) => e.stopPropagation());
     stack.appendChild(card);
