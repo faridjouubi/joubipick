@@ -1345,12 +1345,7 @@ export class ModalManager {
         icon: 'layers',
         theme: 'theme-gold',
         profiles: ['PI', 'PE', 'PP'],
-        functions: [
-          { label: 'Combinar ponderaciones del mosaico (5 POND)', act: 'openPonderaciones' },
-          { label: 'Inspeccionar UF central (5 POND + OPOND)', act: 'inspectCenter' },
-          ...(this.adAccessPoints.menu ? [{ label: 'Ver análisis AD completo (foco central)', act: 'inspectCenterAd' }] : []),
-          { label: 'Guía de dimensiones 6D y calidad', act: 'openGuide' }
-        ]
+        isPonder: true
       },
       {
         id: 'mercado',
@@ -1497,6 +1492,9 @@ export class ModalManager {
           stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
           stats.textContent = `${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · Servidor: ${this.state.serverConnected ? 'Conectado (v3.1)' : 'Modo semilla local'}`;
           body.appendChild(stats);
+        } else if (group.isPonder) {
+          body.innerHTML = this.renderPonderControlsHtml({ compact: true });
+          this.bindPonderControls(body);
         } else {
           group.functions.forEach((fn) => {
             const fnAllowed = this.hasAccess(null, fn.minProfile);
@@ -2356,7 +2354,7 @@ export class ModalManager {
     `;
   }
 
-  renderPonderacionesOverlay() {
+  renderPonderControlsHtml({ compact = false } = {}) {
     const activeSet = this.state.activePonderDimensions instanceof Set
       ? this.state.activePonderDimensions
       : new Set(['social', 'tecnica', 'artistica', 'comercial', 'cultural']);
@@ -2368,23 +2366,10 @@ export class ModalManager {
       { key: 'cultural', label: '# Cultural', weight: '20%', color: '#007B83' }
     ];
     const activeCount = dims.filter((d) => activeSet.has(d.key)).length;
-
-    const stack = document.createElement('div');
-    stack.className = 'floating-stack align-bottom-right';
-
-    const card = document.createElement('div');
-    card.className = 'auth-card';
-    card.style.cssText = 'max-width:292px;padding:12px 13px;background:rgba(255,255,255,0.94);backdrop-filter:blur(8px);border-radius:18px;';
-    card.innerHTML = `
+    return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-        <span class="jp-btn-ic" style="font-size:0.78rem;font-weight:800;color:var(--md-text-primary);">
-          ${this.renderFlatIcon('layers', 4)}
-          <span>Ponderaciones (${activeCount}/5)</span>
-        </span>
-        ${activeCount < 5 ? `<button type="button" class="vault-mini-btn secondary" id="ponder-reset-all" style="padding:3px 8px;font-size:0.68rem;">Todas (5/5)</button>` : ''}
-      </div>
-      <div style="font-size:0.69rem;color:var(--md-text-secondary);margin-bottom:8px;line-height:1.35;">
-        Toca para desactivar o combinar. Solo reordena el mosaico en vivo (los valores IDU no cambian).
+        <span style="font-size:0.73rem;font-weight:700;color:var(--md-text-primary);">Activas: ${activeCount}/5 · solo orden del mosaico</span>
+        ${activeCount < 5 ? `<button type="button" class="vault-mini-btn secondary" data-ponder-reset="1" style="padding:3px 8px;font-size:0.68rem;">Todas (5/5)</button>` : ''}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
         ${dims.map((d) => {
@@ -2406,28 +2391,46 @@ export class ModalManager {
       </div>
       <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;font-size:0.66rem;color:var(--md-text-secondary);">
         <span class="jp-btn-ic">${this.ic('shield', { size: 11 })}<span>&amp; OPOND ético siempre activo</span></span>
-        <span>Toca fuera para navegar</span>
+        <span>${compact ? 'Valores IDU intactos' : 'Toca fuera para navegar'}</span>
       </div>
+    `;
+  }
+
+  bindPonderControls(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-ponder-dim]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onTogglePonderDimension?.(btn.dataset.ponderDim);
+        this.render();
+      });
+    });
+    container.querySelector('[data-ponder-reset]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onResetPonderDimensions?.();
+      this.render();
+    });
+  }
+
+  renderPonderacionesOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-bottom-right';
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.cssText = 'max-width:292px;padding:12px 13px;background:rgba(255,255,255,0.94);backdrop-filter:blur(8px);border-radius:18px;';
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        ${this.renderFlatIcon('layers', 4)}
+        <span style="font-size:0.80rem;font-weight:800;color:var(--md-text-primary);">Ponderaciones (5 POND + OPOND)</span>
+      </div>
+      ${this.renderPonderControlsHtml({ compact: false })}
     `;
 
     card.addEventListener('click', (e) => e.stopPropagation());
     stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
-
-    card.querySelectorAll('[data-ponder-dim]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const key = btn.dataset.ponderDim;
-        this.onTogglePonderDimension?.(key);
-        this.render();
-      });
-    });
-
-    card.querySelector('#ponder-reset-all')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.onResetPonderDimensions?.();
-      this.render();
-    });
+    this.bindPonderControls(card);
   }
 
   renderBottomMenuOverlay() {
