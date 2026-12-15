@@ -114,6 +114,7 @@ export class MapExplorer {
     onSelectIdu,
     onOpenCollectionOrEvent,
     onParticipateEvent,
+    onShareEvent,
     onCreateEvent,
     onClose,
     onClearText,
@@ -126,6 +127,7 @@ export class MapExplorer {
     this.onSelectIdu = onSelectIdu;
     this.onOpenCollectionOrEvent = onOpenCollectionOrEvent;
     this.onParticipateEvent = onParticipateEvent;
+    this.onShareEvent = onShareEvent;
     this.onCreateEvent = onCreateEvent;
     this.onClose = onClose;
     this.onClearText = onClearText;
@@ -652,6 +654,7 @@ export class MapExplorer {
       <div class="atlas-detail-meta">${evt.macro?.ciudad || ''}, ${evt.macro?.pais || ''} · ${evt.reward}</div>
       <div class="map-bottom-actions">
         <button type="button" class="sub-fn-btn" id="atlas-view-evt-works" style="width:auto;padding:9px 14px;">Ver obras</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="atlas-share-evt" style="width:auto;padding:9px 12px;">📤</button>
         <button type="button" class="sub-fn-btn primary-md" id="atlas-join-evt" style="flex:1;">Participar con UF / AD</button>
       </div>
     `;
@@ -666,6 +669,11 @@ export class MapExplorer {
       this.hideAtlasDetail();
       this.close();
       this.onParticipateEvent?.(evt);
+    });
+    this.detailEl.querySelector('#atlas-share-evt')?.addEventListener('click', () => {
+      this.hideAtlasDetail();
+      this.close();
+      this.onShareEvent?.(evt);
     });
   }
 

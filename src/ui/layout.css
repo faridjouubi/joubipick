@@ -289,6 +289,17 @@ body {
   background: #0d652d;
 }
 
+.share-app-fab {
+  top: 104px;
+  left: 12px;
+  background: #EA8600;
+  cursor: pointer;
+}
+
+.share-app-fab:hover {
+  background: #c56e00;
+}
+
 .canvas-element {
   position: absolute;
   inset: 0;

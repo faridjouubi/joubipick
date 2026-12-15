@@ -100,6 +100,7 @@ const splashEl = document.getElementById('splash-screen');
 const viewportEl = document.getElementById('canvas-container');
 const atlasFabEl = document.getElementById('atlas-fab');
 const cameraFabEl = document.getElementById('camera-fab');
+const shareAppFabEl = document.getElementById('share-app-fab');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -1427,6 +1428,9 @@ const modals = new ModalManager({
     const extra = [slide.subtitle, slide.region].filter(Boolean).join(' · ');
     modals.openShareModal({
       kind: 'event',
+      storyKind: kindLabel,
+      storyTitle: slide.title || 'Convocatoria JoubiPick',
+      storySubtitle: extra || 'Participa y consulta la evaluación 6D en JoubiPick',
       title: `Compartir ${kindLabel} · ${slide.title || 'JoubiPick'}`,
       subtitle: 'Enlace corto directo a las bases, catálogo y participación',
       text: `Participa en ${kindLabel} "${slide.title || 'JoubiPick'}" en JoubiPick${extra ? ` (${extra})` : ''} · Ver bases y catálogo:`,
@@ -1434,6 +1438,7 @@ const modals = new ModalManager({
       buildShareUrl: buildUrl
     });
   },
+  onShareApp: () => openShareAppModal(),
   onProfileChange: () => saveSessionNow(),
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
@@ -1520,6 +1525,20 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     showToast(`Selecciona una foto para participar en "${evt.title}"`);
     filePickerEl?.click();
   },
+  onShareEvent: (evt) => {
+    if (!evt) return;
+    modals.onShareContest?.({
+      id: evt.id || `evt_${Date.now().toString(36)}`,
+      kind: evt.kind || 'Evento',
+      title: evt.title || 'Evento UFI',
+      subtitle: evt.macro?.ciudad ? `${evt.macro.ciudad} · Convocatoria UFI` : 'Convocatoria UFI',
+      sponsorName: evt.organizer || 'Comunidad JoubiPick',
+      region: evt.macro?.ciudad || evt.macro?.pais || 'Global',
+      access: 'Abierta',
+      rules: evt.description || '',
+      keywords: evt.tags || []
+    });
+  },
   onCreateEvent: async (payload) => {
     if (!serverConnected) {
       const localEvt = {
@@ -1563,12 +1582,34 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
   onShowToast: showToast
 });
 
+function openShareAppModal() {
+  const buildUrl = () => makeShareUrlForPayload({});
+  const shareUrl = buildUrl();
+  modals.openShareModal({
+    kind: 'app',
+    storyKind: 'JOUBIPICK · UFI',
+    storyTitle: 'Observatorio Fotográfico Global',
+    storySubtitle: 'Explora miradas del mundo, valora en 6D y conserva tus originales HD (geoExact: null)',
+    title: 'Compartir JoubiPick (App)',
+    subtitle: 'Invita por WhatsApp, Telegram, Instagram, Facebook, X o tarjeta 9:16',
+    text: 'Descubre JoubiPick · Observatorio Fotográfico Global descentralizado (tu mirada vale, tus originales HD siempre son tuyos):',
+    shareUrl,
+    buildShareUrl: buildUrl
+  });
+}
+
 function syncCameraFabPosition() {
-  if (!atlasFabEl || !cameraFabEl) return;
+  if (!atlasFabEl) return;
   const left = atlasFabEl.offsetLeft || 12;
   const top = atlasFabEl.offsetTop || 12;
-  cameraFabEl.style.left = `${left}px`;
-  cameraFabEl.style.top = `${top + 46}px`;
+  if (cameraFabEl) {
+    cameraFabEl.style.left = `${left}px`;
+    cameraFabEl.style.top = `${top + 46}px`;
+  }
+  if (shareAppFabEl) {
+    shareAppFabEl.style.left = `${left}px`;
+    shareAppFabEl.style.top = `${top + 92}px`;
+  }
 }
 
 function syncAtlasFabVisibility() {
@@ -1576,10 +1617,9 @@ function syncAtlasFabVisibility() {
   // Siempre visibles en cualquier vista del mosaico; solo se ocultan si el Atlas está abierto o durante el splash
   const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
   atlasFabEl.classList.toggle('is-hidden', hide);
-  if (cameraFabEl) {
-    cameraFabEl.classList.toggle('is-hidden', hide);
-    syncCameraFabPosition();
-  }
+  if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hide);
+  if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hide);
+  syncCameraFabPosition();
 }
 
 function openAtlasMode() {
@@ -1881,6 +1921,12 @@ cameraFabEl?.addEventListener('click', (e) => {
   mapExplorer.close();
   modals.close();
   cameraPickerEl?.click();
+});
+shareAppFabEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mapExplorer.close();
+  openShareAppModal();
+  syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   mapExplorer.close();

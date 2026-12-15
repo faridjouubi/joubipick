@@ -402,3 +402,135 @@ export function decodeSharedEventHash(hashStr = '') {
     return null;
   }
 }
+
+/**
+ * Genera y descarga una tarjeta vertical 9:16 (1080×1920) blanca sólida estilo JoubiPick
+ * lista para compartir en Estados de WhatsApp o Historias de Instagram.
+ */
+export async function downloadShareStoryCardPng({
+  kind = 'JOUBIPICK',
+  title = 'JoubiPick · UFI',
+  subtitle = 'Observatorio Fotográfico Global Descentralizado',
+  url = 'https://faridjouubi.github.io/joubipick/'
+} = {}) {
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  const accentByKind = {
+    Concurso: '#7C3AED',
+    Evento: '#EA8600',
+    'Misión': '#137333',
+    PATROCINADO: '#0B57D0'
+  };
+  const accent = accentByKind[kind] || '#0B57D0';
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, width, 24);
+
+  // Logo multicolor sólido JoubiPick
+  const logoParts = [
+    { ch: 'J', c: '#0B57D0' }, { ch: 'o', c: '#D93025' }, { ch: 'u', c: '#F5B400' },
+    { ch: 'b', c: '#0B57D0' }, { ch: 'i', c: '#137333' }, { ch: 'Pick', c: '#444746' }
+  ];
+  ctx.font = '800 72px "Outfit", "Plus Jakarta Sans", sans-serif';
+  let lx = 84;
+  for (const p of logoParts) {
+    ctx.fillStyle = p.c;
+    ctx.fillText(p.ch, lx, 190);
+    lx += ctx.measureText(p.ch).width;
+  }
+
+  // Píldora de categoría
+  const badgeText = String(kind || 'JOUBIPICK').toUpperCase();
+  ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
+  const badgeW = ctx.measureText(badgeText).width + 64;
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.roundRect(84, 290, badgeW, 68, 34);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(badgeText, 116, 335);
+
+  const wrap = (txt, maxW) => {
+    const words = String(txt || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const t = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(t).width > maxW && cur) {
+        lines.push(cur);
+        cur = w;
+      } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+
+  // Título grande
+  ctx.font = '800 88px "Outfit", "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = '#1F1F1F';
+  let y = 490;
+  for (const line of wrap(title, width - 168).slice(0, 4)) {
+    ctx.fillText(line, 84, y);
+    y += 104;
+  }
+
+  // Subtítulo
+  y += 28;
+  ctx.font = '500 40px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = '#5F6368';
+  for (const line of wrap(subtitle, width - 168).slice(0, 4)) {
+    ctx.fillText(line, 84, y);
+    y += 58;
+  }
+
+  // Tarjeta limpia con enlace visible
+  const boxY = Math.max(y + 90, 1340);
+  ctx.fillStyle = '#F8F9FA';
+  ctx.strokeStyle = '#DADCE0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(84, boxY, width - 168, 250, 32);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(166, boxY + 95, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 34px "Outfit", sans-serif';
+  ctx.fillText('↗', 152, boxY + 108);
+
+  ctx.fillStyle = '#1F1F1F';
+  ctx.font = '700 36px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Explora o participa ahora en:', 236, boxY + 96);
+
+  const cleanDisplayUrl = String(url || '').replace(/^https?:\/\//i, '').slice(0, 52);
+  ctx.fillStyle = '#0B57D0';
+  ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(cleanDisplayUrl, 236, boxY + 156);
+
+  ctx.fillStyle = '#5F6368';
+  ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Privacidad por diseño · geoExact: null · Originales HD siempre tuyos', 84, height - 92);
+
+  const blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+  if (!blob) return false;
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = `joubipick-historia-${normWord(title).replace(/[^a-z0-9]/g, '-').slice(0, 24) || 'app'}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+  return true;
+}

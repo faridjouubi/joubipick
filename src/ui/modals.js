@@ -19,7 +19,8 @@ import {
   recordBillboardClick,
   formatMetricsReport,
   evaluateDestinationTrust,
-  buildContestComparativeRanking
+  buildContestComparativeRanking,
+  downloadShareStoryCardPng
 } from '../services/billboardEngine.js';
 
 import {
@@ -77,6 +78,7 @@ export class ModalManager {
     onShareIdu,
     onShareCp,
     onShareContest,
+    onShareApp,
     onProfileChange,
     onShowToast,
     onApproveConsent,
@@ -117,6 +119,7 @@ export class ModalManager {
     this.onShareIdu = onShareIdu;
     this.onShareCp = onShareCp;
     this.onShareContest = onShareContest;
+    this.onShareApp = onShareApp;
     this.onProfileChange = onProfileChange;
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
@@ -1025,6 +1028,12 @@ export class ModalManager {
           `).join('')}
         </div>
 
+        ${(p.kind === 'app' || p.kind === 'event') ? `
+          <button type="button" class="sub-fn-btn primary-md" id="share-story-card-btn" style="justify-content:center;margin-bottom:6px;">
+            🖼️ Guardar tarjeta 9:16 (Historia IG / Estado WA)
+          </button>
+        ` : ''}
+
         <button type="button" class="sub-fn-btn tonal-md" id="share-native-btn">
           Más apps del dispositivo (SMS, AirDrop, Nearby…)
         </button>
@@ -1048,6 +1057,18 @@ export class ModalManager {
       e.stopPropagation();
       await this.copyText(currentUrl);
       this.onShowToast?.('Enlace copiado al portapapeles');
+    });
+
+    document.getElementById('share-story-card-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      this.onShowToast?.('Generando tarjeta 9:16 para Historia / Estado…');
+      await downloadShareStoryCardPng({
+        kind: p.storyKind || (p.kind === 'event' ? 'Concurso' : 'JOUBIPICK'),
+        title: p.storyTitle || p.title || 'JoubiPick · UFI',
+        subtitle: p.storySubtitle || p.subtitle || 'Observatorio Fotográfico Global Descentralizado',
+        url: currentUrl
+      });
+      this.onShowToast?.('Tarjeta 9:16 guardada lista para Instagram o Estado de WhatsApp');
     });
 
     document.getElementById('share-domain-input')?.addEventListener('click', (e) => {
@@ -1959,6 +1980,7 @@ export class ModalManager {
         <button type="button" class="sub-fn-btn" id="notif-account"><span>Plan y almacenamiento</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-upload"><span>Subir UF / AD al servidor 📷</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-gp"><span>Ver mi Galería Personal (GP)</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-share-app"><span>Compartir JoubiPick (App) 📤</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-share-cp"><span>Compartir enlace de mi GP / CP</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-reset"><span>Restablecer UFI completo</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
       </div>
@@ -1979,6 +2001,10 @@ export class ModalManager {
       e.stopPropagation();
       this.onFilterMyGallery?.();
       this.close();
+    });
+    document.getElementById('notif-share-app')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareApp?.();
     });
     document.getElementById('notif-share-cp')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2518,8 +2544,9 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;">▶ Ver presentación (6 diapos.)</button>
-          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="flex:1;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>` : ''}
+          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;">▶ Ver presentación</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;">📤 Compartir App</button>
+          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>` : ''}
         </div>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
@@ -2533,6 +2560,10 @@ export class ModalManager {
       e.stopPropagation();
       this.close();
       this.onOpenIntroPresentation?.();
+    });
+    document.getElementById('about-share-app-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareApp?.();
     });
     document.getElementById('about-download-png-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
