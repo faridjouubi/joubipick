@@ -122,9 +122,9 @@ export const ECONOMY_SLIDES = Object.freeze([
     title: 'Cinco miradas,\nun puntaje justo.',
     lead: 'Cada fotografía suma aportes de 5 dimensiones complementarias: ninguna sola domina el 100%, premiando obras completas.',
     highlights: [
-      { icon: 'camera', color: '#137333', text: '/ Técnica (25%) y + Artística (25%): nitidez, luz, encuadre y armonía visual' },
-      { icon: 'globe', color: '#007B83', text: '# Cultural (20%) y * Social (15%): contexto territorial, historia y descriptores' },
-      { icon: 'market', color: '#EA8600', text: '$ Comercial (15%): utilidad real de mercado, resolución y limpieza óptica' }
+      { icon: 'aperture', color: '#137333', text: 'Técnica (25%) y Artística (25%): nitidez, luz, encuadre y armonía visual' },
+      { icon: 'landmark', color: '#007B83', text: 'Cultural (20%) y Social (15%): contexto territorial, historia y descriptores' },
+      { icon: 'market', color: '#EA8600', text: 'Comercial (15%): utilidad real de mercado, resolución y limpieza óptica' }
     ]
   },
   {
@@ -137,8 +137,8 @@ export const ECONOMY_SLIDES = Object.freeze([
     lead: 'El doble candado clasifica la aptitud real (HD+, HD, STD, REG) y protege al comprador contra imágenes borrosas o indebidas.',
     highlights: [
       { icon: 'check', color: '#7C3AED', text: 'HD+ (≥12 MP) · HD (≥4 MP) · STD (≥1 MP) · REG (referencia/documental)' },
-      { icon: 'shield', color: '#EA8600', text: 'Tope anti-engaño: si / Técnica < 0.35, Ω se frena en 0.50 (crecimiento = 0)' },
-      { icon: 'lock', color: '#D93025', text: 'Filtro & OPOND: penaliza al doble (−2.0×) y bloquea contenido irregular' }
+      { icon: 'aperture', color: '#EA8600', text: 'Tope anti-engaño: si Técnica < 0.35, Ω se frena en 0.50 (crecimiento = 0)' },
+      { icon: 'shield', color: '#D93025', text: 'Filtro OPOND: penaliza al doble (−2.0×) y bloquea contenido irregular' }
     ]
   },
   {
@@ -224,9 +224,9 @@ export const PONDER_SLIDES = Object.freeze([
     title: 'Cómo está capturada\ny qué transmite.',
     lead: 'Juntas representan el 50% del puntaje (25% + 25%), equilibrando precisión óptica con sensibilidad visual.',
     highlights: [
-      { icon: 'camera', color: '#137333', text: '/ Técnica (25%): mide nitidez real, luz (rango dinámico), resolución MP y limpieza' },
+      { icon: 'aperture', color: '#137333', text: 'Técnica (25%): mide nitidez real, luz (rango dinámico), resolución MP y limpieza' },
       { icon: 'check', color: '#7C3AED', text: 'Calidad verificable: respalda HD+, HD, STD y REG y frena imágenes borrosas (< 0.35)' },
-      { icon: 'spark', color: '#EA8600', text: '+ Artística (25%): evalúa foco en el sujeto, contraste centro-fondo y armonía tonal' }
+      { icon: 'spark', color: '#7C3AED', text: 'Artística (25%): evalúa foco en el sujeto, contraste centro-fondo y armonía tonal' }
     ]
   },
   {
@@ -238,8 +238,8 @@ export const PONDER_SLIDES = Object.freeze([
     title: 'Lo que ocurre y\nel lugar que preserva.',
     lead: 'Aportan el 35% del puntaje (15% + 20%), conectando cada imagen con la vida cotidiana, la memoria y el territorio.',
     highlights: [
-      { icon: 'globe', color: '#0B57D0', text: '* Social (15%): valora la riqueza de elementos reales observables (personas, acciones, eventos)' },
-      { icon: 'pin', color: '#007B83', text: '# Cultural (20%): reconoce patrimonio, paisaje, arquitectura e identidad regional en el Atlas' },
+      { icon: 'users', color: '#0B57D0', text: 'Social (15%): valora la riqueza de elementos reales observables (personas, acciones, eventos)' },
+      { icon: 'landmark', color: '#007B83', text: 'Cultural (20%): reconoce patrimonio, paisaje, arquitectura e identidad regional en el Atlas' },
       { icon: 'shield', color: '#137333', text: 'Privacidad intacta: ubica a nivel macro (ciudad/región/país) manteniendo geoExact: null' }
     ]
   },
@@ -250,10 +250,10 @@ export const PONDER_SLIDES = Object.freeze([
     accent: '#EA8600',
     badgeBg: '#FEF7E0',
     title: 'Utilidad real de mercado\ny tolerancia cero.',
-    lead: 'Completan el modelo con el potencial comercial (15%) y la barrera ética (& OPOND) que garantiza un universo sano.',
+    lead: 'Completan el modelo con el potencial comercial (15%) y la barrera ética (OPOND) que garantiza un universo sano.',
     highlights: [
-      { icon: 'market', color: '#EA8600', text: '$ Comercial (15%): mide utilidad en medios, catálogos o campañas (resolución + limpieza)' },
-      { icon: 'lock', color: '#D93025', text: '& OPOND (−2.0×): no suma; resta el doble ante contenido irregular, fraude o falta de derechos' },
+      { icon: 'market', color: '#EA8600', text: 'Comercial (15%): mide utilidad en medios, catálogos o campañas (resolución + limpieza)' },
+      { icon: 'shield', color: '#D93025', text: 'OPOND (−2.0×): no suma; resta el doble ante contenido irregular, fraude o falta de derechos' },
       { icon: 'check', color: '#0B57D0', text: 'Protección al comprador: licencias limpias, originales trazables (IDU-SHA) y cero engaños' }
     ]
   },

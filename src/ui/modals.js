@@ -53,7 +53,7 @@ import {
   resolveDataTransferRequest
 } from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
-import { renderInlineIcon, renderCircularIcon } from './icons.js';
+import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
 
 export class ModalManager {
@@ -327,6 +327,7 @@ export class ModalManager {
     this.btnEntry?.classList.toggle('is-open', this.activeOverlay === 'entrada');
     this.btnPick?.classList.toggle('is-open', this.activeOverlay === 'pick');
     if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
+    this.onSyncNotifFab?.();
   }
 
   stopVoiceCapture() {
@@ -766,7 +767,7 @@ export class ModalManager {
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-geo" ${consent.locationGeo !== false ? 'checked' : ''} />
-            <span><strong>Ubicación relativa (GPS y metadatos EXIF):</strong> leer posición macro del dispositivo y de las capturas para el Atlas Fotográfico y <code>POND#</code> (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK; usa EXIF o selector territorial en HTTP' : 'siempre manteniendo <code>geoExact: null</code>'}).</span>
+            <span><strong>Ubicación relativa (GPS y metadatos EXIF):</strong> leer posición macro del dispositivo y de las capturas para el Atlas Fotográfico y ${renderDimIcon('cultural', { size: 12 })} Cultural (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK; usa EXIF o selector territorial en HTTP' : 'siempre manteniendo <code>geoExact: null</code>'}).</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
@@ -2433,8 +2434,8 @@ export class ModalManager {
 
       <div class="dim-card-pdf social">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">*</span><span>1. POND* · Social</span></div>
-          <span class="dim-score-badge">POND*: ${Number(dims.social ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('social', { size: 20, circular: true })}<span>1. Social</span></div>
+          <span class="dim-score-badge">Social: ${Number(dims.social ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.socialTerms.join(', ') || 'Sin etiquetas descriptivas'}</div>
         <div class="dim-tags-subnote dim-note-single-line">Sujetos y contexto (${cardData.totalTagsCount} términos)${cardData.dateStr ? ` · Galería ${cardData.dateStr}` : ''}</div>
@@ -2442,8 +2443,8 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">/</span><span>2. POND/ · Técnica</span></div>
-          <span class="dim-score-badge">POND/: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('tecnica', { size: 20, circular: true })}<span>2. Técnica</span></div>
+          <span class="dim-score-badge">Técnica: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-desc-pdf">
           ${(() => {
@@ -2458,8 +2459,8 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">+</span><span>3. POND+ · Artística</span></div>
-          <span class="dim-score-badge">POND+: ${Number(dims.artistica ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('artistica', { size: 20, circular: true })}<span>3. Artística</span></div>
+          <span class="dim-score-badge">Artística: ${Number(dims.artistica ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.artisticTerms.join(', ')}</div>
         <div class="dim-tags-subnote dim-note-single-line">Composición, estética y expresividad de autor.</div>
@@ -2467,8 +2468,8 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">$</span><span>4. POND$ · Comercial</span></div>
-          <span class="dim-score-badge">POND$: ${Number(dims.comercial ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('comercial', { size: 20, circular: true })}<span>4. Comercial</span></div>
+          <span class="dim-score-badge">Comercial: ${Number(dims.comercial ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.industries.join(' · ')}</div>
         <div class="dim-tags-subnote dim-note-single-line">Industrias de interés y potencial de licenciamiento.</div>
@@ -2476,8 +2477,8 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">#</span><span>5. POND# · Cultural</span></div>
-          <span class="dim-score-badge">POND#: ${Number(dims.cultural ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('cultural', { size: 20, circular: true })}<span>5. Cultural</span></div>
+          <span class="dim-score-badge">Cultural: ${Number(dims.cultural ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.culturalLine}</div>
         <div class="dim-tags-subnote dim-note-single-line">Ubicación relativa (${geoSourceLabel} · geoExact protegido).</div>
@@ -2485,7 +2486,7 @@ export class ModalManager {
 
       <div class="dim-card-pdf control">
         <div class="dim-head-pdf">
-          <div class="dim-title-group"><span class="symbol-red">&amp;</span><span>6. OPOND · Penalización</span></div>
+          <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>6. OPOND · Penalización</span></div>
           <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)} UVF</span>
         </div>
         <div class="dim-tags-subnote dim-note-single-line">Ponderación negativa, inapropiada, ilícita (0.00 = legítimo).</div>
@@ -2595,13 +2596,7 @@ export class ModalManager {
     const activeSet = this.state.activePonderDimensions instanceof Set
       ? this.state.activePonderDimensions
       : new Set(['social', 'tecnica', 'artistica', 'comercial', 'cultural']);
-    const dims = [
-      { key: 'social', label: '* Social', weight: '15%', color: '#0B57D0' },
-      { key: 'tecnica', label: '/ Técnica', weight: '25%', color: '#137333' },
-      { key: 'artistica', label: '+ Artística', weight: '25%', color: '#7C3AED' },
-      { key: 'comercial', label: '$ Comercial', weight: '15%', color: '#EA8600' },
-      { key: 'cultural', label: '# Cultural', weight: '20%', color: '#007B83' }
-    ];
+    const dims = DIMENSION_ORDER.map((k) => DIMENSION_META[k]);
     const activeCount = dims.filter((d) => activeSet.has(d.key)).length;
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
@@ -2619,7 +2614,7 @@ export class ModalManager {
                 ? `background:${d.color};color:#FFFFFF;border:1px solid ${d.color};`
                 : 'background:#FFFFFF;color:#5F6368;border:1px solid #DADCE0;opacity:0.78;'}"
             >
-              ${isOn ? this.ic('check', { size: 12 }) : ''}
+              ${this.ic(d.icon, { size: 12, color: isOn ? '#FFFFFF' : '#5F6368' })}
               <span>${d.label}</span>
               <span style="font-size:0.66rem;opacity:${isOn ? '0.88' : '0.7'};">${d.weight}</span>
             </button>
@@ -2627,7 +2622,7 @@ export class ModalManager {
         }).join('')}
       </div>
       <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:0.66rem;color:var(--md-text-secondary);">
-        <span class="jp-btn-ic">${this.ic('shield', { size: 11 })}<span>&amp; OPOND ético siempre activo</span></span>
+        <span class="jp-btn-ic">${renderDimIcon('opond', { size: 12 })}<span>OPOND ético siempre activo</span></span>
         <button type="button" data-ponder-learn="1" style="background:none;border:none;padding:0;color:var(--md-primary);font-family:inherit;font-size:0.68rem;font-weight:700;cursor:pointer;">Conoce más: 6D ›</button>
       </div>
     `;
@@ -2809,7 +2804,7 @@ export class ModalManager {
             <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico omnidireccional donde conviven y se exploran las fotografías por afinidad temática.</div>
             <div><strong>UF / AD:</strong> <em>Unidad Fotográfica</em> / <em>Archivo Digital</em> (cada fotografía analizada).</div>
             <div><strong>IDU:</strong> Identificador Único determinístico derivado de la huella criptográfica <code>H_orig</code> (SHA-256) del archivo: mismo archivo = mismo IDU.</div>
-            <div><strong>5 POND + OPOND (&amp;):</strong> cinco dimensiones de valor (<code>*</code> Social, <code>/</code> Técnica, <code>+</code> Artística, <code>$</code> Comercial, <code>#</code> Cultural) más el filtro ético negativo <code>&amp; OPOND</code>.</div>
+            <div><strong>5 POND + OPOND:</strong> cinco dimensiones de valor (${renderDimIcon('social', { size: 12 })} Social, ${renderDimIcon('tecnica', { size: 12 })} Técnica, ${renderDimIcon('artistica', { size: 12 })} Artística, ${renderDimIcon('comercial', { size: 12 })} Comercial, ${renderDimIcon('cultural', { size: 12 })} Cultural) más el filtro ético negativo ${renderDimIcon('opond', { size: 12 })} <strong>OPOND</strong>.</div>
             <div><strong>Ω (UVF), JPK y VF:</strong> índice global de calidad (<code>Ω</code>), unidad de cuenta interna con paridad fija <strong>1 JPK = 1 USDT = 1 USDC</strong> y Valor Fotográfico (<code>VF</code>).</div>
             <div><strong>geoExact: null:</strong> garantía de privacidad por diseño; tu dirección exacta residencial jamás se publica.</div>
             <div style="margin-top:4px;font-weight:700;color:var(--md-text-primary);">Categorías de calidad de imagen (doble candado: tamaño real + calidad óptica):</div>
@@ -2923,8 +2918,8 @@ export class ModalManager {
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Soberanía y propiedad intelectual:</strong> alineado con el Convenio de Berna y la OMPI; cada autor conserva sus originales HD y la trazabilidad criptográfica de su <code>IDU</code>.</div>
             <div>• <strong>Ciencia ciudadana y servicio social:</strong> soporte a universidades, ecología, urbanismo, climatología y misiones fotográficas de emergencia humanitaria.</div>
-            <div>• <strong>Preservación cultural e identidad local:</strong> visibiliza arquitectura, tradiciones, folclore y vida comunitaria a través de <code>POND# Cultural</code> y el Atlas Fotográfico.</div>
-            <div>• <strong>Privacidad y tolerancia cero (&amp; OPOND):</strong> protección biométrica, resguardo reforzado de menores, privacidad macro territorial (RGPD / Convenio 108+) y bloqueo estricto ante contenido ilícito.</div>
+            <div>• <strong>Preservación cultural e identidad local:</strong> visibiliza arquitectura, tradiciones, folclore y vida comunitaria a través de ${renderDimIcon('cultural', { size: 12 })} <strong>Cultural</strong> y el Atlas Fotográfico.</div>
+            <div>• <strong>Privacidad y tolerancia cero (${renderDimIcon('opond', { size: 12 })} OPOND):</strong> protección biométrica, resguardo reforzado de menores, privacidad macro territorial (RGPD / Convenio 108+) y bloqueo estricto ante contenido ilícito.</div>
             <div>• <strong>Sostenibilidad sinérgica:</strong> el intercambio comercial justo sostiene una infraestructura abierta, federable y de libre acceso para todo el planeta.</div>
           </div>
         </div>
@@ -3849,12 +3844,12 @@ export class ModalManager {
         <div class="ad-section">
           <div class="ad-section-title">3. Ponderaciones 6D y valoración</div>
           <div class="ad-kv-grid">
-            <div>* Social: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></div>
-            <div>/ Técnica: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></div>
-            <div>+ Artística: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></div>
-            <div>$ Comercial: <strong>${Number(dims.comercial ?? 0).toFixed(2)}</strong></div>
-            <div># Cultural: <strong>${Number(dims.cultural ?? 0).toFixed(2)}</strong></div>
-            <div>&amp; OPOND: <strong>${Number(dims.control ?? dims.opond ?? 0).toFixed(2)}</strong></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('social', { size: 13 })}<span>Social: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('tecnica', { size: 13 })}<span>Técnica: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('artistica', { size: 13 })}<span>Artística: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('comercial', { size: 13 })}<span>Comercial: <strong>${Number(dims.comercial ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('cultural', { size: 13 })}<span>Cultural: <strong>${Number(dims.cultural ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('opond', { size: 13 })}<span>OPOND: <strong>${Number(dims.control ?? dims.opond ?? 0).toFixed(2)}</strong></span></span></div>
             <div>Ω (UVF): <strong>${Number(item.omega ?? 0).toFixed(4)}</strong></div>
             <div>JPK / VF: <strong>${Number(item.jpk ?? 0).toFixed(2)} / $${Number(item.vfUsd ?? item.priceUSDT ?? 0).toFixed(2)}</strong></div>
           </div>
@@ -3863,10 +3858,10 @@ export class ModalManager {
         <div class="ad-section">
           <div class="ad-section-title">4. Reparto sin redundancia en fichas</div>
           <div class="ad-kv-grid" style="grid-template-columns:1fr;">
-            <div><strong>* Social:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
-            <div><strong>+ Artística:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
-            <div><strong>$ Comercial:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
-            <div><strong># Cultural:</strong> ${this.escAttr(cardData.culturalLine)}</div>
+            <div>${renderDimIcon('social', { size: 13 })} <strong>Social:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
+            <div>${renderDimIcon('artistica', { size: 13 })} <strong>Artística:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
+            <div>${renderDimIcon('comercial', { size: 13 })} <strong>Comercial:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
+            <div>${renderDimIcon('cultural', { size: 13 })} <strong>Cultural:</strong> ${this.escAttr(cardData.culturalLine)}</div>
           </div>
         </div>
 

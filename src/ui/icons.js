@@ -48,7 +48,21 @@ export const FLAT_ICON_PATHS = Object.freeze({
   check: '<polyline points="20 6 9 17 4 12"/>',
   star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  aperture: '<circle cx="12" cy="12" r="9"/><line x1="14.31" y1="8" x2="20.05" y2="17.94"/><line x1="9.69" y1="8" x2="21.17" y2="8"/><line x1="7.38" y1="12" x2="13.12" y2="2.06"/><line x1="9.69" y1="16" x2="3.95" y2="6.06"/><line x1="14.31" y1="16" x2="2.83" y2="16"/><line x1="16.62" y1="12" x2="10.88" y2="21.94"/>',
+  landmark: '<line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
   close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+});
+
+export const DIMENSION_ORDER = Object.freeze(['social', 'tecnica', 'artistica', 'comercial', 'cultural']);
+
+export const DIMENSION_META = Object.freeze({
+  social: Object.freeze({ key: 'social', label: 'Social', shortLabel: 'Social', icon: 'users', color: '#0B57D0', weight: '15%' }),
+  tecnica: Object.freeze({ key: 'tecnica', label: 'Técnica', shortLabel: 'Técnica', icon: 'aperture', color: '#137333', weight: '25%' }),
+  artistica: Object.freeze({ key: 'artistica', label: 'Artística', shortLabel: 'Artística', icon: 'spark', color: '#7C3AED', weight: '25%' }),
+  comercial: Object.freeze({ key: 'comercial', label: 'Comercial', shortLabel: 'Comerc.', icon: 'market', color: '#EA8600', weight: '15%' }),
+  cultural: Object.freeze({ key: 'cultural', label: 'Cultural', shortLabel: 'Cultural', icon: 'landmark', color: '#007B83', weight: '20%' }),
+  opond: Object.freeze({ key: 'opond', label: 'OPOND', shortLabel: 'OPOND', icon: 'shield', color: '#D93025', weight: '−2.0×' })
 });
 
 export function renderInlineIcon(name, { size = 14, color = 'currentColor', filled = false } = {}) {
@@ -64,4 +78,12 @@ export function renderCircularIcon(name, bgOrIndex = 0, size = 26) {
   const path = FLAT_ICON_PATHS[name] || FLAT_ICON_PATHS.globe;
   const iconSz = Math.round(size * 0.54);
   return `<span style="width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:${bg};color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;" aria-hidden="true"><svg width="${iconSz}" height="${iconSz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${path}</svg></span>`;
+}
+
+export function renderDimIcon(dimKey, { size = 14, circular = false, color = null } = {}) {
+  const meta = DIMENSION_META[dimKey] || DIMENSION_META.social;
+  if (circular) {
+    return renderCircularIcon(meta.icon, color || meta.color, size);
+  }
+  return renderInlineIcon(meta.icon, { size, color: color || meta.color });
 }

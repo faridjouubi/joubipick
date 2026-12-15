@@ -5,7 +5,7 @@
  */
 
 import { classifyImageQualityTier } from '../services/deviceVault.js';
-import { renderInlineIcon } from './icons.js';
+import { renderInlineIcon, DIMENSION_META, renderDimIcon } from './icons.js';
 
 const WEIGHTS = Object.freeze({ social: 0.15, tecnica: 0.25, artistica: 0.25, comercial: 0.15, cultural: 0.20 });
 
@@ -222,12 +222,12 @@ export class EconomyEqualizerModal {
           </div>
           <div class="eq-faders">
             ${[
-              ['social', '* Social', '15%', '#0B57D0', '0', '1', '0.68'],
-              ['tecnica', '/ Técnica', '25%', '#137333', '0', '1', '0.78'],
-              ['artistica', '+ Artística', '25%', '#7C3AED', '0', '1', '0.76'],
-              ['comercial', '$ Comerc.', '15%', '#E37400', '0', '1', '0.72'],
-              ['cultural', '# Cultural', '20%', '#007B83', '0', '1', '0.65'],
-              ['opond', '& OPOND', '−2.0×', '#D93025', '0', '0.6', '0']
+              ['social', DIMENSION_META.social.shortLabel, DIMENSION_META.social.weight, DIMENSION_META.social.color, '0', '1', '0.68'],
+              ['tecnica', DIMENSION_META.tecnica.shortLabel, DIMENSION_META.tecnica.weight, DIMENSION_META.tecnica.color, '0', '1', '0.78'],
+              ['artistica', DIMENSION_META.artistica.shortLabel, DIMENSION_META.artistica.weight, DIMENSION_META.artistica.color, '0', '1', '0.76'],
+              ['comercial', DIMENSION_META.comercial.shortLabel, DIMENSION_META.comercial.weight, DIMENSION_META.comercial.color, '0', '1', '0.72'],
+              ['cultural', DIMENSION_META.cultural.shortLabel, DIMENSION_META.cultural.weight, DIMENSION_META.cultural.color, '0', '1', '0.65'],
+              ['opond', DIMENSION_META.opond.shortLabel, DIMENSION_META.opond.weight, DIMENSION_META.opond.color, '0', '0.6', '0']
             ].map(([k, lbl, w, col, mn, mx, val]) => `
               <div class="eq-ch">
                 <span id="jpeq-v-${k}" style="font-variant-numeric:tabular-nums;font-size:0.70rem;font-weight:800;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${Number(val).toFixed(2)}</span>
@@ -235,7 +235,7 @@ export class EconomyEqualizerModal {
                   <div class="eq-track"><div id="jpeq-f-${k}" class="eq-fill" style="height:${(Number(val) / Number(mx)) * 100}%;background:${col};"></div></div>
                   <input id="jpeq-s-${k}" type="range" min="${mn}" max="${mx}" step="0.01" value="${val}" class="eq-v" />
                 </div>
-                <span style="font-size:0.69rem;font-weight:700;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${lbl}</span>
+                <span style="display:inline-flex;align-items:center;gap:3px;font-size:0.68rem;font-weight:700;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${renderDimIcon(k, { size: 11 })}<span>${lbl}</span></span>
                 <span style="font-size:0.65rem;color:#5F6368;">${w}</span>
               </div>
             `).join('')}
@@ -430,9 +430,9 @@ export class EconomyEqualizerModal {
     const diag = this.root.querySelector('#jpeq-diag');
     if (diag) {
       if (opond >= 0.5) {
-        diag.innerHTML = `<strong style="color:#D93025;">Bloqueo por OPOND (&amp; ≥ 0.50):</strong> la penalización anula el valor comercial.`;
+        diag.innerHTML = `<strong style="color:#D93025;">Bloqueo por OPOND (≥ 0.50):</strong> la penalización anula el valor comercial.`;
       } else if (technicalCapApplied) {
-        diag.innerHTML = `<strong style="color:#D93025;">Tope anti-engaño (/ Técnica &lt; ${minTechCap.toFixed(2)}):</strong> Ω se frena en <strong>0.500</strong> y el crecimiento por singularidad es ×1.00.`;
+        diag.innerHTML = `<strong style="color:#D93025;">Tope anti-engaño (Técnica &lt; ${minTechCap.toFixed(2)}):</strong> Ω se frena en <strong>0.500</strong> y el crecimiento por singularidad es ×1.00.`;
       } else if (this.mode === 'current' && tierObj.tier === 'REG' && omega > 0.50 && growthFactor > 0.2) {
         diag.innerHTML = `<strong style="color:#E37400;">Zona gris REG:</strong> es REG (${mp.toFixed(1)} MP) pero al superar Técnica 0.35 activa singularidad <strong>×${(1 + growthFactor).toFixed(2)}</strong>.`;
       } else if (scarcityRatio <= 1) {

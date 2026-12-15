@@ -55,6 +55,7 @@ import {
 } from './ui/introPresentation.js';
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
 import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
+import { DIMENSION_META } from './ui/icons.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -108,8 +109,7 @@ const viewportEl = document.getElementById('canvas-container');
 const atlasFabEl = document.getElementById('atlas-fab');
 const cameraFabEl = document.getElementById('camera-fab');
 const shareAppFabEl = document.getElementById('share-app-fab');
-const ponderFabEl = document.getElementById('ponder-fab');
-const ponderFabBadgeEl = document.getElementById('ponder-fab-badge');
+const ponderFabStackEl = document.getElementById('ponder-fab-stack');
 const notifFabEl = document.getElementById('notif-fab');
 const notifFabBadgeEl = document.getElementById('notif-fab-badge');
 const mapLayerEl = document.getElementById('map-layer');
@@ -1181,11 +1181,13 @@ const modals = new ModalManager({
     }
     refreshCanvas();
     canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+    syncAtlasFabVisibility();
   },
   onResetPonderDimensions: () => {
     activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
     refreshCanvas();
     canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+    syncAtlasFabVisibility();
     showToast('Todas las ponderaciones activas (5/5)');
   },
   onResetFilters: () => {
@@ -1784,18 +1786,16 @@ function syncAtlasFabVisibility() {
   atlasFabEl.classList.toggle('is-hidden', hide);
   if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hide);
   if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hide);
-  if (ponderFabEl) {
+  if (ponderFabStackEl) {
     const hasSearchInput = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
-    ponderFabEl.classList.toggle('is-hidden', hide || !hasSearchInput);
-    if (ponderFabBadgeEl) {
-      const count = activePonderDimensions.size;
-      if (count < ALL_PONDER_DIMENSIONS.length) {
-        ponderFabBadgeEl.textContent = `${count}/5`;
-        ponderFabBadgeEl.style.display = 'inline-block';
-      } else {
-        ponderFabBadgeEl.style.display = 'none';
-      }
-    }
+    const modalBlocksPonder = modals.isOpen() && modals.activeOverlay !== 'pick';
+    ponderFabStackEl.classList.toggle('is-hidden', hide || !hasSearchInput || modalBlocksPonder);
+    ponderFabStackEl.querySelectorAll('[data-fab-dim]').forEach((btn) => {
+      const dimKey = btn.dataset.fabDim;
+      const isOn = activePonderDimensions.has(dimKey);
+      btn.classList.toggle('is-off', !isOn);
+      btn.setAttribute('aria-pressed', String(isOn));
+    });
   }
   if (notifFabEl) {
     const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
@@ -2129,15 +2129,27 @@ shareAppFabEl?.addEventListener('click', (e) => {
   openShareAppModal();
   syncAtlasFabVisibility();
 });
-ponderFabEl?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  mapExplorer.close();
-  if (modals.activeOverlay === 'menu' && modals.expandedBoxId === 'dimensiones') {
-    modals.close();
-  } else {
-    modals.open('menu', 'dimensiones');
-  }
-  syncAtlasFabVisibility();
+ponderFabStackEl?.querySelectorAll('[data-fab-dim]').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const dimKey = btn.dataset.fabDim;
+    if (!ALL_PONDER_DIMENSIONS.includes(dimKey)) return;
+    if (activePonderDimensions.has(dimKey)) {
+      if (activePonderDimensions.size <= 1) {
+        showToast('Mantén al menos 1 ponderación activa para ordenar el mosaico');
+        return;
+      }
+      activePonderDimensions.delete(dimKey);
+    } else {
+      activePonderDimensions.add(dimKey);
+    }
+    refreshCanvas();
+    canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+    syncAtlasFabVisibility();
+    const meta = DIMENSION_META[dimKey];
+    const isOn = activePonderDimensions.has(dimKey);
+    showToast(`${meta?.label || dimKey} ${isOn ? 'activa' : 'desactivada'} · ${activePonderDimensions.size}/5`);
+  });
 });
 notifFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();

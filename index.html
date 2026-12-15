@@ -58,10 +58,23 @@
         <button type="button" id="share-app-fab" class="atlas-fab share-app-fab" aria-label="Compartir JoubiPick por WhatsApp y redes" title="Compartir JoubiPick">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         </button>
-        <button type="button" id="ponder-fab" class="atlas-fab ponder-fab is-hidden" aria-label="Filtros de ponderación 5 POND" title="Ponderaciones del mosaico (5 POND)">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          <span id="ponder-fab-badge" class="ponder-fab-badge" style="display:none;">5/5</span>
-        </button>
+        <div id="ponder-fab-stack" class="ponder-fab-stack is-hidden" role="group" aria-label="Filtros de ponderaciones 5 POND">
+          <button type="button" class="ponder-dim-fab" data-fab-dim="social" aria-pressed="true" aria-label="Ponderación Social (15%)" title="Social (15%)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </button>
+          <button type="button" class="ponder-dim-fab" data-fab-dim="tecnica" aria-pressed="true" aria-label="Ponderación Técnica (25%)" title="Técnica (25%)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="14.31" y1="8" x2="20.05" y2="17.94"/><line x1="9.69" y1="8" x2="21.17" y2="8"/><line x1="7.38" y1="12" x2="13.12" y2="2.06"/><line x1="9.69" y1="16" x2="3.95" y2="6.06"/><line x1="14.31" y1="16" x2="2.83" y2="16"/><line x1="16.62" y1="12" x2="10.88" y2="21.94"/></svg>
+          </button>
+          <button type="button" class="ponder-dim-fab" data-fab-dim="artistica" aria-pressed="true" aria-label="Ponderación Artística (25%)" title="Artística (25%)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/></svg>
+          </button>
+          <button type="button" class="ponder-dim-fab" data-fab-dim="comercial" aria-pressed="true" aria-label="Ponderación Comercial (15%)" title="Comercial (15%)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/></svg>
+          </button>
+          <button type="button" class="ponder-dim-fab" data-fab-dim="cultural" aria-pressed="true" aria-label="Ponderación Cultural (20%)" title="Cultural (20%)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>
+          </button>
+        </div>
         <button type="button" id="notif-fab" class="atlas-fab notif-fab is-hidden" aria-label="Notificaciones y Novedades" title="Notificaciones y Novedades">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span id="notif-fab-badge" class="ponder-fab-badge" style="display:none;">0</span>
