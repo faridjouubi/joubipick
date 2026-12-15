@@ -43,6 +43,11 @@
   align-items: flex-start;
 }
 
+.floating-stack.align-bottom-right {
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+
 .floating-stack.align-bottom-pick {
   justify-content: flex-end;
   align-items: center;

@@ -66,6 +66,8 @@ export class ModalManager {
     onSelectGeo,
     onOpenMap,
     onApplyTags,
+    onTogglePonderDimension,
+    onResetPonderDimensions,
     onResetFilters,
     onFilterMyGallery,
     onSelectLicense,
@@ -114,6 +116,8 @@ export class ModalManager {
     this.onSelectGeo = onSelectGeo;
     this.onOpenMap = onOpenMap;
     this.onApplyTags = onApplyTags;
+    this.onTogglePonderDimension = onTogglePonderDimension;
+    this.onResetPonderDimensions = onResetPonderDimensions;
     this.onResetFilters = onResetFilters;
     this.onFilterMyGallery = onFilterMyGallery;
     this.onSelectLicense = onSelectLicense;
@@ -403,6 +407,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'about') this.renderAboutOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
+    else if (this.activeOverlay === 'ponderaciones') this.renderPonderacionesOverlay();
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
     else if (this.activeOverlay === 'account') this.renderAccountOverlay();
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
@@ -1341,10 +1346,10 @@ export class ModalManager {
         theme: 'theme-gold',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
+          { label: 'Combinar ponderaciones del mosaico (5 POND)', act: 'openPonderaciones' },
           { label: 'Inspeccionar UF central (5 POND + OPOND)', act: 'inspectCenter' },
           ...(this.adAccessPoints.menu ? [{ label: 'Ver análisis AD completo (foco central)', act: 'inspectCenterAd' }] : []),
-          { label: '* POND* Social · / POND/ Técnica · + POND+ Artística', act: 'info6d' },
-          { label: '$ POND$ Comercial · # POND# Cultural · & OPOND', act: 'info6d' }
+          { label: 'Guía de dimensiones 6D y calidad', act: 'openGuide' }
         ]
       },
       {
@@ -1527,6 +1532,10 @@ export class ModalManager {
                 this.onOpenMap?.();
               } else if (fn.act === 'openPick') {
                 this.open('pick');
+              } else if (fn.act === 'openPonderaciones') {
+                this.open('ponderaciones');
+              } else if (fn.act === 'openGuide') {
+                this.open('guide');
               } else if (fn.act === 'filterMyGallery') {
                 this.onFilterMyGallery?.();
                 this.close();
@@ -2345,6 +2354,80 @@ export class ModalManager {
         </div>
       </div>
     `;
+  }
+
+  renderPonderacionesOverlay() {
+    const activeSet = this.state.activePonderDimensions instanceof Set
+      ? this.state.activePonderDimensions
+      : new Set(['social', 'tecnica', 'artistica', 'comercial', 'cultural']);
+    const dims = [
+      { key: 'social', label: '* Social', weight: '15%', color: '#0B57D0' },
+      { key: 'tecnica', label: '/ Técnica', weight: '25%', color: '#137333' },
+      { key: 'artistica', label: '+ Artística', weight: '25%', color: '#7C3AED' },
+      { key: 'comercial', label: '$ Comercial', weight: '15%', color: '#EA8600' },
+      { key: 'cultural', label: '# Cultural', weight: '20%', color: '#007B83' }
+    ];
+    const activeCount = dims.filter((d) => activeSet.has(d.key)).length;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-bottom-right';
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.cssText = 'max-width:292px;padding:12px 13px;background:rgba(255,255,255,0.94);backdrop-filter:blur(8px);border-radius:18px;';
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <span class="jp-btn-ic" style="font-size:0.78rem;font-weight:800;color:var(--md-text-primary);">
+          ${this.renderFlatIcon('layers', 4)}
+          <span>Ponderaciones (${activeCount}/5)</span>
+        </span>
+        ${activeCount < 5 ? `<button type="button" class="vault-mini-btn secondary" id="ponder-reset-all" style="padding:3px 8px;font-size:0.68rem;">Todas (5/5)</button>` : ''}
+      </div>
+      <div style="font-size:0.69rem;color:var(--md-text-secondary);margin-bottom:8px;line-height:1.35;">
+        Toca para desactivar o combinar. Solo reordena el mosaico en vivo (los valores IDU no cambian).
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${dims.map((d) => {
+          const isOn = activeSet.has(d.key);
+          return `
+            <button
+              type="button"
+              data-ponder-dim="${d.key}"
+              style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:999px;font-size:0.73rem;font-weight:700;cursor:pointer;transition:all 0.14s;${isOn
+                ? `background:${d.color};color:#FFFFFF;border:1px solid ${d.color};`
+                : 'background:#FFFFFF;color:#5F6368;border:1px solid #DADCE0;opacity:0.78;'}"
+            >
+              ${isOn ? this.ic('check', { size: 12 }) : ''}
+              <span>${d.label}</span>
+              <span style="font-size:0.66rem;opacity:${isOn ? '0.88' : '0.7'};">${d.weight}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;font-size:0.66rem;color:var(--md-text-secondary);">
+        <span class="jp-btn-ic">${this.ic('shield', { size: 11 })}<span>&amp; OPOND ético siempre activo</span></span>
+        <span>Toca fuera para navegar</span>
+      </div>
+    `;
+
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
+
+    card.querySelectorAll('[data-ponder-dim]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.ponderDim;
+        this.onTogglePonderDimension?.(key);
+        this.render();
+      });
+    });
+
+    card.querySelector('#ponder-reset-all')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onResetPonderDimensions?.();
+      this.render();
+    });
   }
 
   renderBottomMenuOverlay() {

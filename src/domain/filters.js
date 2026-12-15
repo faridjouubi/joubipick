@@ -453,3 +453,54 @@ export function expandMultilingualSearchTokens(tokens = []) {
   }
   return Array.from(out);
 }
+
+export const ALL_PONDER_DIMENSIONS = Object.freeze(['social', 'tecnica', 'artistica', 'comercial', 'cultural']);
+
+export const PONDER_WEIGHTS = Object.freeze({
+  social: 0.15,
+  tecnica: 0.25,
+  artistica: 0.25,
+  comercial: 0.15,
+  cultural: 0.20
+});
+
+/**
+ * Calcula un puntaje temporal en memoria SOLO para el ordenamiento gráfico del mosaico
+ * según las dimensiones POND activas. Nunca muta el IDU ni modifica Ω, JPK o VF.
+ */
+export function computeGraphicPonderScore(item, activeDimensions = ALL_PONDER_DIMENSIONS) {
+  const dims = item?.dimensions || item?.publicData?.scores || {};
+  const list = Array.isArray(activeDimensions)
+    ? activeDimensions
+    : Array.from(activeDimensions || ALL_PONDER_DIMENSIONS);
+  let weighted = 0;
+  let weightSum = 0;
+  for (const key of ALL_PONDER_DIMENSIONS) {
+    if (!list.includes(key)) continue;
+    const w = PONDER_WEIGHTS[key] || 0;
+    weighted += w * (Number(dims[key]) || 0);
+    weightSum += w;
+  }
+  if (weightSum <= 0) return Number(item?.omega) || 0;
+  return weighted / weightSum;
+}
+
+/**
+ * Devuelve una nueva copia ordenada del pool según las dimensiones POND activas.
+ * Jamás modifica los objetos IDU originales.
+ */
+export function sortPoolByActivePonderDimensions(items = [], activeDimensions = ALL_PONDER_DIMENSIONS, tieBreakerFn = null) {
+  if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? [...items] : [];
+  const activeArr = Array.isArray(activeDimensions)
+    ? activeDimensions
+    : Array.from(activeDimensions || ALL_PONDER_DIMENSIONS);
+  return [...items].sort((a, b) => {
+    const scoreDiff = computeGraphicPonderScore(b, activeArr) - computeGraphicPonderScore(a, activeArr);
+    if (Math.abs(scoreDiff) > 1e-6) return scoreDiff;
+    if (typeof tieBreakerFn === 'function') {
+      const tb = tieBreakerFn(a, b);
+      if (tb !== 0) return tb;
+    }
+    return (Number(b?.omega) || 0) - (Number(a?.omega) || 0);
+  });
+}

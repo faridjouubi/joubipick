@@ -12,7 +12,9 @@ import {
   buildSemanticAssociativeSequence,
   pickSemanticTileIndex,
   computeLatticeCellPosition,
-  expandMultilingualSearchTokens
+  expandMultilingualSearchTokens,
+  ALL_PONDER_DIMENSIONS,
+  sortPoolByActivePonderDimensions
 } from './domain/filters.js';
 import { extractContentKeywordsFromSpeech, isNonContentWord, isHashOrGarbageToken } from './services/speechSearch.js';
 import { getAiVisionConfig, saveAiVisionConfig, isAiVisionReady, AiVisionQueue } from './services/aiVision.js';
@@ -104,6 +106,8 @@ const viewportEl = document.getElementById('canvas-container');
 const atlasFabEl = document.getElementById('atlas-fab');
 const cameraFabEl = document.getElementById('camera-fab');
 const shareAppFabEl = document.getElementById('share-app-fab');
+const ponderFabEl = document.getElementById('ponder-fab');
+const ponderFabBadgeEl = document.getElementById('ponder-fab-badge');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -178,6 +182,7 @@ let atlasCollections = [];
 let atlasEvents = [];
 let pendingEventParticipation = null;
 let selectedTerms = Array.isArray(lastSession?.selectedTerms) ? lastSession.selectedTerms : [];
+let activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
 let textQuery = typeof lastSession?.textQuery === 'string' ? lastSession.textQuery : '';
 let selectedLocation = lastSession?.selectedLocation || null;
 let selectedGeo = selectedLocation?.label || (typeof lastSession?.selectedGeo === 'string' ? lastSession.selectedGeo : '');
@@ -768,7 +773,15 @@ function getFilterResult() {
     ...getSearchTokens(textQuery),
     ...selectedTerms.map((t) => normalizeStr(t)).filter(Boolean)
   ]));
-  if (allRankingTokens.length > 0 && baseMatched.length > 1) {
+  const hasCustomPonder = activePonderDimensions.size > 0 && activePonderDimensions.size < ALL_PONDER_DIMENSIONS.length;
+  if (hasCustomPonder && baseMatched.length > 1) {
+    const idfCtx = allRankingTokens.length > 0 ? getCatalogIdfContext(fullUniverse) : null;
+    baseMatched = sortPoolByActivePonderDimensions(
+      baseMatched,
+      activePonderDimensions,
+      idfCtx ? (a, b) => getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx) : null
+    );
+  } else if (allRankingTokens.length > 0 && baseMatched.length > 1) {
     const idfCtx = getCatalogIdfContext(fullUniverse);
     baseMatched = [...baseMatched].sort((a, b) => {
       const diff = getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx);
@@ -1145,9 +1158,30 @@ const modals = new ModalManager({
       );
     }
   },
+  onTogglePonderDimension: (dimKey) => {
+    if (!ALL_PONDER_DIMENSIONS.includes(dimKey)) return;
+    if (activePonderDimensions.has(dimKey)) {
+      if (activePonderDimensions.size <= 1) {
+        showToast('Mantén al menos 1 ponderación activa para ordenar el mosaico');
+        return;
+      }
+      activePonderDimensions.delete(dimKey);
+    } else {
+      activePonderDimensions.add(dimKey);
+    }
+    refreshCanvas();
+    canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+  },
+  onResetPonderDimensions: () => {
+    activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
+    refreshCanvas();
+    canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+    showToast('Todas las ponderaciones activas (5/5)');
+  },
   onResetFilters: () => {
     mapExplorer.close();
     selectedTerms = [];
+    activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
     textQuery = '';
     selectedGeo = '';
     selectedLocation = null;
@@ -1710,6 +1744,19 @@ function syncAtlasFabVisibility() {
   atlasFabEl.classList.toggle('is-hidden', hide);
   if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hide);
   if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hide);
+  if (ponderFabEl) {
+    const hasSearchInput = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
+    ponderFabEl.classList.toggle('is-hidden', hide || !hasSearchInput);
+    if (ponderFabBadgeEl) {
+      const count = activePonderDimensions.size;
+      if (count < ALL_PONDER_DIMENSIONS.length) {
+        ponderFabBadgeEl.textContent = `${count}/5`;
+        ponderFabBadgeEl.style.display = 'inline-block';
+      } else {
+        ponderFabBadgeEl.style.display = 'none';
+      }
+    }
+  }
   syncCameraFabPosition();
 }
 
@@ -1915,6 +1962,7 @@ function refreshCanvas() {
     activeUniqueCount,
     textQuery,
     selectedGeo,
+    activePonderDimensions,
     gpCount: savedCpIds.size,
     gpOwnCount: baseCatalog.filter((it) => it.isUserUpload && savedCpIds.has(it.id)).length,
     gpDemoCount: baseCatalog.filter((it) => !it.isUserUpload && savedCpIds.has(it.id)).length,
@@ -1941,6 +1989,7 @@ function resetHomeView() {
   mapExplorer.close();
   modals.close();
   selectedTerms = [];
+  activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
   textQuery = '';
   selectedGeo = '';
   selectedLocation = null;
@@ -2017,6 +2066,13 @@ shareAppFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   mapExplorer.close();
   openShareAppModal();
+  syncAtlasFabVisibility();
+});
+ponderFabEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mapExplorer.close();
+  if (modals.activeOverlay === 'ponderaciones') modals.close();
+  else modals.open('ponderaciones');
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
