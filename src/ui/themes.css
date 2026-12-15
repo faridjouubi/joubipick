@@ -44,3 +44,21 @@
   --radius-lg: 24px;
   --radius-pill: 9999px;
 }
+
+/* Consistencia tipográfica global: sin Courier en etiquetas técnicas dentro de la UI */
+code {
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.94em;
+  background: var(--md-surface-variant, #F1F3F4);
+  color: var(--md-text-primary, #202124);
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+
+.jp-btn-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

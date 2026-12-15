@@ -51,6 +51,7 @@ import {
   requestDataTransferAuthorization
 } from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
+import { renderInlineIcon, renderCircularIcon } from './icons.js';
 
 export class ModalManager {
   constructor({
@@ -446,25 +447,12 @@ export class ModalManager {
     this.open('contestRules');
   }
 
+  ic(name, opts = {}) {
+    return renderInlineIcon(name, opts);
+  }
+
   renderFlatIcon(name, colorIndex = 0) {
-    const palette = ['#0B57D0', '#137333', '#EA8600', '#D93025', '#7C3AED', '#007B83'];
-    const bg = palette[((colorIndex % palette.length) + palette.length) % palette.length];
-    const paths = {
-      folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-      globe: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/>',
-      layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
-      market: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/>',
-      ai: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
-      sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
-      target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
-      search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-      chart: '<path d="M4 19h16"/><rect x="6" y="11" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="12" rx="1"/><rect x="16" y="4" width="3" height="15" rx="1"/>',
-      camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
-      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-      info: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'
-    };
-    const svgBody = paths[name] || paths.globe;
-    return `<span class="menu-flat-icon" style="background:${bg};" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${svgBody}</svg></span>`;
+    return renderCircularIcon(name, colorIndex, 26);
   }
 
   getProfileDisplayName() {
@@ -492,7 +480,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge">📁 Galeria JoubiPick · ${userItems.length} UF analizada(s)</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · ${userItems.length} UF analizada(s)</span></span></div>
         ${(() => {
           const cfg = this.state.aiConfig || {};
           const st = this.state.aiStatus || {};
@@ -500,7 +488,7 @@ export class ModalManager {
           if (!ready) {
             return `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF7E0;color:#5F4300;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span>🤖 Visión IA pendiente de clave única</span>
+                <span class="jp-btn-ic">${this.ic('ai')}<span>Visión IA pendiente de clave única</span></span>
                 <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Activar IA</button>
               </div>
             `;
@@ -522,7 +510,7 @@ export class ModalManager {
               : 'background:#E8F0FE;color:#041E49;';
             return `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;${bannerStyle}border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span>${hasAlert ? '⚠️' : '🤖'} ${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
+                <span class="jp-btn-ic">${this.ic(hasAlert ? 'alert' : 'ai')}<span>${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span></span>
                 <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">${btnLabel}</button>
               </div>
             `;
@@ -533,7 +521,7 @@ export class ModalManager {
             if (pendingCount > 0) {
               return `
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                  <span>⚠️ Visión IA pendiente en ${pendingCount} de ${userItems.length} UF${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span>
+                  <span class="jp-btn-ic">${this.ic('alert')}<span>Visión IA pendiente en ${pendingCount} de ${userItems.length} UF${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span></span>
                   <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Analizar</button>
                 </div>
               `;
@@ -553,24 +541,24 @@ export class ModalManager {
         </div>
 
         <div class="vault-grid-actions">
-          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn">📁 Seleccionar carpeta</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="vault-add-files-btn">🖼️ Elegir foto(s)</button>
+          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn"><span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="vault-add-files-btn"><span class="jp-btn-ic">${this.ic('image')}<span>Elegir foto(s)</span></span></button>
         </div>
 
-        <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn" style="justify-content:center;">📷 Usar cámara</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn" style="justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>Usar cámara</span></span></button>
 
         <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
-          <span>${this.state.isNativeApp ? '🔄 Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `🔄 Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? '🔗 Vincular carpeta fija (auto al entrar)' : '🔄 Sincronizar lote (omite duplicados)'))}</span>
+          <span class="jp-btn-ic">${this.ic(this.state.isNativeApp || this.state.linkedDirStatus?.linked || !this.state.dirPickerSupported ? 'sync' : 'link')}<span>${this.state.isNativeApp ? 'Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? 'Vincular carpeta fija (auto al entrar)' : 'Sincronizar lote (omite duplicados)'))}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         <button type="button" class="sub-fn-btn" id="vault-geo-btn">
-          <span>📍 ${this.state.geoStatus?.status === 'granted' ? 'Ubicación GPS relativa activa' : (this.state.geoStatus?.status === 'insecure_http' ? 'GPS requiere HTTPS/APK · Fijar ubicación en mapa' : 'Activar ubicación GPS / mapa')}</span>
+          <span class="jp-btn-ic">${this.ic('pin')}<span>${this.state.geoStatus?.status === 'granted' ? 'Ubicación GPS relativa activa' : (this.state.geoStatus?.status === 'insecure_http' ? 'GPS requiere HTTPS/APK · Fijar ubicación en mapa' : 'Activar ubicación GPS / mapa')}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         <button type="button" class="sub-fn-btn" id="vault-toggle-camcfg">
-          <span>⚙️ Configurar relación Cámara ↔ JoubiPick</span>
+          <span class="jp-btn-ic">${this.ic('settings')}<span>Configurar relación Cámara ↔ JoubiPick</span></span>
           <span style="color:var(--md-primary);font-weight:700;">${this.vaultCameraOpen ? '▴' : '▾'}</span>
         </button>
 
@@ -728,7 +716,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge">📁 Galeria JoubiPick · Autorizaciones</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · Autorizaciones</span></span></div>
         <div class="auth-title">Activa tu Galería y Respaldo en la Nube</div>
         <div class="auth-lead">
           Al aprobar estas autorizaciones disfrutas todas las potencialidades de <strong>JoubiPick</strong>:
@@ -775,7 +763,7 @@ export class ModalManager {
               </div>
               <button type="button" id="btn-auth-paste-key" class="auth-step-btn auth-step-btn-paste">
                 <span>2. Pegar clave copiada automáticamente</span>
-                <span>📋</span>
+                <span>${this.ic('clipboard')}</span>
               </button>
               <div class="auth-key-row">
                 <input
@@ -786,7 +774,7 @@ export class ModalManager {
                   value="${this.escAttr(this.state.aiConfig?.apiKey || '')}"
                   autocomplete="off"
                 />
-                <button type="button" id="btn-auth-toggle-key" class="auth-key-toggle" title="Mostrar u ocultar clave">👁</button>
+                <button type="button" id="btn-auth-toggle-key" class="auth-key-toggle" title="Mostrar u ocultar clave">${this.ic('eye')}</button>
               </div>
               <div id="auth-ai-key-status" class="auth-key-status ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza') ? 'is-ready' : 'is-missing'}">
                 ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza')
@@ -824,7 +812,7 @@ export class ModalManager {
             ✓ 3. Aprobar y activar Galeria JoubiPick + Visión IA
           </button>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;">📷 Cargar mis fotos ahora</button>
+            <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>Cargar mis fotos ahora</span></span></button>
             <button type="button" class="sub-fn-btn" id="btn-auth-later" style="width:auto;">Cerrar</button>
           </div>
         </div>
@@ -1044,13 +1032,13 @@ export class ModalManager {
 
         ${p.kind === 'app' ? `
           <button type="button" class="sub-fn-btn tonal-md" id="share-intro-slides-btn" style="justify-content:center;margin-bottom:6px;">
-            🎬 Enviar presentación JoubiPick (6 diapositivas)
+            <span class="jp-btn-ic">${this.ic('film')}<span>Enviar presentación JoubiPick (6 diapositivas)</span></span>
           </button>
         ` : ''}
 
-        ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro') ? `
+        ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro' || p.kind === 'economy' || p.kind === 'equalizer') ? `
           <button type="button" class="sub-fn-btn primary-md" id="share-story-card-btn" style="justify-content:center;margin-bottom:6px;">
-            🖼️ Guardar tarjeta 9:16 (Historia IG / Estado WA)
+            <span class="jp-btn-ic">${this.ic('image')}<span>Guardar tarjeta 9:16 (Historia IG / Estado WA)</span></span>
           </button>
         ` : ''}
 
@@ -1496,7 +1484,7 @@ export class ModalManager {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'sub-fn-btn';
-            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : `<span style="font-size:0.72rem;color:#B06000;">🔒 ${fn.minProfile}</span>`}`;
+            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>${fn.minProfile}</span></span>`}`;
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (!fnAllowed) {
@@ -1648,7 +1636,7 @@ export class ModalManager {
           const voiceSupported = isVoiceSearchSupported();
           body.innerHTML = `
             <button type="button" class="sub-fn-btn ${this.voiceState.listening ? 'is-listening' : 'primary-md'}" id="btn-voice-mic">
-              <span>${this.voiceState.listening ? '⏹ Detener micrófono (escuchando…)' : '🎙 Activar micrófono y hablar'}</span>
+              <span class="jp-btn-ic">${this.ic(this.voiceState.listening ? 'pause' : 'mic')}<span>${this.voiceState.listening ? 'Detener micrófono (escuchando…)' : 'Activar micrófono y hablar'}</span></span>
             </button>
             <div class="voice-live-box">
               <div class="voice-status-line" id="voice-status-line">
@@ -1672,7 +1660,7 @@ export class ModalManager {
                   `).join('')}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:4px;">
-                  <button type="button" class="sub-fn-btn primary-md" id="btn-voice-apply" style="flex:1;">🔍 Buscar en UFI</button>
+                  <button type="button" class="sub-fn-btn primary-md" id="btn-voice-apply" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('search')}<span>Buscar en UFI</span></span></button>
                   <button type="button" class="sub-fn-btn" id="btn-voice-clear" style="width:auto;">Limpiar</button>
                 </div>
               ` : ''}
@@ -1762,7 +1750,7 @@ export class ModalManager {
           const btnVault = document.createElement('button');
           btnVault.type = 'button';
           btnVault.className = 'sub-fn-btn primary-md';
-          btnVault.textContent = `📁 Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`;
+          btnVault.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})</span></span>`;
           btnVault.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.open('vault');
@@ -1772,7 +1760,7 @@ export class ModalManager {
           const btnUp = document.createElement('button');
           btnUp.type = 'button';
           btnUp.className = 'sub-fn-btn tonal-md';
-          btnUp.textContent = '📁 Seleccionar carpeta';
+          btnUp.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta</span></span>`;
           btnUp.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.close();
@@ -1783,7 +1771,7 @@ export class ModalManager {
           const btnCam = document.createElement('button');
           btnCam.type = 'button';
           btnCam.className = 'sub-fn-btn';
-          btnCam.textContent = '📷 Tomar foto con cámara';
+          btnCam.innerHTML = `<span class="jp-btn-ic">${this.ic('camera')}<span>Tomar foto con cámara</span></span>`;
           btnCam.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.close();
@@ -1982,11 +1970,11 @@ export class ModalManager {
       ? ''
       : ((totalScaleAd >= 4000 || totalScaleNodes >= 50)
       ? `<div style="font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:10px;padding:7px 9px;">
-           🚨 <strong>Alerta Fase 4 (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> activar Ajustes #1 (D1) y #3 (R2) en el nodo UFI.
+           ${this.ic('alert', { size: 13 })} <strong>Alerta Fase 4 (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> activar Ajustes #1 (D1) y #3 (R2) en el nodo UFI.
          </div>`
       : ((totalScaleAd >= 2000 || totalScaleNodes >= 15)
         ? `<div style="font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:7px 9px;">
-             ⚠️ <strong>Aviso de escala (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> conviene preparar Ajustes #1 (D1) y #3 (R2).
+             ${this.ic('alert', { size: 13 })} <strong>Aviso de escala (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> conviene preparar Ajustes #1 (D1) y #3 (R2).
            </div>`
         : ''));
 
@@ -2003,9 +1991,9 @@ export class ModalManager {
           ${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${this.state.gpCount} en tu GP / CP
         </div>
         <button type="button" class="sub-fn-btn" id="notif-account"><span>Plan y almacenamiento</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-upload"><span>Subir UF / AD al servidor 📷</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-upload"><span class="jp-btn-ic">${this.ic('camera')}<span>Subir UF / AD al servidor</span></span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-gp"><span>Ver mi Galería Personal (GP)</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-share-app"><span>Compartir JoubiPick (App) 📤</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
+        <button type="button" class="sub-fn-btn" id="notif-share-app"><span class="jp-btn-ic">${this.ic('share')}<span>Compartir JoubiPick (App)</span></span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-share-cp"><span>Compartir enlace de mi GP / CP</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
         <button type="button" class="sub-fn-btn" id="notif-reset"><span>Restablecer UFI completo</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
       </div>
@@ -2370,7 +2358,7 @@ export class ModalManager {
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-events">
           <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla' : 'Crear / Patrocinar Concursos y Misiones'}</span></span>
-          <span>${canManageContests ? '›' : '<span style="font-size:0.72rem;color:#B06000;">🔒 PE</span>'}</span>
+          <span>${canManageContests ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-atlas">
           <span class="menu-flat-label">${this.renderFlatIcon('globe', 2)}<span>Abrir Atlas Fotográfico y Novedades</span></span>
@@ -2382,7 +2370,7 @@ export class ModalManager {
         </button>
         <button type="button" class="sub-fn-btn" id="bm-inspect-ad">
           <span class="menu-flat-label">${this.renderFlatIcon('chart', 4)}<span>Análisis completo AD del foco</span></span>
-          <span>${canInspectCenterAd ? '›' : '<span style="font-size:0.72rem;color:#B06000;">🔒 PE</span>'}</span>
+          <span>${canInspectCenterAd ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-guide">
           <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía, Leyenda, Glosario y FAQ</span></span>
@@ -2401,7 +2389,7 @@ export class ModalManager {
       </div>
       ${this.userProfile === 'PI' ? `
         <button type="button" class="sub-fn-btn tonal-md" id="bm-upgrade-pe" style="margin-top:7px;justify-content:center;font-size:0.73rem;">
-          ✨ Verificar perfil a PE (retiros y concursos)
+          <span class="jp-btn-ic">${this.ic('spark', { size: 13 })}<span>Verificar perfil a PE (retiros y concursos)</span></span>
         </button>
       ` : ''}
       <details id="bm-legend-details" style="margin-top:6px;padding:6px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
@@ -2591,9 +2579,9 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;">▶ Ver presentación</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;">📤 Compartir App</button>
-          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;">⬇ Descargar 6 PNG (9:16)</button>` : ''}
+          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>Ver presentación</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir App</span></span></button>
+          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('download', { size: 13 })}<span>Descargar 6 PNG (9:16)</span></span></button>` : ''}
         </div>
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
@@ -2663,12 +2651,12 @@ export class ModalManager {
             const nodes = Number(ufiStats.uniqueNodes || 0);
             if (totalUfiEstimate >= 4000 || nodes >= 50) {
               return `<div style="margin-top:7px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
-                🚨 <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
+                ${this.ic('alert', { size: 13 })} <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
               </div>`;
             }
             if (totalUfiEstimate >= 2000 || nodes >= 15) {
               return `<div style="margin-top:7px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:6px 8px;">
-                ⚠️ <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
+                ${this.ic('alert', { size: 13 })} <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
               </div>`;
             }
             return `<div style="margin-top:7px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:5px 8px;">
@@ -2727,7 +2715,7 @@ export class ModalManager {
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar 5 USDT/USDC</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar USDT/USDC' : '🔒 Retirar (PE)'}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar USDT/USDC' : `<span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Retirar (PE)</span></span>`}</button>
           <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
@@ -2840,8 +2828,8 @@ export class ModalManager {
                       <div style="color:var(--md-primary);font-size:0.67rem;">Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>
                     </div>
                     <div style="display:flex;gap:4px;">
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">📤</button>
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">${this.ic('share', { size: 13 })}</button>
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="Eliminar">${this.ic('close', { size: 13 })}</button>
                     </div>
                   </div>
                 `;
@@ -2960,11 +2948,11 @@ export class ModalManager {
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.73rem;">
             <div><strong>Dominio destino:</strong> ${this.escAttr(trust.host || 'No verificado')}</div>
             <div style="color:${trust.isHttps ? '#0D652D' : '#A50E0E'};">
-              ${trust.isHttps ? '✓ Conexión cifrada HTTPS verificada' : '⚠️ Conexión sin cifrado HTTPS'}
+              ${trust.isHttps ? `${this.ic('check', { size: 13 })} Conexión cifrada HTTPS verificada` : `${this.ic('alert', { size: 13 })} Conexión sin cifrado HTTPS`}
             </div>
-            <div style="color:#0D652D;">✓ Sin rastreo personal ni cookies de JoubiPick (afinidad solo por etiquetas visibles)</div>
+            <div style="color:#0D652D;">${this.ic('check', { size: 13 })} Sin rastreo personal ni cookies de JoubiPick (afinidad solo por etiquetas visibles)</div>
             <div style="color:var(--md-text-secondary);">Se abrirá en una pestaña externa; puedes regresar aquí en cualquier momento sin perder tu posición en el mosaico.</div>
-            ${trust.warnings.length > 0 ? `<div style="background:#FEF3C7;color:#78350F;border-radius:8px;padding:5px 8px;">⚠️ ${this.escAttr(trust.warnings.join(' · '))}</div>` : ''}
+            ${trust.warnings.length > 0 ? `<div style="background:#FEF3C7;color:#78350F;border-radius:8px;padding:5px 8px;">${this.ic('alert', { size: 13 })} ${this.escAttr(trust.warnings.join(' · '))}</div>` : ''}
           </div>
         </div>
 
@@ -3034,8 +3022,8 @@ export class ModalManager {
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo</button>` : ''}
-          <button type="button" class="sub-fn-btn primary-md" id="contest-join-btn" style="flex:1;justify-content:center;">📷 Participar</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;">📤 Compartir</button>
+          <button type="button" class="sub-fn-btn primary-md" id="contest-join-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera', { size: 13 })}<span>Participar</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir</span></span></button>
           <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
         </div>
       </div>
@@ -3155,9 +3143,9 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="ad-detail-card">
         <div class="auth-badge" style="background:${isAuditor ? '#F3E8FF' : '#E8F0FE'};color:${isAuditor ? '#4C1D95' : '#041E49'};">
-          ${isAuditor
-            ? (canEdit ? '🔓 AUDITOR (Figura Máxima) · Modo Edición' : '👁️ AUDITOR (Figura Máxima) · Modo Lectura')
-            : '🛡️ ADMINISTRADOR · Contador Maestro y Solicitudes AD'}
+          <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${isAuditor
+            ? (canEdit ? 'AUDITOR (Figura Máxima) · Modo Edición' : 'AUDITOR (Figura Máxima) · Modo Lectura')
+            : 'ADMINISTRADOR · Contador Maestro y Solicitudes AD'}</span></span>
         </div>
         <div class="auth-title" style="font-size:0.96rem;">Control de Exportación / Importación de Data AD</div>
 
@@ -3166,7 +3154,7 @@ export class ModalManager {
             ${canEdit ? `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.73rem;color:#0D652D;">
                 <span><strong>Modo Edición de Auditor activo</strong> (clave privada verificada).</span>
-                <button type="button" class="vault-mini-btn secondary" id="gov-lock-auditor">🔒 Volver a lectura</button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-lock-auditor"><span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>Volver a lectura</span></span></button>
               </div>
             ` : `
               <div style="font-size:0.72rem;color:#5F4300;margin-bottom:6px;">
@@ -3174,7 +3162,7 @@ export class ModalManager {
               </div>
               <div style="display:flex;gap:6px;">
                 <input id="gov-auditor-key-inp" type="password" class="auth-key-input" placeholder="${hasKey ? 'Clave privada del Auditor...' : 'Crear clave privada del Auditor...'}" style="flex:1;" />
-                <button type="button" class="vault-mini-btn" id="gov-unlock-auditor">🔓 Editar</button>
+                <button type="button" class="vault-mini-btn" id="gov-unlock-auditor"><span class="jp-btn-ic">${this.ic('unlock', { size: 12 })}<span>Editar</span></span></button>
               </div>
             `}
           </div>
@@ -3243,26 +3231,26 @@ export class ModalManager {
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
               <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Presentación Inicial JoubiPick (6 diapositivas)</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-intro">▶ Ver</button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-intro">↗ Compartir</button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-dl-intro">⬇ PNGs</button>
+                <button type="button" class="vault-mini-btn" id="gov-open-intro"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-intro"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-dl-intro"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
               <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Núcleo Económico JoubiPick (7 diapositivas)</div>
               <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Fórmulas 6D, calidad HD+/HD/STD/REG, puerta Ω=0.50, singularidad, dilución y licencias en lenguaje sencillo.</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-eco">▶ Ver</button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-eco">↗ Compartir</button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-dl-eco">⬇ PNGs</button>
+                <button type="button" class="vault-mini-btn" id="gov-open-eco"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eco"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-dl-eco"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
               <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ecualizador Interactivo de Valor UF</div>
               <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Simulador en vivo de 5 POND + OPOND, calidad física y singularidad (Kc, N, U).</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-eq">🎚 Abrir</button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-eq">↗ Compartir</button>
+                <button type="button" class="vault-mini-btn" id="gov-open-eq"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Abrir</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eq"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
               </div>
             </div>
           </div>
@@ -3379,7 +3367,7 @@ export class ModalManager {
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
             ${src.aiAnalyzedAt
               ? `<div>Visión IA: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
-              : `<div style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:4px 7px;grid-column:1 / -1;">⚠️ Visión IA: <strong>${this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente'}</strong></div>`}
+              : `<div style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:4px 7px;grid-column:1 / -1;">${this.ic('alert', { size: 13 })} Visión IA: <strong>${this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente'}</strong></div>`}
             ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
             ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>

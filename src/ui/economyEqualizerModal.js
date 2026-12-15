@@ -5,6 +5,7 @@
  */
 
 import { classifyImageQualityTier } from '../services/deviceVault.js';
+import { renderInlineIcon } from './icons.js';
 
 const WEIGHTS = Object.freeze({ social: 0.15, tecnica: 0.25, artistica: 0.25, comercial: 0.15, cultural: 0.20 });
 
@@ -132,9 +133,9 @@ export class EconomyEqualizerModal {
             <div style="font-family:'Outfit',sans-serif;font-weight:800;font-size:1.08rem;margin-top:3px;">Simulador interactivo 6D + Calidad + Singularidad</div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${this.onOpenEconomySlides ? `<button type="button" id="jpeq-slides-btn" class="eq-btn">📊 Diapositivas</button>` : ''}
-            ${this.onShareEqualizer ? `<button type="button" id="jpeq-share-btn" class="eq-btn primary">↗ Compartir</button>` : ''}
-            <button type="button" id="jpeq-close-btn" class="eq-btn">Cerrar ✕</button>
+            ${this.onOpenEconomySlides ? `<button type="button" id="jpeq-slides-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('chart', { size: 13 })}<span>Diapositivas</span></button>` : ''}
+            ${this.onShareEqualizer ? `<button type="button" id="jpeq-share-btn" class="eq-btn primary" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('share', { size: 13 })}<span>Compartir</span></button>` : ''}
+            <button type="button" id="jpeq-close-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
           </div>
         </div>
 
@@ -158,8 +159,8 @@ export class EconomyEqualizerModal {
             <div>
               <div style="font-size:0.68rem;font-weight:700;color:#5F6368;text-transform:uppercase;">Valor Final UF</div>
               <div style="display:flex;align-items:baseline;gap:8px;">
-                <span id="jpeq-vf" style="font-family:ui-monospace,monospace;font-size:1.75rem;font-weight:800;">$0.00</span>
-                <span id="jpeq-jpk" style="font-family:ui-monospace,monospace;font-size:0.78rem;color:#5F6368;font-weight:700;">0.00 JPK</span>
+                <span id="jpeq-vf" style="font-family:'Outfit','Plus Jakarta Sans',sans-serif;font-variant-numeric:tabular-nums;font-size:1.75rem;font-weight:800;">$0.00</span>
+                <span id="jpeq-jpk" style="font-variant-numeric:tabular-nums;font-size:0.78rem;color:#5F6368;font-weight:700;">0.00 JPK</span>
               </div>
             </div>
             <div style="text-align:right;">
@@ -171,22 +172,22 @@ export class EconomyEqualizerModal {
           <div class="eq-kpis">
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
               <div style="font-size:0.66rem;color:#5F6368;">Ω (UVF)</div>
-              <div id="jpeq-omega" style="font-family:ui-monospace,monospace;font-weight:800;font-size:0.9rem;">0.000</div>
+              <div id="jpeq-omega" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;">0.000</div>
               <div id="jpeq-gate" style="font-size:0.65rem;font-weight:700;"></div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
               <div style="font-size:0.66rem;color:#5F6368;">JPK Base</div>
-              <div id="jpeq-base" style="font-family:ui-monospace,monospace;font-weight:800;font-size:0.9rem;">0.00</div>
+              <div id="jpeq-base" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;">0.00</div>
               <div style="font-size:0.65rem;color:#5F6368;">25·Ω^1.5</div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
               <div style="font-size:0.66rem;color:#5F6368;">Singularidad</div>
-              <div id="jpeq-growth" style="font-family:ui-monospace,monospace;font-weight:800;font-size:0.9rem;color:#137333;">×1.00</div>
+              <div id="jpeq-growth" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;color:#137333;">×1.00</div>
               <div id="jpeq-e" style="font-size:0.65rem;color:#5F6368;">E=0.0</div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
               <div style="font-size:0.66rem;color:#5F6368;">Dilución / Neto</div>
-              <div id="jpeq-dil" style="font-family:ui-monospace,monospace;font-weight:800;font-size:0.9rem;color:#E37400;">×1.00</div>
+              <div id="jpeq-dil" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;color:#E37400;">×1.00</div>
               <div id="jpeq-net" style="font-size:0.65rem;color:#5F6368;">Neto ×1.00</div>
             </div>
           </div>
@@ -194,15 +195,15 @@ export class EconomyEqualizerModal {
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;font-size:0.70rem;text-align:center;">
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
               <div style="color:#5F6368;">Recreativa 0.5%</div>
-              <strong id="jpeq-lrec" style="font-family:ui-monospace,monospace;">$0.00</strong>
+              <strong id="jpeq-lrec" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
               <div style="color:#5F6368;">Compartida 9%</div>
-              <strong id="jpeq-lpar" style="font-family:ui-monospace,monospace;">$0.00</strong>
+              <strong id="jpeq-lpar" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
               <div style="color:#5F6368;">Exclusiva 100%</div>
-              <strong id="jpeq-ltot" style="font-family:ui-monospace,monospace;">$0.00</strong>
+              <strong id="jpeq-ltot" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
           </div>
 
@@ -217,7 +218,7 @@ export class EconomyEqualizerModal {
         <div class="eq-box" style="margin-top:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;font-weight:700;">
             <span>Banco 1 · Mezcla 6D (5 POND + OPOND)</span>
-            <span id="jpeq-pond" style="font-family:ui-monospace,monospace;color:#5F6368;">POND 0.000</span>
+            <span id="jpeq-pond" style="font-variant-numeric:tabular-nums;color:#5F6368;">POND 0.000</span>
           </div>
           <div class="eq-faders">
             ${[
@@ -229,7 +230,7 @@ export class EconomyEqualizerModal {
               ['opond', '& OPOND', '−2.0×', '#D93025', '0', '0.6', '0']
             ].map(([k, lbl, w, col, mn, mx, val]) => `
               <div class="eq-ch">
-                <span id="jpeq-v-${k}" style="font-family:ui-monospace,monospace;font-size:0.70rem;font-weight:800;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${Number(val).toFixed(2)}</span>
+                <span id="jpeq-v-${k}" style="font-variant-numeric:tabular-nums;font-size:0.70rem;font-weight:800;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${Number(val).toFixed(2)}</span>
                 <div class="eq-fader-wrap">
                   <div class="eq-track"><div id="jpeq-f-${k}" class="eq-fill" style="height:${(Number(val) / Number(mx)) * 100}%;background:${col};"></div></div>
                   <input id="jpeq-s-${k}" type="range" min="${mn}" max="${mx}" step="0.01" value="${val}" class="eq-v" />
@@ -245,19 +246,19 @@ export class EconomyEqualizerModal {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;">
           <div class="eq-box" style="font-size:0.72rem;">
             <div style="font-weight:700;margin-bottom:6px;">Banco 2 · Doble Candado de Calidad</div>
-            <div style="display:flex;justify-content:space-between;"><span>Megapíxeles reales</span><strong id="jpeq-v-mp" style="font-family:ui-monospace,monospace;">6.5 MP</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Megapíxeles reales</span><strong id="jpeq-v-mp" style="font-variant-numeric:tabular-nums;">6.5 MP</strong></div>
             <input id="jpeq-s-mp" type="range" min="0.2" max="24" step="0.1" value="6.5" style="width:100%;accent-color:#0B57D0;" />
-            <div style="display:flex;justify-content:space-between;margin-top:6px;"><span>Nitidez óptica</span><strong id="jpeq-v-sharp" style="font-family:ui-monospace,monospace;">76%</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:6px;"><span>Nitidez óptica</span><strong id="jpeq-v-sharp" style="font-variant-numeric:tabular-nums;">76%</strong></div>
             <input id="jpeq-s-sharp" type="range" min="15" max="100" step="1" value="76" style="width:100%;accent-color:#137333;" />
           </div>
 
           <div class="eq-box" style="font-size:0.72rem;">
             <div style="font-weight:700;margin-bottom:6px;">Banco 3 · Singularidad y Universo UFI</div>
-            <div style="display:flex;justify-content:space-between;"><span>Similares (Kc)</span><strong id="jpeq-v-kc" style="font-family:ui-monospace,monospace;">12</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>Similares (Kc)</span><strong id="jpeq-v-kc" style="font-variant-numeric:tabular-nums;">12</strong></div>
             <input id="jpeq-s-kc" type="range" min="1" max="500" step="1" value="12" style="width:100%;accent-color:#7C3AED;" />
-            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Universo (N)</span><strong id="jpeq-v-n" style="font-family:ui-monospace,monospace;">500,000 UF</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Universo (N)</span><strong id="jpeq-v-n" style="font-variant-numeric:tabular-nums;">500,000 UF</strong></div>
             <input id="jpeq-s-n" type="range" min="1000" max="2000000" step="5000" value="500000" style="width:100%;accent-color:#007B83;" />
-            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Usuarios activos (U)</span><strong id="jpeq-v-u" style="font-family:ui-monospace,monospace;">25,000</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Usuarios activos (U)</span><strong id="jpeq-v-u" style="font-variant-numeric:tabular-nums;">25,000</strong></div>
             <input id="jpeq-s-u" type="range" min="0" max="250000" step="1000" value="25000" style="width:100%;accent-color:#E37400;" />
           </div>
         </div>

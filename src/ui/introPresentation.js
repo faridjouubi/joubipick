@@ -6,6 +6,7 @@
  */
 
 import { canDownloadIntroSlides } from '../domain/profileAccess.js';
+import { FLAT_ICON_PATHS, renderInlineIcon, renderCircularIcon } from './icons.js';
 
 const INTRO_SEEN_KEY = 'joubipick_intro_seen_v1';
 
@@ -199,22 +200,7 @@ export const ECONOMY_SLIDES = Object.freeze([
   }
 ]);
 
-const ICON_PATHS = {
-  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
-  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-  ai: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
-  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/>',
-  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
-  check: '<polyline points="20 6 9 17 4 12"/>',
-  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
-  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-  spark: '<polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/>',
-  market: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 4a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5M12 16.5V18"/>',
-  sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
-  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>'
-};
+const ICON_PATHS = FLAT_ICON_PATHS;
 
 export function hasSeenIntroPresentation() {
   try {
@@ -233,10 +219,7 @@ export function markIntroPresentationSeen() {
 }
 
 function renderCircularFlatIcon(iconName, bgColor, size = 38) {
-  const path = ICON_PATHS[iconName] || ICON_PATHS.globe;
-  return `<span style="width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:${bgColor};color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;">
-    <svg width="${Math.round(size * 0.52)}" height="${Math.round(size * 0.52)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${path}</svg>
-  </span>`;
+  return renderCircularIcon(iconName, bgColor, size);
 }
 
 function wrapCanvasLines(ctx, text, maxWidth) {
@@ -505,8 +488,8 @@ export class IntroPresentationPlayer {
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-size:0.74rem;color:#5F6368;font-weight:600;">${slide.step}</span>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:700;cursor:pointer;">↗ Compartir</button>` : ''}
-              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 11px;font-size:0.74rem;font-weight:600;cursor:pointer;">Cerrar ✕</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
+              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 11px;font-size:0.74rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
             </div>
           </div>
 
@@ -535,8 +518,8 @@ export class IntroPresentationPlayer {
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
           ${slide.isFinal ? `
             ${isEco && this.onOpenEqualizer ? `
-              <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;">
-                🎚 Probar Ecualizador de Valor UF →
+              <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                ${renderInlineIcon('sliders', { size: 14 })}<span>Probar Ecualizador de Valor UF</span>
               </button>
             ` : `
               <button type="button" id="intro-start-btn" style="width:100%;padding:12px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.88rem;cursor:pointer;">
@@ -545,17 +528,17 @@ export class IntroPresentationPlayer {
             `}
             <div style="display:flex;gap:8px;">
               <button type="button" id="intro-prev-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.76rem;font-weight:600;cursor:pointer;">‹ Anterior</button>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.76rem;font-weight:700;cursor:pointer;">↗ Compartir</button>` : ''}
+              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.76rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">${renderInlineIcon('share', { size: 13 })}<span>Compartir</span></button>` : ''}
             </div>
             ${canAdminTools ? `
-              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.74rem;cursor:pointer;">
-                ⬇ Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)
+              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.74rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                ${renderInlineIcon('download', { size: 13 })}<span>Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)</span>
               </button>
             ` : ''}
           ` : `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <button type="button" id="intro-prev-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;${this.index === 0 ? 'opacity:0.4;' : ''}">‹ Anterior</button>
-              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;">${this.paused ? '▶ Auto' : '⏸ Pausa'}</button>
+              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon(this.paused ? 'play' : 'pause', { size: 12 })}<span>${this.paused ? 'Auto' : 'Pausa'}</span></button>
               <button type="button" id="intro-next-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:none;background:${slide.accent};color:#FFFFFF;font-size:0.78rem;font-weight:700;cursor:pointer;">Siguiente ›</button>
             </div>
           `}

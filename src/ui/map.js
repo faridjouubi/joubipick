@@ -1,5 +1,6 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { renderInlineIcon } from './icons.js';
 
 const KNOWN_HUBS = [
   { city: 'Caracas', region: 'Capital', country: 'Venezuela', lat: 10.4806, lng: -66.9036 },
@@ -654,7 +655,7 @@ export class MapExplorer {
       <div class="atlas-detail-meta">${evt.macro?.ciudad || ''}, ${evt.macro?.pais || ''} · ${evt.reward}</div>
       <div class="map-bottom-actions">
         <button type="button" class="sub-fn-btn" id="atlas-view-evt-works" style="width:auto;padding:9px 14px;">Ver obras</button>
-        <button type="button" class="sub-fn-btn tonal-md" id="atlas-share-evt" style="width:auto;padding:9px 12px;">📤</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="atlas-share-evt" style="width:auto;padding:9px 12px;" title="Compartir evento">${renderInlineIcon('share', { size: 14 })}</button>
         <button type="button" class="sub-fn-btn primary-md" id="atlas-join-evt" style="flex:1;">Participar con UF / AD</button>
       </div>
     `;
