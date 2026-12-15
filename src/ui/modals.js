@@ -407,7 +407,6 @@ export class ModalManager {
     else if (this.activeOverlay === 'about') this.renderAboutOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
-    else if (this.activeOverlay === 'ponderaciones') this.renderPonderacionesOverlay();
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
     else if (this.activeOverlay === 'account') this.renderAccountOverlay();
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
@@ -1530,8 +1529,6 @@ export class ModalManager {
                 this.onOpenMap?.();
               } else if (fn.act === 'openPick') {
                 this.open('pick');
-              } else if (fn.act === 'openPonderaciones') {
-                this.open('ponderaciones');
               } else if (fn.act === 'openGuide') {
                 this.open('guide');
               } else if (fn.act === 'filterMyGallery') {
@@ -2410,27 +2407,6 @@ export class ModalManager {
       this.onResetPonderDimensions?.();
       this.render();
     });
-  }
-
-  renderPonderacionesOverlay() {
-    const stack = document.createElement('div');
-    stack.className = 'floating-stack align-bottom-right';
-
-    const card = document.createElement('div');
-    card.className = 'auth-card';
-    card.style.cssText = 'max-width:292px;padding:12px 13px;background:rgba(255,255,255,0.94);backdrop-filter:blur(8px);border-radius:18px;';
-    card.innerHTML = `
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-        ${this.renderFlatIcon('layers', 4)}
-        <span style="font-size:0.80rem;font-weight:800;color:var(--md-text-primary);">Ponderaciones (5 POND + OPOND)</span>
-      </div>
-      ${this.renderPonderControlsHtml({ compact: false })}
-    `;
-
-    card.addEventListener('click', (e) => e.stopPropagation());
-    stack.appendChild(card);
-    this.floatingLayer.appendChild(stack);
-    this.bindPonderControls(card);
   }
 
   renderBottomMenuOverlay() {

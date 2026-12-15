@@ -2071,8 +2071,11 @@ shareAppFabEl?.addEventListener('click', (e) => {
 ponderFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   mapExplorer.close();
-  if (modals.activeOverlay === 'ponderaciones') modals.close();
-  else modals.open('ponderaciones');
+  if (modals.activeOverlay === 'menu' && modals.expandedBoxId === 'dimensiones') {
+    modals.close();
+  } else {
+    modals.open('menu', 'dimensiones');
+  }
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
