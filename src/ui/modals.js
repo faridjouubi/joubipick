@@ -79,6 +79,7 @@ export class ModalManager {
     onShareCp,
     onShareContest,
     onShareApp,
+    onShareIntroSlides,
     onProfileChange,
     onShowToast,
     onApproveConsent,
@@ -120,6 +121,7 @@ export class ModalManager {
     this.onShareCp = onShareCp;
     this.onShareContest = onShareContest;
     this.onShareApp = onShareApp;
+    this.onShareIntroSlides = onShareIntroSlides;
     this.onProfileChange = onProfileChange;
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
@@ -1028,7 +1030,13 @@ export class ModalManager {
           `).join('')}
         </div>
 
-        ${(p.kind === 'app' || p.kind === 'event') ? `
+        ${p.kind === 'app' ? `
+          <button type="button" class="sub-fn-btn tonal-md" id="share-intro-slides-btn" style="justify-content:center;margin-bottom:6px;">
+            🎬 Enviar presentación JoubiPick (6 diapositivas)
+          </button>
+        ` : ''}
+
+        ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro') ? `
           <button type="button" class="sub-fn-btn primary-md" id="share-story-card-btn" style="justify-content:center;margin-bottom:6px;">
             🖼️ Guardar tarjeta 9:16 (Historia IG / Estado WA)
           </button>
@@ -1057,6 +1065,11 @@ export class ModalManager {
       e.stopPropagation();
       await this.copyText(currentUrl);
       this.onShowToast?.('Enlace copiado al portapapeles');
+    });
+
+    document.getElementById('share-intro-slides-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onShareIntroSlides?.();
     });
 
     document.getElementById('share-story-card-btn')?.addEventListener('click', async (e) => {

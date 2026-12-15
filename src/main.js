@@ -324,8 +324,12 @@ function parseSharedRoute() {
     const iduParam = url.searchParams.get('idu');
     const cpParam = url.searchParams.get('cp');
     const evParam = url.searchParams.get('evento');
+    const introParam = url.searchParams.get('presentacion') || url.searchParams.get('intro');
+    if (introParam === '1' || introParam === 'true') {
+      return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showIntro: true };
+    }
     if (evParam || sharedEvent) {
-      return { idu: null, cp: null, sharedUf: null, eventId: evParam ? decodeURIComponent(evParam).trim() : (sharedEvent?.id || null), sharedEvent };
+      return { idu: null, cp: null, sharedUf: null, eventId: evParam ? decodeURIComponent(evParam).trim() : (sharedEvent?.id || null), sharedEvent, showIntro: false };
     }
     if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null, sharedUf, eventId: null, sharedEvent: null };
     if (sharedUf?.id) return { idu: sharedUf.id, cp: null, sharedUf, eventId: null, sharedEvent: null };
@@ -401,6 +405,7 @@ function makeShareUrlForPayload(payload) {
   if (payload?.iduId) return `${base}/?idu=${encodeURIComponent(payload.iduId)}`;
   if (payload?.cpList) return `${base}/?cp=${encodeURIComponent(payload.cpList)}`;
   if (payload?.eventId) return `${base}/?evento=${encodeURIComponent(payload.eventId)}`;
+  if (payload?.intro) return `${base}/?presentacion=1`;
   return `${base}/`;
 }
 
@@ -1439,6 +1444,7 @@ const modals = new ModalManager({
     });
   },
   onShareApp: () => openShareAppModal(),
+  onShareIntroSlides: () => openShareIntroSlidesModal(),
   onProfileChange: () => saveSessionNow(),
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
@@ -1581,6 +1587,22 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
   },
   onShowToast: showToast
 });
+
+function openShareIntroSlidesModal() {
+  const buildUrl = () => makeShareUrlForPayload({ intro: true });
+  const shareUrl = buildUrl();
+  modals.openShareModal({
+    kind: 'intro',
+    storyKind: 'PRESENTACIÓN · 6 DIAPOSITIVAS',
+    storyTitle: 'Conoce JoubiPick en 30 segundos',
+    storySubtitle: 'Observatorio Fotográfico Global · Soberanía HD · Privacidad geoExact: null',
+    title: 'Enviar presentación JoubiPick (6 diapositivas)',
+    subtitle: 'Quien abra este enlace verá de inmediato la presentación animada de 6 diapositivas',
+    text: 'Conoce JoubiPick en 30 segundos (6 diapositivas) · Observatorio Fotográfico Global descentralizado donde tu mirada vale y tus originales HD siempre son tuyos:',
+    shareUrl,
+    buildShareUrl: buildUrl
+  });
+}
 
 function openShareAppModal() {
   const buildUrl = () => makeShareUrlForPayload({});
@@ -2497,8 +2519,8 @@ async function bootstrap() {
     setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
   }
 
-  // Presentación de inicio (solo la primera vez, sin interrumpir enlaces compartidos)
-  const shouldShowIntro = !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId;
+  // Presentación de inicio (siempre si viene por ?presentacion=1, o solo la primera vez en visitas normales)
+  const shouldShowIntro = Boolean(sharedRoute.showIntro) || (!hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId);
   if (shouldShowIntro) {
     setTimeout(() => introPlayer.open(0), 350);
   } else if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId) {
