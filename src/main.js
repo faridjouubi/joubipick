@@ -50,7 +50,8 @@ import {
   IntroPresentationPlayer,
   hasSeenIntroPresentation,
   downloadAllIntroSlidesPng,
-  downloadAllEconomySlidesPng
+  downloadAllEconomySlidesPng,
+  downloadAllPonderSlidesPng
 } from './ui/introPresentation.js';
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
 import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
@@ -337,9 +338,13 @@ function parseSharedRoute() {
     const evParam = url.searchParams.get('evento');
     const introParam = url.searchParams.get('presentacion') || url.searchParams.get('intro');
     const ecoParam = url.searchParams.get('economia') || url.searchParams.get('nucleo');
+    const ponderParam = url.searchParams.get('ponderaciones') || url.searchParams.get('6d');
     const eqParam = url.searchParams.get('ecualizador') || url.searchParams.get('simulador');
     if (eqParam === '1' || eqParam === 'true') {
       return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showEqualizer: true };
+    }
+    if (ponderParam === '1' || ponderParam === 'true') {
+      return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showPonder: true };
     }
     if (ecoParam === '1' || ecoParam === 'true') {
       return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showEconomy: true };
@@ -426,6 +431,7 @@ function makeShareUrlForPayload(payload) {
   if (payload?.eventId) return `${base}/?evento=${encodeURIComponent(payload.eventId)}`;
   if (payload?.intro) return `${base}/?presentacion=1`;
   if (payload?.economy) return `${base}/?economia=1`;
+  if (payload?.ponder) return `${base}/?ponderaciones=1`;
   if (payload?.equalizer) return `${base}/?ecualizador=1`;
   return `${base}/`;
 }
@@ -1051,6 +1057,7 @@ const introPlayer = new IntroPresentationPlayer({
   onShowToast: showToast,
   onShareDeck: (deck) => {
     if (deck === 'economy') openShareEconomySlidesModal();
+    else if (deck === 'ponder') openSharePonderSlidesModal();
     else openShareIntroSlidesModal();
   },
   onOpenEqualizer: () => economyEqualizer.open(),
@@ -1391,6 +1398,7 @@ const modals = new ModalManager({
   onSyncNotifFab: () => syncAtlasFabVisibility(),
   onOpenIntroPresentation: () => introPlayer.open(0, 'intro'),
   onOpenEconomyPresentation: () => introPlayer.open(0, 'economy'),
+  onOpenPonderPresentation: () => introPlayer.open(0, 'ponder'),
   onOpenEconomyEqualizer: () => economyEqualizer.open(),
   onDownloadIntroSlidesPng: async () => {
     showToast('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
@@ -1401,6 +1409,11 @@ const modals = new ModalManager({
     showToast('Generando 7 diapositivas PNG del Núcleo Económico (1080×1920)…');
     await downloadAllEconomySlidesPng();
     showToast('7 diapositivas PNG del Núcleo Económico descargadas');
+  },
+  onDownloadPonderSlidesPng: async () => {
+    showToast('Generando 7 diapositivas PNG de Ponderaciones 6D (1080×1920)…');
+    await downloadAllPonderSlidesPng();
+    showToast('7 diapositivas PNG de Ponderaciones 6D descargadas');
   },
   onImportVaultBackup: async (file) => {
     try {
@@ -1522,6 +1535,7 @@ const modals = new ModalManager({
   onShareApp: () => openShareAppModal(),
   onShareIntroSlides: () => openShareIntroSlidesModal(),
   onShareEconomySlides: () => openShareEconomySlidesModal(),
+  onSharePonderSlides: () => openSharePonderSlidesModal(),
   onShareEqualizer: () => openShareEqualizerModal(),
   onProfileChange: () => {
     saveSessionNow();
@@ -1696,6 +1710,22 @@ function openShareEconomySlidesModal() {
     title: 'Compartir Núcleo Económico JoubiPick (7 diapositivas)',
     subtitle: 'Quien abra este enlace verá la explicación sencilla paso a paso del cálculo de valor UF',
     text: 'Descubre en 7 diapositivas sencillas cómo JoubiPick calcula el valor de cada fotografía (6D, calidad, singularidad y licencias):',
+    shareUrl,
+    buildShareUrl: buildUrl
+  });
+}
+
+function openSharePonderSlidesModal() {
+  const buildUrl = () => makeShareUrlForPayload({ ponder: true });
+  const shareUrl = buildUrl();
+  modals.openShareModal({
+    kind: 'ponder',
+    storyKind: 'PONDERACIONES 6D · 7 DIAPOSITIVAS',
+    storyTitle: '¿Cómo funcionan las 5 POND + OPOND en JoubiPick?',
+    storySubtitle: 'Social, Técnica, Artística, Comercial, Cultural y escudo ético OPOND explicados fácil',
+    title: 'Compartir Ponderaciones Dimensionales 6D (7 diapositivas)',
+    subtitle: 'Quien abra este enlace verá en 7 diapositivas cómo se calculan y usan las ponderaciones en el UFI',
+    text: 'Descubre en 7 diapositivas sencillas cómo se calculan y funcionan las Ponderaciones Dimensionales (5 POND + OPOND) en JoubiPick:',
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2685,11 +2715,13 @@ async function bootstrap() {
     setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
   }
 
-  // Presentación de inicio / Núcleo Económico / Ecualizador por enlace compartido
-  const hasSpecialShare = Boolean(sharedRoute.showIntro || sharedRoute.showEconomy || sharedRoute.showEqualizer);
+  // Presentación de inicio / Núcleo Económico / Ponderaciones 6D / Ecualizador por enlace compartido
+  const hasSpecialShare = Boolean(sharedRoute.showIntro || sharedRoute.showEconomy || sharedRoute.showPonder || sharedRoute.showEqualizer);
   const shouldShowIntro = Boolean(sharedRoute.showIntro) || (!hasSpecialShare && !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId);
   if (sharedRoute.showEqualizer) {
     setTimeout(() => economyEqualizer.open(), 350);
+  } else if (sharedRoute.showPonder) {
+    setTimeout(() => introPlayer.open(0, 'ponder'), 350);
   } else if (sharedRoute.showEconomy) {
     setTimeout(() => introPlayer.open(0, 'economy'), 350);
   } else if (shouldShowIntro) {

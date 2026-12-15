@@ -200,6 +200,108 @@ export const ECONOMY_SLIDES = Object.freeze([
   }
 ]);
 
+export const PONDER_SLIDES = Object.freeze([
+  {
+    id: 'pond-1-seis-miradas',
+    step: '01 / 07',
+    badge: 'PONDERACIONES 6D',
+    accent: '#0B57D0',
+    badgeBg: '#E8F0FE',
+    title: 'Más allá de un "me gusta".\nSeis miradas justas.',
+    lead: 'En JoubiPick una fotografía no vale por seguidores, sino por un análisis objetivo en 5 dimensiones de valor y 1 escudo ético.',
+    highlights: [
+      { icon: 'layers', color: '#0B57D0', text: 'Igualdad real: la foto de un principiante compite de tú a tú con la de un profesional' },
+      { icon: 'spark', color: '#137333', text: '5 POND suman: cada dimensión mide una cualidad distinta para que ninguna domine todo' },
+      { icon: 'shield', color: '#D93025', text: '1 OPOND protege: el control ético resguarda calidad, privacidad y confianza en el UFI' }
+    ]
+  },
+  {
+    id: 'pond-2-tecnica-artistica',
+    step: '02 / 07',
+    badge: 'TÉCNICA Y ARTÍSTICA',
+    accent: '#137333',
+    badgeBg: '#E6F4EA',
+    title: 'Cómo está capturada\ny qué transmite.',
+    lead: 'Juntas representan el 50% del puntaje (25% + 25%), equilibrando precisión óptica con sensibilidad visual.',
+    highlights: [
+      { icon: 'camera', color: '#137333', text: '/ Técnica (25%): mide nitidez real, luz (rango dinámico), resolución MP y limpieza' },
+      { icon: 'check', color: '#7C3AED', text: 'Calidad verificable: respalda HD+, HD, STD y REG y frena imágenes borrosas (< 0.35)' },
+      { icon: 'spark', color: '#EA8600', text: '+ Artística (25%): evalúa foco en el sujeto, contraste centro-fondo y armonía tonal' }
+    ]
+  },
+  {
+    id: 'pond-3-social-cultural',
+    step: '03 / 07',
+    badge: 'SOCIAL Y CULTURAL',
+    accent: '#007B83',
+    badgeBg: '#E4F7FB',
+    title: 'Lo que ocurre y\nel lugar que preserva.',
+    lead: 'Aportan el 35% del puntaje (15% + 20%), conectando cada imagen con la vida cotidiana, la memoria y el territorio.',
+    highlights: [
+      { icon: 'globe', color: '#0B57D0', text: '* Social (15%): valora la riqueza de elementos reales observables (personas, acciones, eventos)' },
+      { icon: 'pin', color: '#007B83', text: '# Cultural (20%): reconoce patrimonio, paisaje, arquitectura e identidad regional en el Atlas' },
+      { icon: 'shield', color: '#137333', text: 'Privacidad intacta: ubica a nivel macro (ciudad/región/país) manteniendo geoExact: null' }
+    ]
+  },
+  {
+    id: 'pond-4-comercial-opond',
+    step: '04 / 07',
+    badge: 'COMERCIAL Y OPOND',
+    accent: '#EA8600',
+    badgeBg: '#FEF7E0',
+    title: 'Utilidad real de mercado\ny tolerancia cero.',
+    lead: 'Completan el modelo con el potencial comercial (15%) y la barrera ética (& OPOND) que garantiza un universo sano.',
+    highlights: [
+      { icon: 'market', color: '#EA8600', text: '$ Comercial (15%): mide utilidad en medios, catálogos o campañas (resolución + limpieza)' },
+      { icon: 'lock', color: '#D93025', text: '& OPOND (−2.0×): no suma; resta el doble ante contenido irregular, fraude o falta de derechos' },
+      { icon: 'check', color: '#0B57D0', text: 'Protección al comprador: licencias limpias, originales trazables (IDU-SHA) y cero engaños' }
+    ]
+  },
+  {
+    id: 'pond-5-como-se-calculan',
+    step: '05 / 07',
+    badge: 'CÓMO SE CALCULAN',
+    accent: '#7C3AED',
+    badgeBg: '#F3E8FF',
+    title: 'De tu foto a la ficha 6D\nen pocos segundos.',
+    lead: 'Todo ocurre de forma automática y auditable sin que tu archivo original HD salga jamás de tu dispositivo.',
+    highlights: [
+      { icon: 'sliders', color: '#0B57D0', text: 'Paso 1 · Lectura óptica local: mide píxeles reales, nitidez, luz, contraste y huella única' },
+      { icon: 'ai', color: '#7C3AED', text: 'Paso 2 · Visión IA atómica: identifica objetos, acciones y contexto en cualquier idioma' },
+      { icon: 'chart', color: '#137333', text: 'Paso 3 · Puntaje compuesto Ω: suma los 5 pesos (15+25+25+15+20%) menos 2 × OPOND' }
+    ]
+  },
+  {
+    id: 'pond-6-control-mosaico',
+    step: '06 / 07',
+    badge: 'TU CONTROL EN EL MOSAICO',
+    accent: '#0B57D0',
+    badgeBg: '#E8F0FE',
+    title: 'Combina las 5 POND\npara explorar a tu manera.',
+    lead: 'Las 5 dimensiones ordenan el mosaico por defecto, pero puedes desactivar las que quieras para descubrir otras miradas.',
+    highlights: [
+      { icon: 'layers', color: '#0B57D0', text: 'Todas activas (5/5): al buscar en entrada ves el equilibrio general del universo fotográfico' },
+      { icon: 'target', color: '#7C3AED', text: 'Mezcla en vivo: apaga dimensiones para subir al centro solo las mejores en Técnica o Arte' },
+      { icon: 'shield', color: '#137333', text: 'Valores intactos: tus filtros solo reordenan el mosaico visualmente; nunca alteran los IDU' }
+    ]
+  },
+  {
+    id: 'pond-7-importancia-ufi',
+    step: '07 / 07',
+    badge: 'IMPORTANCIA EN EL UFI',
+    accent: '#137333',
+    badgeBg: '#E6F4EA',
+    title: 'El corazón que ordena\ny da sentido al UFI.',
+    lead: 'Sin ponderaciones dimensionales, millones de fotos serían ruido; con ellas, son conocimiento y valor compartido.',
+    highlights: [
+      { icon: 'globe', color: '#0B57D0', text: 'Para quien busca: encuentra en segundos la foto exacta por calidad, tema o cultura' },
+      { icon: 'camera', color: '#137333', text: 'Para quien fotografía: reconocimiento justo y transparente por el mérito real de su mirada' },
+      { icon: 'book', color: '#7C3AED', text: 'Para ciencia y sociedad: organiza la memoria visual del planeta para educación y patrimonio' }
+    ],
+    isFinal: true
+  }
+]);
+
 const ICON_PATHS = FLAT_ICON_PATHS;
 
 export function hasSeenIntroPresentation() {
@@ -257,8 +359,14 @@ function loadSvgIconImage(iconName) {
  * Renderiza una diapositiva en PNG 9:16 Full HD (1080×1920) con estética blanca sólida
  * Google / Material Design 3, íconos circulares planos y cero degradados.
  */
+function getDeckSlides(deck = 'intro') {
+  if (deck === 'economy') return ECONOMY_SLIDES;
+  if (deck === 'ponder') return PONDER_SLIDES;
+  return INTRO_SLIDES;
+}
+
 export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, height = 1920, deck = 'intro' } = {}) {
-  const slides = deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
+  const slides = getDeckSlides(deck);
   const slide = slides[slideIndex] || slides[0];
   const total = slides.length;
   const canvas = document.createElement('canvas');
@@ -381,8 +489,8 @@ export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, he
 }
 
 export async function downloadAllIntroSlidesPng(onProgress = null, deck = 'intro') {
-  const slides = deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
-  const prefix = deck === 'economy' ? 'joubipick-economia' : 'joubipick-intro';
+  const slides = getDeckSlides(deck);
+  const prefix = deck === 'economy' ? 'joubipick-economia' : (deck === 'ponder' ? 'joubipick-ponderaciones' : 'joubipick-intro');
   for (let i = 0; i < slides.length; i++) {
     onProgress?.(i + 1, slides.length);
     const blob = await renderIntroSlidePngBlob(i, { deck });
@@ -403,6 +511,10 @@ export async function downloadAllEconomySlidesPng(onProgress = null) {
   return downloadAllIntroSlidesPng(onProgress, 'economy');
 }
 
+export async function downloadAllPonderSlidesPng(onProgress = null) {
+  return downloadAllIntroSlidesPng(onProgress, 'ponder');
+}
+
 export class IntroPresentationPlayer {
   constructor({ onClose, onShowToast, onShareDeck, onOpenEqualizer } = {}) {
     this.onClose = onClose;
@@ -419,15 +531,15 @@ export class IntroPresentationPlayer {
   }
 
   getSlides() {
-    return this.deck === 'economy' ? ECONOMY_SLIDES : INTRO_SLIDES;
+    return getDeckSlides(this.deck);
   }
 
   open(startIndex = 0, deck = 'intro') {
     this.close({ silent: true });
-    this.deck = deck === 'economy' ? 'economy' : 'intro';
+    this.deck = deck === 'economy' ? 'economy' : (deck === 'ponder' ? 'ponder' : 'intro');
     const slides = this.getSlides();
     this.index = Math.max(0, Math.min(slides.length - 1, startIndex));
-    this.paused = this.deck === 'economy';
+    this.paused = this.deck !== 'intro';
 
     const overlay = document.createElement('div');
     overlay.id = 'joubipick-intro-overlay';
@@ -471,7 +583,7 @@ export class IntroPresentationPlayer {
     if (!this.root) return;
     const slides = this.getSlides();
     const slide = slides[this.index];
-    const isEco = this.deck === 'economy';
+    const isEco = this.deck === 'economy' || this.deck === 'ponder';
     const canAdminTools = canDownloadIntroSlides();
     this.root.innerHTML = `
       <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,780px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:18px 18px 16px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">

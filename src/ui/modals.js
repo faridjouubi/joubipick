@@ -87,6 +87,7 @@ export class ModalManager {
     onShareApp,
     onShareIntroSlides,
     onShareEconomySlides,
+    onSharePonderSlides,
     onShareEqualizer,
     onProfileChange,
     onShowToast,
@@ -99,9 +100,11 @@ export class ModalManager {
     onSyncNotifFab,
     onOpenIntroPresentation,
     onOpenEconomyPresentation,
+    onOpenPonderPresentation,
     onOpenEconomyEqualizer,
     onDownloadIntroSlidesPng,
     onDownloadEconomySlidesPng,
+    onDownloadPonderSlidesPng,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -138,6 +141,7 @@ export class ModalManager {
     this.onShareApp = onShareApp;
     this.onShareIntroSlides = onShareIntroSlides;
     this.onShareEconomySlides = onShareEconomySlides;
+    this.onSharePonderSlides = onSharePonderSlides;
     this.onShareEqualizer = onShareEqualizer;
     this.onProfileChange = onProfileChange;
     this.onShowToast = onShowToast;
@@ -150,9 +154,11 @@ export class ModalManager {
     this.onSyncNotifFab = onSyncNotifFab;
     this.onOpenIntroPresentation = onOpenIntroPresentation;
     this.onOpenEconomyPresentation = onOpenEconomyPresentation;
+    this.onOpenPonderPresentation = onOpenPonderPresentation;
     this.onOpenEconomyEqualizer = onOpenEconomyEqualizer;
     this.onDownloadIntroSlidesPng = onDownloadIntroSlidesPng;
     this.onDownloadEconomySlidesPng = onDownloadEconomySlidesPng;
+    this.onDownloadPonderSlidesPng = onDownloadPonderSlidesPng;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -1060,7 +1066,7 @@ export class ModalManager {
           </button>
         ` : ''}
 
-        ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro' || p.kind === 'economy' || p.kind === 'equalizer') ? `
+        ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro' || p.kind === 'economy' || p.kind === 'ponder' || p.kind === 'equalizer') ? `
           <button type="button" class="sub-fn-btn primary-md" id="share-story-card-btn" style="justify-content:center;margin-bottom:6px;">
             <span class="jp-btn-ic">${this.ic('image')}<span>Guardar tarjeta 9:16 (Historia IG / Estado WA)</span></span>
           </button>
@@ -2803,7 +2809,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div style="display:flex;gap:6px;justify-content:flex-end;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn primary-md" id="guide-open-ponder-slides" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>Diapositivas: Ponderaciones 6D</span></span></button>
           <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
           <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
@@ -2811,6 +2818,11 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('guide-open-ponder-slides')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenPonderPresentation?.();
+    });
     document.getElementById('guide-open-about-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('about');
@@ -3541,6 +3553,15 @@ export class ModalManager {
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ponderaciones Dimensionales 6D (7 diapositivas)</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Cómo se calculan las 5 POND + OPOND, control del mosaico en vivo y su importancia en el UFI.</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="vault-mini-btn" id="gov-open-ponder"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-ponder"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-dl-ponder"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
+              </div>
+            </div>
+            <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
               <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ecualizador Interactivo de Valor UF</div>
               <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Simulador en vivo de 5 POND + OPOND, calidad física y singularidad (Kc, N, U).</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -3639,6 +3660,19 @@ export class ModalManager {
     document.getElementById('gov-dl-eco')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onDownloadEconomySlidesPng?.();
+    });
+    document.getElementById('gov-open-ponder')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenPonderPresentation?.();
+    });
+    document.getElementById('gov-share-ponder')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onSharePonderSlides?.();
+    });
+    document.getElementById('gov-dl-ponder')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onDownloadPonderSlidesPng?.();
     });
     document.getElementById('gov-open-eq')?.addEventListener('click', (e) => {
       e.stopPropagation();

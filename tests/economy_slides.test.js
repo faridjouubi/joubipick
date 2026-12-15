@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ECONOMY_SLIDES, INTRO_SLIDES } from '../src/ui/introPresentation.js';
+import { ECONOMY_SLIDES, INTRO_SLIDES, PONDER_SLIDES } from '../src/ui/introPresentation.js';
 import {
   GOVERNANCE_ROLES,
   canAccessAdminPedagogyHub,
@@ -44,4 +44,20 @@ test('Centro de Presentaciones y Ecualizador está restringido a ADMIN y AUDITOR
   const auditor = evaluateFeatureAccess('PI', 'adminPresentationsHub', { governanceRole: GOVERNANCE_ROLES.AUDITOR });
   assert.equal(auditor.allowed, true);
   assert.equal(auditor.visible, true);
+});
+
+test('PONDER_SLIDES contiene 7 diapositivas válidas sobre 5 POND + OPOND y control del mosaico', () => {
+  assert.equal(PONDER_SLIDES.length, 7);
+  PONDER_SLIDES.forEach((s, i) => {
+    assert.ok(s.id && s.title && s.lead && s.badge);
+    assert.equal(s.step, `0${i + 1} / 07`);
+    assert.match(s.accent, /^#[0-9A-Fa-f]{6}$/);
+    assert.equal(s.highlights.length, 3);
+  });
+  const text = PONDER_SLIDES.map((s) => `${s.title} ${s.lead} ${s.highlights.map((h) => h.text).join(' ')}`).join(' ').toLowerCase();
+  assert.match(text, /5 pond/);
+  assert.match(text, /opond/);
+  assert.match(text, /geoexact: null/);
+  assert.match(text, /hd\+/);
+  assert.match(text, /mosaico/);
 });
