@@ -2265,7 +2265,12 @@ export class ModalManager {
         const totalPrice = Number(lic.total?.priceUsd || vfVal);
         const parcialPrice = Number(lic.parcial?.priceUsd || (vfVal * 0.09));
         const contempPrice = Number(lic.contemplativa?.priceUsd || (vfVal * 0.005));
+        const qTier = classifyImageQualityTier(item);
         return `
+        <div style="font-size:0.70rem;background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:var(--md-text-primary);">
+          <span style="display:inline-block;background:${qTier.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${qTier.tier}</span>
+          <strong>Uso sugerido:</strong> ${this.escAttr(qTier.usage)}.
+        </div>
         <div class="lic-row-pdf">
           ${!exclLocked ? `
           <button type="button" class="lic-btn-pdf" data-type="total">
@@ -2478,6 +2483,11 @@ export class ModalManager {
             <div><strong>5 POND + OPOND (&amp;):</strong> cinco dimensiones de valor (<code>*</code> Social, <code>/</code> Técnica, <code>+</code> Artística, <code>$</code> Comercial, <code>#</code> Cultural) más el filtro ético negativo <code>&amp; OPOND</code>.</div>
             <div><strong>Ω (UVF), JPK y VF:</strong> índice global de calidad (<code>Ω</code>), unidad de cuenta interna con paridad fija <strong>1 JPK = 1 USDT = 1 USDC</strong> y Valor Fotográfico (<code>VF</code>).</div>
             <div><strong>geoExact: null:</strong> garantía de privacidad por diseño; tu dirección exacta residencial jamás se publica.</div>
+            <div style="margin-top:4px;font-weight:700;color:var(--md-text-primary);">Categorías de calidad de imagen (doble candado: tamaño real + calidad óptica):</div>
+            <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ≥ 12 MP, Técnica ≥ 0.80 y Nitidez ≥ 70%. <em>Uso sugerido:</em> impresión gran formato, publicidad, campañas y licencia exclusiva.</div>
+            <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ≥ 4 MP, Técnica ≥ 0.72 y Nitidez ≥ 65%. <em>Uso sugerido:</em> impresión, editorial profesional, medios y uso comercial.</div>
+            <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Calidad Estándar:</strong> ≥ 1 MP y Técnica ≥ 0.50. <em>Uso sugerido:</em> web, redes sociales, prensa digital y disfrute recreativo.</div>
+            <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Calidad Regular:</strong> &lt; 1 MP, Técnica &lt; 0.50 o imagen borrosa/recomprimida. <em>Uso sugerido:</em> referencia visual, testimonio o archivo documental (no recomendada para impresión).</div>
           </div>
         </div>
 
