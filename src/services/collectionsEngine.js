@@ -1,0 +1,856 @@
+/**
+ * Motor de Colecciones Comerciales CP y CC para perfil Profesional (PP).
+ * - CP: todas las UF pertenecen a una sola galería (propia del PP o de un único autor externo).
+ * - CC: UF provenientes de 2 o más galerías distintas.
+ * - Solo admite UF 100% vírgenes (0 ventas de licencia previas) y libres de otra colección activa.
+ * - Piso protegido gradiente según singularidad promedio S̄: 20% (baja) hasta 80% (alta) para terceros;
+ *   sin piso protegido cuando todas las UF son propiedad de la galería del PP.
+ * - Regateo compuesto +10% / -10% siempre aplicado al total previo inmediato.
+ */
+
+import { EVENTS_CONFIG_KEY } from './billboardEngine.js';
+
+export const COLLECTIONS_STORAGE_KEY = 'joubipick_commercial_collections_v1';
+export const COLLECTION_NOTIFS_KEY = 'joubipick_collection_notifications_v1';
+
+export const COLLECTION_LICENSE_FACTORS = Object.freeze({
+  recreativa: 0.005,
+  compartida: 0.09,
+  exclusiva: 1.0
+});
+
+export const COLLECTION_LICENSE_LABELS = Object.freeze({
+  recreativa: 'Recreativa (0.5%)',
+  compartida: 'Comercial Compartida (9%)',
+  exclusiva: 'Exclusiva Total (100%)'
+});
+
+export const MAX_THIRD_PARTY_COLLECTION_DAYS = 30;
+export const MAX_OWN_COLLECTION_DAYS = 180;
+
+const COMMISSION_BRACKETS = Object.freeze([
+  { upToUsd: 5, rate: 0.15 },
+  { upToUsd: 25, rate: 0.1 },
+  { upToUsd: 100, rate: 0.07 },
+  { upToUsd: 1000, rate: 0.05 },
+  { upToUsd: null, rate: 0.03 }
+]);
+
+function clamp01(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(1, Math.max(0, n));
+}
+
+function round2(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function round4(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 1e4) / 1e4;
+}
+
+function readJsonStorage(key, fallback) {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+function shortHash8(seedText) {
+  let h1 = 0x811c9dc5;
+  const s = String(seedText || '');
+  for (let i = 0; i < s.length; i++) {
+    h1 ^= s.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  const partA = (h1 >>> 0).toString(16).padStart(8, '0').slice(0, 5).toUpperCase();
+  const partB = Math.floor((Math.random() * 0xfff) + 0x100).toString(16).toUpperCase().slice(0, 3);
+  return `${partA}${partB}`.slice(0, 8);
+}
+
+/** Identifica de manera normalizada la galería/autor propietario de una UF. */
+export function resolveItemOwnerKey(item) {
+  if (item?.isUserUpload && !item?.ownerId) {
+    return 'self:local';
+  }
+  const raw = item?.ownerId || item?.authorId || item?.sourceMetadata?.nodeId || item?.author || 'author:ufi';
+  return String(raw).trim().toLowerCase() || 'author:ufi';
+}
+
+/** Obtiene la singularidad normalizada [0, 1] de una UF sin mutarla. */
+export function resolveItemSingularity(item) {
+  const direct = Number(item?.singularity);
+  if (Number.isFinite(direct)) return clamp01(direct);
+  const kc = Number(item?.clusterKc);
+  if (Number.isFinite(kc) && kc >= 1) {
+    return round4(clamp01(1 / (1 + (kc - 1) / 10)));
+  }
+  return 0.5;
+}
+
+/** Obtiene el VF (Valor Fotográfico base en USD/USDT) de referencia de una UF. */
+export function resolveItemVfUsd(item) {
+  const raw = Number(item?.vfUsd ?? item?.priceUSDT ?? item?.jpk ?? 5);
+  return Number.isFinite(raw) && raw > 0 ? round2(raw) : 5;
+}
+
+/** Verifica que la UF sea 100% virgen (sin ninguna venta de licencia previa). */
+export function isItemVirgin(item) {
+  if (!item) return false;
+  if (item.exclusiveSold) return false;
+  if (item.hasPriorNonExclusiveSale) return false;
+  if (item.hasAnyLicenseSale) return false;
+  if (Number(item.salesCount || 0) > 0) return false;
+  if (Array.isArray(item.licenseSales) && item.licenseSales.length > 0) return false;
+  return true;
+}
+
+/**
+ * Busca la colección activa que reserva actualmente a `itemId` (si existe).
+ */
+export function findActiveCollectionForItem(itemId, collections = null, nowMs = Date.now()) {
+  const targetId = String(itemId || '').trim();
+  if (!targetId) return null;
+  const list = Array.isArray(collections) ? collections : loadCommercialCollections(nowMs);
+  for (const col of list) {
+    if (!col || col.status !== 'active') continue;
+    if (Number(col.expiresAtMs || 0) > 0 && Number(col.expiresAtMs) <= nowMs) continue;
+    if (Array.isArray(col.iduIds) && col.iduIds.includes(targetId)) {
+      return col;
+    }
+  }
+  return null;
+}
+
+/**
+ * Evalúa si una UF es elegible para formar parte de una nueva colección CP o CC.
+ */
+export function evaluateCollectionEligibility(item, activeCollections = [], nowMs = Date.now()) {
+  if (!item || !item.id) {
+    return { eligible: false, code: 'invalid', reason: 'UF inválida' };
+  }
+  if (!isItemVirgin(item)) {
+    return {
+      eligible: false,
+      code: 'already_sold',
+      reason: 'No elegible: ya tiene actividad de venta de licencia previa'
+    };
+  }
+  const activeCol = findActiveCollectionForItem(item.id, activeCollections, nowMs);
+  if (activeCol) {
+    return {
+      eligible: false,
+      code: 'in_collection',
+      collectionId: activeCol.id,
+      reason: `No elegible: ya pertenece a la colección ${activeCol.id}`
+    };
+  }
+  const dims = item.dimensions || item.publicData?.scores || {};
+  const opondVal = Number(dims.control ?? dims.opond ?? 0);
+  const privacy = item.sourceMetadata?.aiPrivacy || {};
+  if (
+    opondVal > 0.50 ||
+    item.status === 'cuarentena_judicial' ||
+    Boolean(privacy.contiene_menor) ||
+    Boolean(privacy.es_documento_sensible)
+  ) {
+    return {
+      eligible: false,
+      code: 'opond_blocked',
+      reason: 'No elegible: bloqueada por control OPOND o protección de privacidad'
+    };
+  }
+  return { eligible: true, code: 'eligible', reason: '' };
+}
+
+/**
+ * Reordena el pool para el modo constructor de colecciones:
+ * coloca primero todas las UF elegibles (vírgenes y libres) manteniendo su orden relativo,
+ * y expulsa al final (periferia extrema del mosaico espiral) todas las no elegibles.
+ * Jamás muta el array ni los objetos originales.
+ */
+export function sortPoolForCollectionBuilder(items = [], activeCollections = [], nowMs = Date.now()) {
+  if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? [...items] : [];
+  const eligible = [];
+  const ineligible = [];
+  for (const item of items) {
+    if (evaluateCollectionEligibility(item, activeCollections, nowMs).eligible) {
+      eligible.push(item);
+    } else {
+      ineligible.push(item);
+    }
+  }
+  return [...eligible, ...ineligible];
+}
+
+/**
+ * Clasifica automáticamente si un conjunto es CP (1 sola galería) o CC (2+ galerías).
+ */
+export function classifyCollectionComposition(items = [], sponsorOwnerKey = 'self:local') {
+  const normSponsor = String(sponsorOwnerKey || 'self:local').trim().toLowerCase();
+  const ownerSet = new Set();
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it) continue;
+    ownerSet.add(resolveItemOwnerKey(it));
+  }
+  const ownerKeys = Array.from(ownerSet);
+  if (ownerKeys.length <= 1) {
+    const onlyOwner = ownerKeys[0] || normSponsor;
+    const isOwnGalleryOnly = onlyOwner === normSponsor;
+    return {
+      kind: 'CP',
+      ownerKeys,
+      isOwnGalleryOnly,
+      hasThirdPartyItems: !isOwnGalleryOnly
+    };
+  }
+  return {
+    kind: 'CC',
+    ownerKeys,
+    isOwnGalleryOnly: false,
+    hasThirdPartyItems: true
+  };
+}
+
+/** Comisión dinámica marginal por tramos (alineada con server/economics.js). */
+export function computeMarginalProtocolCommission(amountUsd) {
+  const amount = Math.max(0, Number(amountUsd) || 0);
+  if (amount === 0) return 0;
+  let fee = 0;
+  let lower = 0;
+  for (const b of COMMISSION_BRACKETS) {
+    const upper = b.upToUsd == null ? Infinity : Number(b.upToUsd);
+    const span = Math.min(amount, upper) - lower;
+    if (span > 0) fee += span * Number(b.rate);
+    lower = upper;
+    if (amount <= upper) break;
+  }
+  const bounded = Math.min(amount * 0.5, Math.max(0.01, fee));
+  return round4(bounded);
+}
+
+/**
+ * Calcula valor referencial, singularidad promedio, piso protegido gradiente (20%–80%)
+ * y la función de liquidación proporcional por autor.
+ */
+export function computeCollectionEconomics(
+  items = [],
+  { licenseType = 'exclusiva', sponsorOwnerKey = 'self:local', curatorFeePct = 0 } = {}
+) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  const factor = COLLECTION_LICENSE_FACTORS[licenseType] ?? COLLECTION_LICENSE_FACTORS.exclusiva;
+  const composition = classifyCollectionComposition(list, sponsorOwnerKey);
+
+  let sumVfRef = 0;
+  let sumSingularity = 0;
+  const ownerSums = new Map();
+  const ownerCounts = new Map();
+
+  for (const it of list) {
+    const itemRef = resolveItemVfUsd(it) * factor;
+    sumVfRef += itemRef;
+    sumSingularity += resolveItemSingularity(it);
+    const owner = resolveItemOwnerKey(it);
+    ownerSums.set(owner, (ownerSums.get(owner) || 0) + itemRef);
+    ownerCounts.set(owner, (ownerCounts.get(owner) || 0) + 1);
+  }
+
+  const count = list.length;
+  const referenceTotalUsd = count > 0 ? Math.max(0.01, round2(sumVfRef)) : 0;
+  const avgSingularity = count > 0 ? round4(clamp01(sumSingularity / count)) : 0;
+  const floorPct = composition.hasThirdPartyItems ? round4(0.20 + 0.60 * avgSingularity) : 0;
+  const protectedFloorUsd = composition.hasThirdPartyItems ? round2(referenceTotalUsd * floorPct) : 0;
+  const effectiveCuratorPct = composition.hasThirdPartyItems
+    ? Math.min(15, Math.max(0, Number(curatorFeePct) || 0))
+    : 0;
+
+  const computeSettlement = (finalPriceUsd) => {
+    const grossUsd = round2(Math.max(0.01, Number(finalPriceUsd) || referenceTotalUsd));
+    const protocolCommissionUsd = round2(computeMarginalProtocolCommission(grossUsd));
+    const curatorFeeUsd = composition.hasThirdPartyItems
+      ? round2(grossUsd * (effectiveCuratorPct / 100))
+      : 0;
+    const authorsNetUsd = round2(Math.max(0, grossUsd - protocolCommissionUsd - curatorFeeUsd));
+    const totalShareBase = sumVfRef > 0 ? sumVfRef : 1;
+
+    const authorPayouts = Array.from(ownerSums.entries()).map(([ownerKey, ownerSum]) => {
+      const shareRatio = ownerSum / totalShareBase;
+      return {
+        ownerKey,
+        itemCount: ownerCounts.get(ownerKey) || 0,
+        sharePct: round2(shareRatio * 100),
+        amountUsd: round2(authorsNetUsd * shareRatio)
+      };
+    });
+
+    return {
+      grossUsd,
+      protocolCommissionUsd,
+      curatorFeePct: effectiveCuratorPct,
+      curatorFeeUsd,
+      authorsNetUsd,
+      authorPayouts
+    };
+  };
+
+  return {
+    ...composition,
+    count,
+    licenseType,
+    licenseFactor: factor,
+    referenceTotalUsd,
+    avgSingularity,
+    floorPct,
+    protectedFloorUsd,
+    curatorFeePct: effectiveCuratorPct,
+    computeSettlement,
+    previewSettlement: computeSettlement(referenceTotalUsd)
+  };
+}
+
+/**
+ * Aplica +10% ('up') o -10% ('down') siempre sobre el total previo inmediato,
+ * respetando el piso protegido cuando existen UF de terceros.
+ */
+export function computeNextNegotiationAmount(currentAmountUsd, direction = 'down', { protectedFloorUsd = 0 } = {}) {
+  const prev = round2(Math.max(0.01, Number(currentAmountUsd) || 0.01));
+  const multiplier = direction === 'up' ? 1.1 : 0.9;
+  const rawNext = round2(prev * multiplier);
+  const floor = Math.max(0, Number(protectedFloorUsd) || 0);
+
+  if (direction === 'down' && floor > 0 && rawNext < floor) {
+    return {
+      allowed: false,
+      amountUsd: prev,
+      attemptedUsd: rawNext,
+      protectedFloorUsd: round2(floor),
+      reason: `Bloqueado por piso protegido ($${round2(floor).toFixed(2)} USD según singularidad)`
+    };
+  }
+
+  return {
+    allowed: true,
+    amountUsd: Math.max(0.01, rawNext),
+    attemptedUsd: rawNext,
+    protectedFloorUsd: round2(floor),
+    reason: ''
+  };
+}
+
+function appendCollectionNotifications(entries = []) {
+  if (!Array.isArray(entries) || entries.length === 0) return;
+  const existing = readJsonStorage(COLLECTION_NOTIFS_KEY, []);
+  const list = Array.isArray(existing) ? existing : [];
+  const next = [...entries, ...list].slice(0, 60);
+  writeJsonStorage(COLLECTION_NOTIFS_KEY, next);
+}
+
+/** Devuelve las notificaciones de colecciones CP/CC para todos los actores relacionados. */
+export function getCollectionNotifications() {
+  const raw = readJsonStorage(COLLECTION_NOTIFS_KEY, []);
+  return Array.isArray(raw) ? raw : [];
+}
+
+/** Limpia las notificaciones de colecciones (uso en pruebas o mantenimiento). */
+export function clearCollectionNotifications() {
+  writeJsonStorage(COLLECTION_NOTIFS_KEY, []);
+}
+
+function buildActorListText(authorKeys = [], sponsorOwnerKey = 'self:local') {
+  const thirdParties = authorKeys.filter((k) => k !== sponsorOwnerKey);
+  if (thirdParties.length === 0) return 'Galería propia del PP';
+  return `${thirdParties.length} autor(es) tercero(s)`;
+}
+
+function registerCollectionBillboardSlide(collection, firstThumbUrl = '') {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+    const list = Array.isArray(raw) ? raw.filter((c) => c && c.collectionId !== collection.id) : [];
+    const kindLabel = collection.kind === 'CC' ? 'Colección Colectiva' : 'Colección Personal';
+    list.unshift({
+      id: `valla_${collection.id}`,
+      collectionId: collection.id,
+      kind: 'Patrocinado',
+      title: collection.title,
+      reward: `${collection.iduIds.length} UF · $${Number(collection.currentPriceUsd).toFixed(2)} USD`,
+      region: collection.kind === 'CC' ? 'Global · Multiautor' : 'Galería destacada',
+      keywords: (collection.topKeywords || []).join(', '),
+      rules: `${kindLabel} patrocinada por ${collection.sponsorName}. Oferta y demanda con +/-10% sobre el total vigente.`,
+      sponsorName: collection.sponsorName,
+      imageUrl: firstThumbUrl || '',
+      active: true
+    });
+    localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(list.slice(0, 30)));
+  } catch {}
+}
+
+function saveAllCollections(list) {
+  writeJsonStorage(COLLECTIONS_STORAGE_KEY, Array.isArray(list) ? list : []);
+}
+
+/** Carga todas las colecciones comerciales y caduca automáticamente las vencidas. */
+export function loadCommercialCollections(nowMs = Date.now()) {
+  const raw = readJsonStorage(COLLECTIONS_STORAGE_KEY, []);
+  const list = Array.isArray(raw) ? raw : [];
+  let changed = false;
+  const expiredNotifs = [];
+
+  for (const col of list) {
+    if (col && col.status === 'active' && Number(col.expiresAtMs || 0) > 0 && Number(col.expiresAtMs) <= nowMs) {
+      col.status = 'expired';
+      col.expiredAtIso = new Date(nowMs).toISOString();
+      changed = true;
+      expiredNotifs.push({
+        id: `col-exp-${col.id}-${nowMs}`,
+        collectionId: col.id,
+        targetRole: 'all_related',
+        authorOwnerKeys: col.authorKeys || [],
+        category: `Vencimiento · ${col.kind} (${col.id})`,
+        title: `Plazo vencido: ${col.title}`,
+        body: `Se liberaron las ${col.iduIds?.length || 0} UF de la colección al vencer el plazo fijado por el PP.`,
+        accent: '#EA8600',
+        icon: 'alert',
+        createdAtIso: new Date(nowMs).toISOString()
+      });
+    }
+  }
+
+  if (changed) {
+    saveAllCollections(list);
+    appendCollectionNotifications(expiredNotifs);
+  }
+  return list;
+}
+
+/**
+ * Crea y publica una colección CP o CC desde el gestor PP, reserva sus UF vírgenes
+ * y emite notificaciones para el PP y los autores relacionados.
+ */
+export function createCommercialCollection(
+  {
+    title,
+    description = '',
+    items = [],
+    sponsorId = 'PP',
+    sponsorName = 'Operador PP',
+    sponsorOwnerKey = 'self:local',
+    durationDays = 15,
+    licenseType = 'exclusiva',
+    initialPriceUsd = null,
+    promoteInBillboard = false,
+    curatorFeePct = 0
+  } = {},
+  nowMs = Date.now()
+) {
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length < 3) {
+    return { ok: false, error: 'Ingresa un título descriptivo (mínimo 3 caracteres).' };
+  }
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  if (list.length < 2) {
+    return { ok: false, error: 'Selecciona al menos 2 UF vírgenes para crear una colección.' };
+  }
+
+  const currentCollections = loadCommercialCollections(nowMs);
+  for (const it of list) {
+    const elig = evaluateCollectionEligibility(it, currentCollections, nowMs);
+    if (!elig.eligible) {
+      return { ok: false, error: `${it.title || it.id}: ${elig.reason}` };
+    }
+  }
+
+  const econ = computeCollectionEconomics(list, { licenseType, sponsorOwnerKey, curatorFeePct });
+  const maxDays = econ.hasThirdPartyItems ? MAX_THIRD_PARTY_COLLECTION_DAYS : MAX_OWN_COLLECTION_DAYS;
+  const clampedDays = Math.max(1, Math.min(maxDays, Math.round(Number(durationDays) || 15)));
+  const startPrice = initialPriceUsd != null && Number.isFinite(Number(initialPriceUsd))
+    ? round2(Math.max(0.01, Number(initialPriceUsd)))
+    : econ.referenceTotalUsd;
+
+  if (econ.hasThirdPartyItems && startPrice < econ.protectedFloorUsd) {
+    return {
+      ok: false,
+      error: `El precio inicial no puede ser inferior al piso protegido ($${econ.protectedFloorUsd.toFixed(2)} USD).`
+    };
+  }
+
+  const sponsorSlug = String(sponsorName || sponsorId || 'PP')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 6) || 'PP';
+  const id = `${econ.kind}-${sponsorSlug}-${shortHash8(`${cleanTitle}:${nowMs}:${list.length}`)}`;
+
+  const kwCounts = new Map();
+  for (const it of list) {
+    for (const raw of Array.isArray(it.tags) ? it.tags : []) {
+      const t = (typeof raw === 'string' ? raw : raw?.termino || raw?.term || '').trim().toLowerCase();
+      if (t) kwCounts.set(t, (kwCounts.get(t) || 0) + 1);
+    }
+  }
+  const topKeywords = Array.from(kwCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([t]) => t);
+
+  const collection = {
+    id,
+    kind: econ.kind,
+    isOwnGalleryOnly: econ.isOwnGalleryOnly,
+    hasThirdPartyItems: econ.hasThirdPartyItems,
+    sponsorId,
+    sponsorName,
+    sponsorOwnerKey,
+    title: cleanTitle,
+    description: String(description || '').trim(),
+    licenseType,
+    iduIds: list.map((it) => it.id),
+    itemSnapshots: list.map((it) => ({
+      id: it.id,
+      title: it.title || it.id,
+      ownerKey: resolveItemOwnerKey(it),
+      vfUsd: resolveItemVfUsd(it),
+      singularity: resolveItemSingularity(it),
+      thumbnailUrl: it.thumbnailUrl || it.mediaUrl || ''
+    })),
+    authorKeys: econ.ownerKeys,
+    topKeywords,
+    durationDays: clampedDays,
+    createdAtMs: nowMs,
+    createdAtIso: new Date(nowMs).toISOString(),
+    expiresAtMs: nowMs + clampedDays * 86400000,
+    expiresAtIso: new Date(nowMs + clampedDays * 86400000).toISOString(),
+    status: 'active',
+    referenceTotalUsd: econ.referenceTotalUsd,
+    currentPriceUsd: startPrice,
+    avgSingularity: econ.avgSingularity,
+    floorPct: econ.floorPct,
+    protectedFloorUsd: econ.protectedFloorUsd,
+    curatorFeePct: econ.curatorFeePct,
+    promoteInBillboard: Boolean(promoteInBillboard),
+    negotiation: {
+      pendingOffer: null,
+      rounds: [
+        {
+          actor: sponsorName,
+          role: 'PP',
+          action: 'publicacion',
+          amountUsd: startPrice,
+          atIso: new Date(nowMs).toISOString()
+        }
+      ]
+    },
+    settlement: null
+  };
+
+  const nextList = [collection, ...currentCollections];
+  saveAllCollections(nextList);
+
+  if (collection.promoteInBillboard) {
+    const firstThumb = collection.itemSnapshots.find((s) => s.thumbnailUrl)?.thumbnailUrl || '';
+    registerCollectionBillboardSlide(collection, firstThumb);
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const floorLabel = collection.hasThirdPartyItems
+    ? `piso protegido ${Math.round(collection.floorPct * 100)}% ($${collection.protectedFloorUsd.toFixed(2)} USD)`
+    : 'libre oferta sin piso (galería propia)';
+  const notifEntries = [
+    {
+      id: `col-new-pp-${id}`,
+      collectionId: id,
+      targetRole: 'PP',
+      authorOwnerKeys: collection.authorKeys,
+      category: `${collection.kind} creada (${id})`,
+      title: `Publicaste «${collection.title}» (${collection.iduIds.length} UF)`,
+      body: `Valor ref. $${collection.referenceTotalUsd.toFixed(2)} USD · Plazo ${clampedDays} días · ${floorLabel}.`,
+      accent: '#0B57D0',
+      icon: 'layers',
+      createdAtIso: nowIso
+    }
+  ];
+
+  const thirdPartyOwners = collection.authorKeys.filter((k) => k !== sponsorOwnerKey);
+  if (thirdPartyOwners.length > 0) {
+    notifEntries.push({
+      id: `col-new-authors-${id}`,
+      collectionId: id,
+      targetRole: 'AUTHORS',
+      authorOwnerKeys: thirdPartyOwners,
+      category: `Inclusión en ${collection.kind} · ${id}`,
+      title: `UF incluidas en colección estratégica «${collection.title}»`,
+      body: `Patrocinada por ${sponsorName} (${clampedDays} días, ${buildActorListText(collection.authorKeys, sponsorOwnerKey)}). Piso protegido por singularidad: ${Math.round(collection.floorPct * 100)}% ($${collection.protectedFloorUsd.toFixed(2)} USD).`,
+      accent: '#007B83',
+      icon: 'users',
+      createdAtIso: nowIso
+    });
+  }
+
+  appendCollectionNotifications(notifEntries);
+  return { ok: true, collection };
+}
+
+/** Envía una oferta de compra sobre el conjunto usando -10% o +10% sobre el total previo inmediato. */
+export function submitCollectionOffer(
+  collectionId,
+  { buyerName = 'Comprador UFI', direction = 'down', customAmountUsd = null } = {},
+  nowMs = Date.now()
+) {
+  const list = loadCommercialCollections(nowMs);
+  const idx = list.findIndex((c) => c?.id === collectionId);
+  if (idx === -1) return { ok: false, error: 'Colección no encontrada.' };
+  const col = list[idx];
+  if (col.status !== 'active') {
+    return { ok: false, error: `Esta colección ya no está activa (${col.status}).` };
+  }
+
+  const baseAmount = col.negotiation?.pendingOffer?.amountUsd || col.currentPriceUsd || col.referenceTotalUsd;
+  let nextAmount = baseAmount;
+  if (customAmountUsd != null && Number.isFinite(Number(customAmountUsd))) {
+    nextAmount = round2(Math.max(0.01, Number(customAmountUsd)));
+    if (col.hasThirdPartyItems && nextAmount < col.protectedFloorUsd) {
+      return {
+        ok: false,
+        error: `Bloqueado por piso protegido ($${col.protectedFloorUsd.toFixed(2)} USD según singularidad).`
+      };
+    }
+  } else {
+    const step = computeNextNegotiationAmount(baseAmount, direction, {
+      protectedFloorUsd: col.hasThirdPartyItems ? col.protectedFloorUsd : 0
+    });
+    if (!step.allowed) return { ok: false, error: step.reason };
+    nextAmount = step.amountUsd;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  col.currentPriceUsd = nextAmount;
+  col.negotiation = col.negotiation || { pendingOffer: null, rounds: [] };
+  col.negotiation.pendingOffer = {
+    buyerName: String(buyerName || 'Comprador UFI').trim(),
+    amountUsd: nextAmount,
+    direction,
+    atIso: nowIso
+  };
+  col.negotiation.rounds.push({
+    actor: col.negotiation.pendingOffer.buyerName,
+    role: 'COMPRADOR',
+    action: direction === 'up' ? 'oferta_+10%' : 'oferta_-10%',
+    amountUsd: nextAmount,
+    atIso: nowIso
+  });
+
+  list[idx] = col;
+  saveAllCollections(list);
+
+  appendCollectionNotifications([
+    {
+      id: `col-offer-${col.id}-${nowMs}`,
+      collectionId: col.id,
+      targetRole: 'all_related',
+      authorOwnerKeys: col.authorKeys || [],
+      category: `Oferta en ${col.kind} · ${col.id}`,
+      title: `Nueva oferta de $${nextAmount.toFixed(2)} USD por «${col.title}»`,
+      body: `${col.negotiation.pendingOffer.buyerName} ofertó sobre el total previo ($${Number(baseAmount).toFixed(2)}). El PP puede aceptar, rechazar o contraofertar ±10%.`,
+      accent: '#EA8600',
+      icon: 'market',
+      createdAtIso: nowIso
+    }
+  ]);
+
+  return { ok: true, collection: col, offeredUsd: nextAmount };
+}
+
+/** Respuesta del PP frente a una oferta: aceptar, rechazar, contraofertar +10%/-10% o restaurar referencia. */
+export function respondToCollectionOffer(
+  collectionId,
+  { action = 'accept', sponsorName = 'Operador PP' } = {},
+  nowMs = Date.now()
+) {
+  const list = loadCommercialCollections(nowMs);
+  const idx = list.findIndex((c) => c?.id === collectionId);
+  if (idx === -1) return { ok: false, error: 'Colección no encontrada.' };
+  const col = list[idx];
+  if (col.status !== 'active') {
+    return { ok: false, error: `Esta colección ya no está activa (${col.status}).` };
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  col.negotiation = col.negotiation || { pendingOffer: null, rounds: [] };
+  const activeOffer = col.negotiation.pendingOffer;
+
+  if (action === 'accept') {
+    const finalPrice = activeOffer?.amountUsd || col.currentPriceUsd;
+    const buyer = activeOffer?.buyerName || 'Comprador UFI';
+    return completeCollectionSale(collectionId, { buyerName: buyer, finalPriceUsd: finalPrice }, nowMs);
+  }
+
+  if (action === 'reject') {
+    col.negotiation.pendingOffer = null;
+    col.negotiation.rounds.push({
+      actor: sponsorName,
+      role: 'PP',
+      action: 'rechazo',
+      amountUsd: col.currentPriceUsd,
+      atIso: nowIso
+    });
+    list[idx] = col;
+    saveAllCollections(list);
+    appendCollectionNotifications([
+      {
+        id: `col-rej-${col.id}-${nowMs}`,
+        collectionId: col.id,
+        targetRole: 'all_related',
+        authorOwnerKeys: col.authorKeys || [],
+        category: `Respuesta PP · ${col.id}`,
+        title: `Oferta rechazada en «${col.title}»`,
+        body: `El patrocinante ${sponsorName} rechazó la oferta; el conjunto sigue vigente en $${col.currentPriceUsd.toFixed(2)} USD.`,
+        accent: '#D93025',
+        icon: 'alert',
+        createdAtIso: nowIso
+      }
+    ]);
+    return { ok: true, collection: col };
+  }
+
+  if (action === 'reset_ref') {
+    col.currentPriceUsd = col.referenceTotalUsd;
+    col.negotiation.pendingOffer = null;
+    col.negotiation.rounds.push({
+      actor: sponsorName,
+      role: 'PP',
+      action: 'restaurar_ref',
+      amountUsd: col.referenceTotalUsd,
+      atIso: nowIso
+    });
+    list[idx] = col;
+    saveAllCollections(list);
+    return { ok: true, collection: col };
+  }
+
+  const dir = action === 'counter_up' ? 'up' : 'down';
+  const prevAmount = activeOffer?.amountUsd || col.currentPriceUsd;
+  const step = computeNextNegotiationAmount(prevAmount, dir, {
+    protectedFloorUsd: col.hasThirdPartyItems ? col.protectedFloorUsd : 0
+  });
+  if (!step.allowed) return { ok: false, error: step.reason };
+
+  col.currentPriceUsd = step.amountUsd;
+  col.negotiation.pendingOffer = null;
+  col.negotiation.rounds.push({
+    actor: sponsorName,
+    role: 'PP',
+    action: dir === 'up' ? 'contraoferta_+10%' : 'contraoferta_-10%',
+    amountUsd: step.amountUsd,
+    atIso: nowIso
+  });
+  list[idx] = col;
+  saveAllCollections(list);
+
+  appendCollectionNotifications([
+    {
+      id: `col-counter-${col.id}-${nowMs}`,
+      collectionId: col.id,
+      targetRole: 'all_related',
+      authorOwnerKeys: col.authorKeys || [],
+      category: `Contraoferta PP · ${col.id}`,
+      title: `Contraoferta de $${step.amountUsd.toFixed(2)} USD en «${col.title}»`,
+      body: `${sponsorName} ajustó ${dir === 'up' ? '+10%' : '-10%'} sobre el monto previo ($${Number(prevAmount).toFixed(2)} USD).`,
+      accent: '#0B57D0',
+      icon: 'market',
+      createdAtIso: nowIso
+    }
+  ]);
+
+  return { ok: true, collection: col };
+}
+
+/** Completa la venta de una colección CP/CC, calcula reparto y notifica a todos los participantes. */
+export function completeCollectionSale(
+  collectionId,
+  { buyerName = 'Comprador UFI', finalPriceUsd = null } = {},
+  nowMs = Date.now()
+) {
+  const list = loadCommercialCollections(nowMs);
+  const idx = list.findIndex((c) => c?.id === collectionId);
+  if (idx === -1) return { ok: false, error: 'Colección no encontrada.' };
+  const col = list[idx];
+  if (col.status !== 'active') {
+    return { ok: false, error: `Esta colección ya no está activa (${col.status}).` };
+  }
+
+  const agreedPrice = round2(Math.max(0.01, Number(finalPriceUsd ?? col.currentPriceUsd ?? col.referenceTotalUsd)));
+  if (col.hasThirdPartyItems && agreedPrice < col.protectedFloorUsd) {
+    return {
+      ok: false,
+      error: `El cierre ($${agreedPrice.toFixed(2)}) viola el piso protegido ($${col.protectedFloorUsd.toFixed(2)} USD).`
+    };
+  }
+
+  const fakeItemsForSettlement = (col.itemSnapshots || []).map((s) => ({
+    id: s.id,
+    ownerId: s.ownerKey,
+    vfUsd: s.vfUsd,
+    singularity: s.singularity
+  }));
+  const econ = computeCollectionEconomics(fakeItemsForSettlement, {
+    licenseType: col.licenseType,
+    sponsorOwnerKey: col.sponsorOwnerKey,
+    curatorFeePct: col.curatorFeePct
+  });
+  const settlement = econ.computeSettlement(agreedPrice);
+  const nowIso = new Date(nowMs).toISOString();
+
+  col.status = 'sold';
+  col.soldAtIso = nowIso;
+  col.currentPriceUsd = agreedPrice;
+  col.negotiation = col.negotiation || { pendingOffer: null, rounds: [] };
+  col.negotiation.pendingOffer = null;
+  col.negotiation.rounds.push({
+    actor: String(buyerName || 'Comprador UFI').trim(),
+    role: 'CIERRE',
+    action: 'venta_cerrada',
+    amountUsd: agreedPrice,
+    atIso: nowIso
+  });
+  col.settlement = {
+    buyerName: String(buyerName || 'Comprador UFI').trim(),
+    ...settlement,
+    settledAtIso: nowIso
+  };
+
+  list[idx] = col;
+  saveAllCollections(list);
+
+  const payoutsSummary = settlement.authorPayouts
+    .map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : p.ownerKey}: $${p.amountUsd.toFixed(2)} (${p.sharePct}%)`)
+    .join(' · ');
+
+  appendCollectionNotifications([
+    {
+      id: `col-sold-${col.id}-${nowMs}`,
+      collectionId: col.id,
+      targetRole: 'all_related',
+      authorOwnerKeys: col.authorKeys || [],
+      category: `Venta cerrada · ${col.kind} (${col.id})`,
+      title: `Conjunto «${col.title}» vendido por $${agreedPrice.toFixed(2)} USD`,
+      body: `Comisión protocolo: $${settlement.protocolCommissionUsd.toFixed(2)} · Neto autores: $${settlement.authorsNetUsd.toFixed(2)} (${payoutsSummary}).`,
+      accent: '#137333',
+      icon: 'check',
+      createdAtIso: nowIso
+    }
+  ]);
+
+  return { ok: true, collection: col, settlement: col.settlement };
+}

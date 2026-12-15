@@ -6,6 +6,7 @@
 import { EVENTS_CONFIG_KEY } from './billboardEngine.js';
 import { getGovernanceRole, GOVERNANCE_ROLES } from '../domain/profileAccess.js';
 import { getMasterDataCounter } from './dataTransferControl.js';
+import { getCollectionNotifications, loadCommercialCollections } from './collectionsEngine.js';
 
 const READ_IDS_KEY = 'joubipick_notif_read_ids_v1';
 
@@ -143,6 +144,22 @@ export function buildNotificationsAndNewsFeed({
   const notifications = [];
   const news = [];
 
+  // 0. Notificaciones en tiempo real de Colecciones Comerciales CP/CC (todos los involucrados)
+  const colNotifs = getCollectionNotifications();
+  for (const cn of colNotifs.slice(0, 12)) {
+    notifications.push({
+      id: cn.id,
+      category: cn.category || 'Colección CP/CC',
+      title: cn.title || 'Actividad en colección',
+      body: cn.body || '',
+      accent: cn.accent || '#0B57D0',
+      icon: cn.icon || 'layers',
+      actionType: 'openCollection',
+      collectionId: cn.collectionId,
+      actionLabel: 'Ver conjunto'
+    });
+  }
+
   // 1. NOTIFICACIONES PERSONALES (filtradas según perfil PI / PE / PP / ADMIN / AUDITOR)
   notifications.push({
     id: 'notif-mission-invite-agua',
@@ -268,6 +285,26 @@ export function buildNotificationsAndNewsFeed({
   }
 
   // 2. NOVEDADES PÚBLICAS (amplias, por región, por dimensión o por etiquetas atómicas)
+  const activeCols = loadCommercialCollections().filter((c) => c && c.status === 'active');
+  for (const col of activeCols.slice(0, 4)) {
+    const floorNote = col.hasThirdPartyItems
+      ? `Piso protegido ${Math.round(Number(col.floorPct || 0) * 100)}%`
+      : 'Libre oferta';
+    news.push({
+      id: `news-col-${col.id}`,
+      category: `Novedad · ${col.kind === 'CC' ? 'Colección Colectiva' : 'Colección Personal'}`,
+      scope: `${col.iduIds?.length || 0} UF · ${floorNote}`,
+      title: col.title,
+      body: `Valor ref. $${Number(col.referenceTotalUsd || 0).toFixed(2)} USD · Precio actual $${Number(col.currentPriceUsd || 0).toFixed(2)} USD · Ofertas ±10%.`,
+      accent: '#0B57D0',
+      icon: 'layers',
+      actionType: 'openCollection',
+      collectionId: col.id,
+      keywords: (col.topKeywords || []).join(', '),
+      actionLabel: 'Ver conjunto'
+    });
+  }
+
   for (const ev of catalogEvents.slice(0, 6)) {
     const scopeLabel = ev.keywords
       ? `Etiquetas: ${String(ev.keywords).split(',').slice(0, 3).join(', ')}`

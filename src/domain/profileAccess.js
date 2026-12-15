@@ -149,7 +149,7 @@ export const FEATURE_POLICY = Object.freeze({
   anyAdDetail: { minProfile: 'PE', restrictedMode: 'lock', label: 'Análisis completo AD de terceros' },
   withdrawEarnings: { minProfile: 'PE', restrictedMode: 'lock', label: 'Retirar ganancias a USDT/USDC' },
   manageContests: { minProfile: 'PE', restrictedMode: 'lock', label: 'Crear / patrocinar Concursos, Eventos y Misiones' },
-  createCollections: { minProfile: 'PE', restrictedMode: 'lock', label: 'Crear / patrocinar CP o CC' },
+  createCollections: { minProfile: 'PP', restrictedMode: 'lock', label: 'Crear / patrocinar CP o CC' },
   iduCertificates: { minProfile: 'PP', restrictedMode: 'lock', label: 'Certificados criptográficos de autenticidad IDU' },
   billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
   ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },

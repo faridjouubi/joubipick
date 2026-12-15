@@ -1986,3 +1986,84 @@
   font-weight: 600;
   margin-left: 3px;
 }
+
+.col-card {
+  background: var(--md-surface-2);
+  border: 1px solid var(--md-outline);
+  border-radius: 14px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.col-thumb-strip {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.col-thumb-mini {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--md-outline);
+  background: #E8EAED;
+}
+
+.col-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.col-pill.is-cp {
+  background: #E8F0FE;
+  color: #0B57D0;
+}
+
+.col-pill.is-cc {
+  background: #E0F2F1;
+  color: #007B83;
+}
+
+.col-pill.is-sold {
+  background: #E6F4EA;
+  color: #0D652D;
+}
+
+.col-pill.is-expired {
+  background: #FEF7E0;
+  color: #78350F;
+}
+
+.col-neg-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.col-round-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.col-round-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.67rem;
+  color: var(--md-text-secondary);
+  background: var(--md-surface);
+  border-radius: 8px;
+  padding: 4px 8px;
+}

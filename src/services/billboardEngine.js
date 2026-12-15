@@ -188,10 +188,11 @@ export function buildContextualBillboardSlides({
     const keywords = parseKeywordsCsv(c.keywords || '');
     const slide = {
       id: c.id || `cfg_${i}_${normWord(c.title).slice(0, 12)}`,
+      collectionId: c.collectionId || '',
       kind: displayKind,
       rawKind,
       title: c.title || 'JoubiPick',
-      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : 'Ver bases y catálogo ↗'),
+      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : (c.collectionId ? 'Ver conjunto y ofertar ↗' : 'Ver bases y catálogo ↗')),
       imageUrl: c.imageUrl || '',
       linkUrl: c.linkUrl || '',
       region: c.region || 'Global',
@@ -200,7 +201,7 @@ export function buildContextualBillboardSlides({
       sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
       keywords,
       contextScore: scoreContext(keywords, c.region),
-      action: c.linkUrl ? 'previewExternal' : (isPaid ? 'commercial' : 'contestRules'),
+      action: c.collectionId ? 'openCollection' : (c.linkUrl ? 'previewExternal' : (isPaid ? 'commercial' : 'contestRules')),
       solidColor,
       colorA: solidColor,
       colorB: solidColor

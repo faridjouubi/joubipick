@@ -55,6 +55,12 @@ import {
 } from './ui/introPresentation.js';
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
 import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
+import {
+  loadCommercialCollections,
+  evaluateCollectionEligibility,
+  sortPoolForCollectionBuilder,
+  computeCollectionEconomics
+} from './services/collectionsEngine.js';
 import { DIMENSION_META } from './ui/icons.js';
 import { ApiService } from './services/api.js';
 import {
@@ -112,6 +118,10 @@ const shareAppFabEl = document.getElementById('share-app-fab');
 const ponderFabStackEl = document.getElementById('ponder-fab-stack');
 const notifFabEl = document.getElementById('notif-fab');
 const notifFabBadgeEl = document.getElementById('notif-fab-badge');
+const collectionBuilderBarEl = document.getElementById('collection-builder-bar');
+const cbSummaryTextEl = document.getElementById('cb-summary-text');
+const cbPublishBtnEl = document.getElementById('cb-publish-btn');
+const cbCancelBtnEl = document.getElementById('cb-cancel-btn');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -202,6 +212,8 @@ let currentLinkedDirStatus = null;
 let lastMatchedPool = null;
 let lastSelectedMosaicItem = null;
 let uiComponentsReady = false;
+let collectionBuilderActive = false;
+let collectionSelectedIds = [];
 
 function base64UrlEncodeUtf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -797,6 +809,9 @@ function getFilterResult() {
       const diff = getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx);
       return diff !== 0 ? diff : (Number(b.omega) || 0) - (Number(a.omega) || 0);
     });
+  }
+  if (collectionBuilderActive && baseMatched.length > 1) {
+    baseMatched = sortPoolForCollectionBuilder(baseMatched, loadCommercialCollections());
   }
   const continuumUniverse = strictCollection ? null : fullUniverse;
   const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
@@ -1544,6 +1559,27 @@ const modals = new ModalManager({
     saveSessionNow();
     syncAtlasFabVisibility();
   },
+  onStartCollectionBuilder: () => {
+    collectionBuilderActive = true;
+    collectionSelectedIds = [];
+    refreshCanvas();
+    canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
+    syncCollectionBuilderUi();
+    showToast('Modo CP/CC: solo UF vírgenes al centro (ya vendidas expulsadas y bloqueadas)');
+  },
+  onExitCollectionBuilder: () => {
+    collectionBuilderActive = false;
+    collectionSelectedIds = [];
+    refreshCanvas();
+    syncCollectionBuilderUi();
+  },
+  onCollectionsUpdated: () => {
+    collectionBuilderActive = false;
+    collectionSelectedIds = [];
+    syncBillboardSlides();
+    refreshCanvas();
+    syncCollectionBuilderUi();
+  },
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
     if (!serverConnected) {
@@ -1783,8 +1819,8 @@ function syncCameraFabPosition() {
 
 function syncAtlasFabVisibility() {
   if (!atlasFabEl || !uiComponentsReady) return;
-  // Siempre visibles en cualquier vista del mosaico; solo se ocultan si el Atlas está abierto o durante el splash
-  const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done');
+  // Siempre visibles en cualquier vista del mosaico; se ocultan si Atlas, splash o constructor CP/CC está activo
+  const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
   atlasFabEl.classList.toggle('is-hidden', hide);
   if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hide);
   if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hide);
@@ -1927,9 +1963,30 @@ initDraggableAtlasFab();
 const canvas = new Canvas(
   viewportEl,
   (clickedItem) => {
+    if (collectionBuilderActive) {
+      if (clickedItem?.isCommercialSlot) return;
+      const activeCols = loadCommercialCollections();
+      const elig = evaluateCollectionEligibility(clickedItem, activeCols);
+      if (!elig.eligible) {
+        showToast(elig.reason || 'UF no elegible para colección');
+        return;
+      }
+      const id = clickedItem.id;
+      const idx = collectionSelectedIds.indexOf(id);
+      if (idx !== -1) {
+        collectionSelectedIds.splice(idx, 1);
+      } else {
+        collectionSelectedIds.push(id);
+      }
+      syncCollectionBuilderUi();
+      return;
+    }
     if (clickedItem?.isCommercialSlot) {
       const slide = clickedItem.billboardSlide || canvas.getActiveBillboardSlide();
-      if (slide?.linkUrl && /^https?:\/\//i.test(slide.linkUrl)) {
+      if (slide?.action === 'openCollection' && slide?.collectionId) {
+        recordBillboardClick(slide?.id || 'collection');
+        modals.openCollectionDetail(slide.collectionId);
+      } else if (slide?.linkUrl && /^https?:\/\//i.test(slide.linkUrl)) {
         modals.openBillboardPreview(slide);
       } else if (slide?.action === 'contestRules' || /^(Concurso|Evento|Misión)$/i.test(String(slide?.kind || ''))) {
         modals.openContestRules(slide);
@@ -1953,6 +2010,66 @@ const canvas = new Canvas(
     onCameraChange: () => scheduleSaveSession()
   }
 );
+
+function syncCollectionBuilderUi() {
+  const activeCols = loadCommercialCollections();
+  const ineligibleIds = new Set();
+  for (const it of baseCatalog) {
+    if (!it?.id) continue;
+    if (!evaluateCollectionEligibility(it, activeCols).eligible) {
+      ineligibleIds.add(it.id);
+    }
+  }
+  canvas.setCollectionBuilderState(collectionBuilderActive ? {
+    active: true,
+    selectedIds: collectionSelectedIds,
+    ineligibleIds
+  } : null);
+
+  if (collectionBuilderBarEl) {
+    collectionBuilderBarEl.classList.toggle('is-hidden', !collectionBuilderActive);
+  }
+  if (collectionBuilderActive && cbSummaryTextEl) {
+    const selectedItems = collectionSelectedIds
+      .map((id) => baseCatalog.find((x) => x.id === id))
+      .filter(Boolean);
+    if (selectedItems.length === 0) {
+      cbSummaryTextEl.textContent = 'Constructor PP · Toca al menos 2 UF vírgenes en el mosaico (ya vendidas expulsadas y bloqueadas)';
+    } else {
+      const econ = computeCollectionEconomics(selectedItems, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
+      const kindText = econ.kind === 'CC' ? 'CC Colectiva' : (econ.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero');
+      const floorText = econ.hasThirdPartyItems
+        ? `Piso ${Math.round(econ.floorPct * 100)}% ($${econ.protectedFloorUsd.toFixed(2)})`
+        : 'Sin piso (propia)';
+      cbSummaryTextEl.textContent = `${selectedItems.length} UF · ${kindText} · Ref $${econ.referenceTotalUsd.toFixed(2)} · S̄ ${econ.avgSingularity.toFixed(2)} · ${floorText}`;
+    }
+    if (cbPublishBtnEl) {
+      cbPublishBtnEl.disabled = selectedItems.length < 2;
+      cbPublishBtnEl.textContent = selectedItems.length >= 2 ? `Crear (${selectedItems.length})` : 'Crear (mín. 2)';
+    }
+  }
+  syncAtlasFabVisibility();
+}
+
+cbCancelBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  collectionBuilderActive = false;
+  collectionSelectedIds = [];
+  refreshCanvas();
+  syncCollectionBuilderUi();
+});
+
+cbPublishBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const selectedItems = collectionSelectedIds
+    .map((id) => baseCatalog.find((x) => x.id === id))
+    .filter(Boolean);
+  if (selectedItems.length < 2) {
+    showToast('Selecciona al menos 2 UF vírgenes para crear una colección');
+    return;
+  }
+  modals.openCollectionCreator(selectedItems);
+});
 
 /** Elimina de GP / CP los ids que ya no existen en el catálogo (fotos borradas o lotes reemplazados). */
 function pruneSavedCpIds() {

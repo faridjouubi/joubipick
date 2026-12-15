@@ -56,6 +56,19 @@ import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
 import { buildAtomicTaxonomySummary, filterAiHubAdItems } from '../services/aiVision.js';
+import {
+  COLLECTION_LICENSE_LABELS,
+  MAX_THIRD_PARTY_COLLECTION_DAYS,
+  MAX_OWN_COLLECTION_DAYS,
+  loadCommercialCollections,
+  computeCollectionEconomics,
+  computeNextNegotiationAmount,
+  createCommercialCollection,
+  submitCollectionOffer,
+  respondToCollectionOffer,
+  completeCollectionSale,
+  findActiveCollectionForItem
+} from '../services/collectionsEngine.js';
 
 export class ModalManager {
   constructor({
@@ -110,6 +123,9 @@ export class ModalManager {
     onSaveCameraConfig,
     onLinkDirectory,
     onSyncLinkedDirectory,
+    onStartCollectionBuilder,
+    onExitCollectionBuilder,
+    onCollectionsUpdated,
     adAccessPoints = null
   }) {
     this.floatingLayer = floatingLayer;
@@ -164,6 +180,9 @@ export class ModalManager {
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
     this.onSyncLinkedDirectory = onSyncLinkedDirectory;
+    this.onStartCollectionBuilder = onStartCollectionBuilder;
+    this.onExitCollectionBuilder = onExitCollectionBuilder;
+    this.onCollectionsUpdated = onCollectionsUpdated;
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
     this.catalogKindFilter = 'Todos';
@@ -181,6 +200,8 @@ export class ModalManager {
     this.aiHubTab = 'engine';
     this.aiHubAdFilter = 'all';
     this.aiHubTagScope = 'user';
+    this.activeCollectionId = null;
+    this.pendingCollectionItems = [];
     this.pickScrollTop = 0;
     this.currentCardItem = null;
     this.sharePayload = null;
@@ -436,6 +457,9 @@ export class ModalManager {
     else if (this.activeOverlay === 'contestRules') this.renderContestRulesOverlay();
     else if (this.activeOverlay === 'profileUpgrade') this.renderProfileUpgradeOverlay();
     else if (this.activeOverlay === 'dataGovernance') this.renderDataGovernanceOverlay();
+    else if (this.activeOverlay === 'collections') this.renderCollectionsOverlay();
+    else if (this.activeOverlay === 'collectionCreate') this.renderCollectionCreateOverlay();
+    else if (this.activeOverlay === 'collectionDetail') this.renderCollectionDetailOverlay();
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {
@@ -498,6 +522,20 @@ export class ModalManager {
       this.aiHubAdFilter = adFilter;
     }
     this.open('aiHub');
+  }
+
+  openCollections() {
+    this.open('collections');
+  }
+
+  openCollectionCreator(items = []) {
+    this.pendingCollectionItems = Array.isArray(items) ? [...items] : [];
+    this.open('collectionCreate');
+  }
+
+  openCollectionDetail(collectionId) {
+    this.activeCollectionId = collectionId || null;
+    this.open('collectionDetail');
   }
 
   renderVaultOverlay() {
@@ -1040,7 +1078,7 @@ export class ModalManager {
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
-            <span><strong>Consentimiento legal y mayoría de edad:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos y aceptar la privacidad por diseño (<code>geoExact: null</code>).</span>
+            <span><strong>Consentimiento legal, mayoría de edad y mandato comercial:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos, aceptar la privacidad por diseño (<code>geoExact: null</code>) y autorizar a JoubiPick y sus operadores verificados (PP) a incluir mis UF vírgenes en colecciones estratégicas (CP/CC) bajo piso protegido por singularidad (20%–80%) y reparto proporcional.</span>
           </label>
           <div class="auth-ai-guide">
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
@@ -1605,7 +1643,7 @@ export class ModalManager {
           { label: 'Exportar respaldo offline (.json)', act: 'exportVault', minProfile: 'PE', featureId: 'exportVault' },
           { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
           ...(this.state.userUploadCount > 0 ? [{ label: 'Limpiar mis fotos de prueba (volver a demo)', act: 'clearBatch' }] : []),
-          { label: 'Colecciones colectivas (CC)', act: 'toast', msg: 'Colecciones colectivas (CC) disponibles en red', minProfile: 'PE', featureId: 'createCollections' }
+          { label: 'Colecciones y conjuntos (CP / CC)', act: 'openCollections' }
         ]
       },
       {
@@ -1636,7 +1674,7 @@ export class ModalManager {
         profiles: ['PI', 'PE', 'PP'],
         functions: [
           { label: 'Cotizar UF central desde servidor', act: 'inspectCenter' },
-          { label: 'Crear / patrocinar CP o CC', act: 'toast', msg: 'Creador de CP y CC disponible en PE/PP', minProfile: 'PE' },
+          { label: 'Crear / patrocinar CP o CC', act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
           { label: 'Certificados de autenticidad UF / IDU', act: 'toast', msg: 'IDU verificado por servidor soberano', minProfile: 'PP' }
         ]
       },
@@ -1814,6 +1852,11 @@ export class ModalManager {
                 this.open('pick');
               } else if (fn.act === 'openAiHub') {
                 this.openAiHub(fn.tab || 'engine');
+              } else if (fn.act === 'openCollections') {
+                this.openCollections();
+              } else if (fn.act === 'openCollectionBuilder') {
+                this.close();
+                this.onStartCollectionBuilder?.();
               } else if (fn.act === 'openGuide') {
                 this.open('guide');
               } else if (fn.act === 'filterMyGallery') {
@@ -2512,6 +2555,8 @@ export class ModalManager {
         this.onSyncNotifFab?.();
         if (r.actionType === 'openCommercial') {
           this.open('commercial');
+        } else if (r.actionType === 'openCollection' && r.collectionId) {
+          this.openCollectionDetail(r.collectionId);
         } else if (r.actionType === 'openGovernance') {
           this.open('dataGovernance');
         } else if (r.actionType === 'openVault') {
@@ -2683,6 +2728,7 @@ export class ModalManager {
     const cardData = this.build6DCardData(item);
     const saved = Boolean(this.isSavedInCp?.(item.id));
     const isAvailable = item.available !== false;
+    const reservingCollection = findActiveCollectionForItem(item.id);
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
@@ -2780,7 +2826,14 @@ export class ModalManager {
         </button>
       </div>
 
-      ${isAvailable ? (() => {
+      ${reservingCollection ? `
+        <div style="background:#EEF4FF;border:1px solid #0B57D0;border-radius:12px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;color:#041E49;">
+          <span><strong>Reservada en ${reservingCollection.kind} (${this.escAttr(reservingCollection.id)}):</strong> disponible en conjunto para preservar virginidad de licencias.</span>
+          <button type="button" class="vault-mini-btn" id="btn-6d-open-col">Ver conjunto</button>
+        </div>
+      ` : ''}
+
+      ${isAvailable && !reservingCollection ? (() => {
         const vfVal = Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0);
         const exclLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold || lic.total?.available === false);
         const totalPrice = Number(lic.total?.priceUsd || vfVal);
@@ -2809,7 +2862,7 @@ export class ModalManager {
           </button>
         </div>
       `;
-      })() : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`}
+      })() : (reservingCollection ? '' : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`)}
       ${this.renderFichaVisualFooter(item)}
       ${this.renderCardNavBar(item)}
     `;
@@ -2840,6 +2893,10 @@ export class ModalManager {
       e.stopPropagation();
       this.close();
       this.onOpenEconomyEqualizer?.();
+    });
+    document.getElementById('btn-6d-open-col')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (reservingCollection?.id) this.openCollectionDetail(reservingCollection.id);
     });
 
     stack.querySelectorAll('.lic-btn-pdf').forEach((btn) => {
@@ -4203,6 +4260,470 @@ export class ModalManager {
       e.stopPropagation();
       if (this.adReturnOverlay) this.open(this.adReturnOverlay, null, item);
       else this.close();
+    });
+  }
+
+  renderCollectionsOverlay() {
+    const list = loadCommercialCollections();
+    const canCreate = evaluateFeatureAccess(this.userProfile, 'createCollections').allowed;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="auth-card">
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Colecciones Comerciales · CP y CC</span></span></div>
+        <div class="auth-title">Conjuntos Fotográficos UFI</div>
+        <div style="font-size:0.72rem;color:var(--md-text-secondary);line-height:1.4;">
+          Lotes curados de UF 100% vírgenes agrupados por operadores <strong>PP</strong> con precio referencial y negociación transparente <strong>+10% / −10%</strong>.
+        </div>
+
+        <button type="button" class="sub-fn-btn ${canCreate ? 'primary-md' : 'tonal-md'}" id="cols-new-btn" style="justify-content:center;">
+          <span class="jp-btn-ic">${this.ic(canCreate ? 'layers' : 'lock', { size: 14 })}<span>${canCreate ? 'Crear / patrocinar CP o CC en el mosaico' : 'Crear CP / CC (exclusivo PP)'}</span></span>
+        </button>
+
+        <div class="vault-list" style="max-height:310px;">
+          ${list.length === 0 ? `
+            <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:14px;text-align:center;background:#F8F9FA;border-radius:12px;">
+              Aún no hay colecciones CP o CC publicadas.<br/>Los operadores verificados <strong>PP</strong> pueden seleccionar UF vírgenes en el mosaico para crear conjuntos comerciales.
+            </div>
+          ` : list.map((col) => {
+            const thumbs = (col.itemSnapshots || []).slice(0, 5);
+            const daysLeft = col.status === 'active'
+              ? Math.max(0, Math.ceil((Number(col.expiresAtMs || 0) - Date.now()) / 86400000))
+              : 0;
+            const kindBadge = col.kind === 'CC' ? 'is-cc' : 'is-cp';
+            const statusPill = col.status === 'sold'
+              ? '<span class="col-pill is-sold">Vendida</span>'
+              : (col.status === 'expired' ? '<span class="col-pill is-expired">Vencida</span>' : `<span class="col-pill">${daysLeft}d rest.</span>`);
+            const floorText = col.hasThirdPartyItems
+              ? `Piso ${Math.round(Number(col.floorPct || 0) * 100)}% ($${Number(col.protectedFloorUsd || 0).toFixed(2)})`
+              : 'Sin piso (propia)';
+            return `
+              <div class="col-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                  <span class="col-pill ${kindBadge}">${col.kind === 'CC' ? 'CC Colectiva' : (col.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero')}</span>
+                  ${statusPill}
+                </div>
+                <div style="font-size:0.8rem;font-weight:700;color:var(--md-text-primary);">${this.escAttr(col.title)}</div>
+                <div style="font-size:0.68rem;color:var(--md-text-secondary);">
+                  ${this.escAttr(col.id)} · ${col.iduIds?.length || 0} UF · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${floorText}
+                </div>
+                <div class="col-thumb-strip">
+                  ${thumbs.map((s) => s.thumbnailUrl ? `<img class="col-thumb-mini" src="${s.thumbnailUrl}" alt="${this.escAttr(s.title)}" />` : '').join('')}
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <div style="font-size:0.72rem;font-weight:700;color:#0B57D0;">
+                    Actual: $${Number(col.currentPriceUsd || 0).toFixed(2)} <span style="font-weight:500;color:var(--md-text-secondary);">(Ref $${Number(col.referenceTotalUsd || 0).toFixed(2)})</span>
+                  </div>
+                  <button type="button" class="vault-mini-btn" data-col-open="${this.escAttr(col.id)}">Ver y ofertar</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn" id="cols-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('cols-new-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!canCreate) {
+        this.openProfileUpgrade('PP', 'Crear / patrocinar CP o CC');
+        return;
+      }
+      this.close();
+      this.onStartCollectionBuilder?.();
+    });
+    stack.querySelectorAll('[data-col-open]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openCollectionDetail(btn.dataset.colOpen);
+      });
+    });
+    document.getElementById('cols-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderCollectionCreateOverlay() {
+    const items = Array.isArray(this.pendingCollectionItems) ? this.pendingCollectionItems : [];
+    const sponsorName = this.getProfileDisplayName();
+    let licenseType = 'exclusiva';
+    let curatorFeePct = 0;
+    let econ = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
+    let customStartPrice = econ.referenceTotalUsd;
+    const maxDays = econ.hasThirdPartyItems ? MAX_THIRD_PARTY_COLLECTION_DAYS : MAX_OWN_COLLECTION_DAYS;
+    const defaultDays = econ.hasThirdPartyItems ? 15 : 30;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+
+    const paint = () => {
+      econ = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
+      const curTitle = document.getElementById('cc-title-input')?.value ?? '';
+      const curDesc = document.getElementById('cc-desc-input')?.value ?? '';
+      const curDays = document.getElementById('cc-days-input')?.value ?? String(defaultDays);
+      const curValla = document.getElementById('cc-valla-chk')?.checked ?? true;
+      const floorText = econ.hasThirdPartyItems
+        ? `Piso protegido ${Math.round(econ.floorPct * 100)}% ($${econ.protectedFloorUsd.toFixed(2)} USD)`
+        : 'Sin piso protegido (100% tu galería · libre oferta y demanda)';
+      const typeLabel = econ.kind === 'CC'
+        ? 'CC · Colección Colectiva (múltiples galerías)'
+        : (econ.isOwnGalleryOnly ? 'CP · Colección Personal (tu galería)' : 'CP · Colección Personal (galería externa)');
+
+      stack.innerHTML = `
+        <div class="auth-card">
+          <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Publicar ${econ.kind} · Patrocinante ${this.userProfile}</span></span></div>
+          <div class="auth-title">${typeLabel}</div>
+
+          <div class="col-thumb-strip">
+            ${items.slice(0, 12).map((it) => (it.thumbnailUrl || it.mediaUrl) ? `<img class="col-thumb-mini" src="${it.thumbnailUrl || it.mediaUrl}" alt="${this.escAttr(it.title || it.id)}" />` : '').join('')}
+          </div>
+
+          <div class="ad-section">
+            <div class="ad-kv-grid">
+              <div>UF vírgenes: <strong>${items.length}</strong></div>
+              <div>Singularidad S̄: <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
+              <div>Valor ref. (V_ref): <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
+              <div>Comisión din.: <strong>$${econ.previewSettlement.protocolCommissionUsd.toFixed(2)}</strong></div>
+            </div>
+            <div style="font-size:0.69rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorText}</div>
+          </div>
+
+          <label style="font-size:0.71rem;font-weight:700;">Título del conjunto</label>
+          <input id="cc-title-input" class="entry-input" type="text" placeholder="Ej. 60 tomas de Pastor Belga en parque" value="${this.escAttr(curTitle)}" />
+
+          <label style="font-size:0.71rem;font-weight:700;">Descripción comercial / enfoque</label>
+          <input id="cc-desc-input" class="entry-input" type="text" placeholder="Uso editorial, campaña o dataset curado" value="${this.escAttr(curDesc)}" />
+
+          <div class="ad-kv-grid">
+            <div>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Modalidad licencia</label>
+              <select id="cc-lic-select" class="entry-input" style="width:100%;">
+                ${Object.entries(COLLECTION_LICENSE_LABELS).map(([k, lbl]) => `<option value="${k}" ${licenseType === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Plazo (1–${maxDays} días)</label>
+              <input id="cc-days-input" class="entry-input" type="number" min="1" max="${maxDays}" value="${this.escAttr(curDays)}" style="width:100%;" />
+            </div>
+          </div>
+
+          ${econ.hasThirdPartyItems ? `
+            <div>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Honorario de curaduría PP (0%–15%): ${curatorFeePct}%</label>
+              <input id="cc-curator-range" type="range" min="0" max="15" step="1" value="${curatorFeePct}" style="width:100%;" />
+            </div>
+          ` : ''}
+
+          <div class="ad-section">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span class="ad-section-title">Precio de publicación</span>
+              <strong style="font-size:0.9rem;color:#0B57D0;">$${customStartPrice.toFixed(2)} USD</strong>
+            </div>
+            <div class="col-neg-row">
+              <button type="button" class="vault-mini-btn secondary" id="cc-step-down">−10%</button>
+              <button type="button" class="vault-mini-btn secondary" id="cc-step-ref">Referencia</button>
+              <button type="button" class="vault-mini-btn secondary" id="cc-step-up">+10%</button>
+            </div>
+          </div>
+
+          <label class="auth-check-row" style="padding:7px 9px;">
+            <input type="checkbox" id="cc-valla-chk" ${curValla ? 'checked' : ''} />
+            <span><strong>Promocionar en Valla Comercial:</strong> rotará automáticamente según etiquetas atómicas del conjunto.</span>
+          </label>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button type="button" class="sub-fn-btn" id="cc-back-mosaic" style="width:auto;padding:8px 12px;">Seguir eligiendo</button>
+            <button type="button" class="sub-fn-btn primary-md" id="cc-publish-submit" style="flex:1;justify-content:center;">Publicar ${econ.kind}</button>
+          </div>
+        </div>
+      `;
+
+      stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+      document.getElementById('cc-lic-select')?.addEventListener('change', (e) => {
+        licenseType = e.target.value;
+        const nextEcon = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
+        customStartPrice = nextEcon.referenceTotalUsd;
+        paint();
+      });
+      document.getElementById('cc-curator-range')?.addEventListener('input', (e) => {
+        curatorFeePct = Number(e.target.value) || 0;
+        paint();
+      });
+      document.getElementById('cc-step-down')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const res = computeNextNegotiationAmount(customStartPrice, 'down', {
+          protectedFloorUsd: econ.hasThirdPartyItems ? econ.protectedFloorUsd : 0
+        });
+        if (!res.allowed) {
+          this.onShowToast?.(res.reason);
+          return;
+        }
+        customStartPrice = res.amountUsd;
+        paint();
+      });
+      document.getElementById('cc-step-up')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const res = computeNextNegotiationAmount(customStartPrice, 'up', {
+          protectedFloorUsd: econ.hasThirdPartyItems ? econ.protectedFloorUsd : 0
+        });
+        customStartPrice = res.amountUsd;
+        paint();
+      });
+      document.getElementById('cc-step-ref')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        customStartPrice = econ.referenceTotalUsd;
+        paint();
+      });
+      document.getElementById('cc-back-mosaic')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close();
+      });
+      document.getElementById('cc-publish-submit')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const title = document.getElementById('cc-title-input')?.value || '';
+        const description = document.getElementById('cc-desc-input')?.value || '';
+        const durationDays = Number(document.getElementById('cc-days-input')?.value || defaultDays);
+        const promoteInBillboard = Boolean(document.getElementById('cc-valla-chk')?.checked);
+        const created = createCommercialCollection({
+          title,
+          description,
+          items,
+          sponsorId: this.userProfile,
+          sponsorName,
+          sponsorOwnerKey: 'self:local',
+          durationDays,
+          licenseType,
+          initialPriceUsd: customStartPrice,
+          promoteInBillboard,
+          curatorFeePct
+        });
+        if (!created.ok) {
+          this.onShowToast?.(created.error || 'No se pudo publicar la colección');
+          return;
+        }
+        this.pendingCollectionItems = [];
+        this.onCollectionsUpdated?.(created.collection);
+        this.onShowToast?.(`${created.collection.kind} ${created.collection.id} publicada · notificaciones enviadas`);
+        this.openCollectionDetail(created.collection.id);
+      });
+    };
+
+    paint();
+    this.floatingLayer.appendChild(stack);
+  }
+
+  renderCollectionDetailOverlay() {
+    const collections = loadCommercialCollections();
+    const col = collections.find((c) => c?.id === this.activeCollectionId) || collections[0] || null;
+    if (!col) {
+      this.openCollections();
+      return;
+    }
+    this.activeCollectionId = col.id;
+    const isSponsorPp = this.userProfile === 'PP' || canAccessMasterCounter();
+    const daysLeft = col.status === 'active'
+      ? Math.max(0, Math.ceil((Number(col.expiresAtMs || 0) - Date.now()) / 86400000))
+      : 0;
+    const fakeItems = (col.itemSnapshots || []).map((s) => ({
+      id: s.id,
+      ownerId: s.ownerKey,
+      vfUsd: s.vfUsd,
+      singularity: s.singularity
+    }));
+    const econ = computeCollectionEconomics(fakeItems, {
+      licenseType: col.licenseType,
+      sponsorOwnerKey: col.sponsorOwnerKey,
+      curatorFeePct: col.curatorFeePct
+    });
+    const previewSplit = col.settlement || econ.computeSettlement(col.currentPriceUsd);
+    const pendingOffer = col.negotiation?.pendingOffer || null;
+    const floorLabel = col.hasThirdPartyItems
+      ? `Piso protegido ${Math.round(Number(col.floorPct || 0) * 100)}% ($${Number(col.protectedFloorUsd || 0).toFixed(2)} USD)`
+      : 'Galería propia del PP · sin piso protegido (libre oferta y demanda)';
+
+    const downPreview = computeNextNegotiationAmount(
+      pendingOffer?.amountUsd || col.currentPriceUsd,
+      'down',
+      { protectedFloorUsd: col.hasThirdPartyItems ? col.protectedFloorUsd : 0 }
+    );
+    const upPreview = computeNextNegotiationAmount(
+      pendingOffer?.amountUsd || col.currentPriceUsd,
+      'up',
+      { protectedFloorUsd: col.hasThirdPartyItems ? col.protectedFloorUsd : 0 }
+    );
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="auth-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <span class="col-pill ${col.kind === 'CC' ? 'is-cc' : 'is-cp'}">${col.kind === 'CC' ? 'CC Colectiva' : (col.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero')} · ${this.escAttr(col.id)}</span>
+          <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">
+            ${col.status === 'sold' ? 'Vendida' : (col.status === 'expired' ? 'Vencida' : `${daysLeft} días restantes`)}
+          </span>
+        </div>
+
+        <div class="auth-title">${this.escAttr(col.title)}</div>
+        ${col.description ? `<div style="font-size:0.71rem;color:var(--md-text-secondary);">${this.escAttr(col.description)}</div>` : ''}
+
+        <div class="col-thumb-strip">
+          ${(col.itemSnapshots || []).slice(0, 16).map((s) => s.thumbnailUrl ? `<img class="col-thumb-mini" src="${s.thumbnailUrl}" alt="${this.escAttr(s.title)}" />` : '').join('')}
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-kv-grid">
+            <div>Patrocinante: <strong>${this.escAttr(col.sponsorName)}</strong></div>
+            <div>UF en lote: <strong>${col.iduIds?.length || 0} (vírgenes)</strong></div>
+            <div>Valor ref.: <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
+            <div>Precio actual: <strong>$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong></div>
+            <div>Singularidad S̄: <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
+            <div>Licencia: <strong>${this.escAttr(COLLECTION_LICENSE_LABELS[col.licenseType] || col.licenseType)}</strong></div>
+          </div>
+          <div style="font-size:0.68rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorLabel}</div>
+        </div>
+
+        ${col.status === 'active' ? `
+          <div class="ad-section">
+            <div class="ad-section-title">Mesa de oferta y regateo (+10% / −10% sobre total previo)</div>
+            ${pendingOffer ? `
+              <div style="font-size:0.71rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:9px;padding:6px 8px;">
+                Oferta activa de <strong>${this.escAttr(pendingOffer.buyerName)}</strong>: <strong>$${Number(pendingOffer.amountUsd).toFixed(2)} USD</strong>
+              </div>
+            ` : ''}
+            <div class="col-neg-row">
+              <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Ofertar −10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
+              <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Ofertar +10% ($${upPreview.amountUsd.toFixed(2)})</button>
+              <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ya ($${Number(col.currentPriceUsd).toFixed(2)})</button>
+            </div>
+            ${isSponsorPp ? `
+              <div style="font-size:0.68rem;font-weight:700;color:var(--md-text-secondary);margin-top:4px;">Respuesta del patrocinante PP:</div>
+              <div class="col-neg-row">
+                ${pendingOffer ? '<button type="button" class="vault-mini-btn" id="col-pp-accept">Aceptar oferta</button>' : ''}
+                ${pendingOffer ? '<button type="button" class="vault-mini-btn secondary" id="col-pp-reject">Rechazar</button>' : ''}
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-down" ${downPreview.allowed ? '' : 'disabled'}>Contraoferta −10%</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-up">Contraoferta +10%</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-reset-ref">Restaurar ref.</button>
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <div class="ad-section">
+          <div class="ad-section-title">${col.status === 'sold' ? 'Liquidación cerrada (USDT / USDC)' : 'Simulación de reparto transparente'}</div>
+          <div class="ad-kv-grid">
+            <div>Bruto: <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
+            <div>Comisión dinámica: <strong>$${Number(previewSplit.protocolCommissionUsd || 0).toFixed(2)}</strong></div>
+            <div>Curaduría PP (${previewSplit.curatorFeePct || 0}%): <strong>$${Number(previewSplit.curatorFeeUsd || 0).toFixed(2)}</strong></div>
+            <div>Neto autores: <strong>$${Number(previewSplit.authorsNetUsd || 0).toFixed(2)}</strong></div>
+          </div>
+          <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:3px;">
+            Reparto proporcional por VF: ${(previewSplit.authorPayouts || []).map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : this.escAttr(p.ownerKey)} (${p.itemCount} UF · ${p.sharePct}% = $${p.amountUsd.toFixed(2)})`).join(' · ')}
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Historial de negociación</div>
+          <div class="col-round-list">
+            ${(col.negotiation?.rounds || []).slice().reverse().map((r) => `
+              <div class="col-round-row">
+                <span><strong>${this.escAttr(r.role)}</strong> · ${this.escAttr(r.actor)} (${this.escAttr(r.action)})</span>
+                <strong>$${Number(r.amountUsd || 0).toFixed(2)}</strong>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;justify-content:space-between;">
+          <button type="button" class="sub-fn-btn" id="col-back-list" style="width:auto;padding:8px 12px;">Todas las colecciones</button>
+          <button type="button" class="sub-fn-btn" id="col-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    const buyerLabel = `${this.getProfileDisplayName()} (${this.userProfile})`;
+    const refreshAfterAction = () => {
+      this.onCollectionsUpdated?.(col);
+      this.onSyncNotifFab?.();
+      this.render();
+    };
+
+    document.getElementById('col-offer-down')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'down' });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD (notificado a involucrados)`);
+      refreshAfterAction();
+    });
+    document.getElementById('col-offer-up')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'up' });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD`);
+      refreshAfterAction();
+    });
+    document.getElementById('col-buy-now')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
+      refreshAfterAction();
+    });
+
+    document.getElementById('col-pp-accept')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = respondToCollectionOffer(col.id, { action: 'accept', sponsorName: this.getProfileDisplayName() });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.('Oferta aceptada · conjunto vendido y liquidado');
+      refreshAfterAction();
+    });
+    document.getElementById('col-pp-reject')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = respondToCollectionOffer(col.id, { action: 'reject', sponsorName: this.getProfileDisplayName() });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.('Oferta rechazada');
+      refreshAfterAction();
+    });
+    document.getElementById('col-pp-counter-down')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = respondToCollectionOffer(col.id, { action: 'counter_down', sponsorName: this.getProfileDisplayName() });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.(`Contraoferta −10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
+      refreshAfterAction();
+    });
+    document.getElementById('col-pp-counter-up')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = respondToCollectionOffer(col.id, { action: 'counter_up', sponsorName: this.getProfileDisplayName() });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.(`Contraoferta +10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
+      refreshAfterAction();
+    });
+    document.getElementById('col-pp-reset-ref')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const res = respondToCollectionOffer(col.id, { action: 'reset_ref', sponsorName: this.getProfileDisplayName() });
+      if (!res.ok) { this.onShowToast?.(res.error); return; }
+      this.onShowToast?.('Precio restaurado al valor referencial');
+      refreshAfterAction();
+    });
+
+    document.getElementById('col-back-list')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openCollections();
+    });
+    document.getElementById('col-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
     });
   }
 }

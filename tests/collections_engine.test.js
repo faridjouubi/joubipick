@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  classifyCollectionComposition,
+  evaluateCollectionEligibility,
+  sortPoolForCollectionBuilder,
+  computeCollectionEconomics,
+  computeNextNegotiationAmount,
+  createCommercialCollection,
+  submitCollectionOffer,
+  respondToCollectionOffer,
+  loadCommercialCollections,
+  getCollectionNotifications,
+  clearCollectionNotifications
+} from '../src/services/collectionsEngine.js';
+import { buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
+import { evaluateFeatureAccess } from '../src/domain/profileAccess.js';
+
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+}
+
+test('Acceso exclusivo PP para crear/patrocinar CP y CC', () => {
+  assert.equal(evaluateFeatureAccess('PI', 'createCollections').allowed, false);
+  assert.equal(evaluateFeatureAccess('PE', 'createCollections').allowed, false);
+  assert.equal(evaluateFeatureAccess('PP', 'createCollections').allowed, true);
+});
+
+test('Clasificación automática CP (propia vs tercero) y CC (multiautor)', () => {
+  const ownA = { id: 'UF-1', isUserUpload: true, vfUsd: 10, singularity: 0.4 };
+  const ownB = { id: 'UF-2', isUserUpload: true, vfUsd: 20, singularity: 0.6 };
+  const extA = { id: 'UF-3', ownerId: 'autor-ana', vfUsd: 15, singularity: 0.8 };
+  const extB = { id: 'UF-4', ownerId: 'autor-luis', vfUsd: 25, singularity: 0.8 };
+
+  const cpOwn = classifyCollectionComposition([ownA, ownB], 'self:local');
+  assert.equal(cpOwn.kind, 'CP');
+  assert.equal(cpOwn.isOwnGalleryOnly, true);
+  assert.equal(cpOwn.hasThirdPartyItems, false);
+
+  const cpExt = classifyCollectionComposition([extA], 'self:local');
+  assert.equal(cpExt.kind, 'CP');
+  assert.equal(cpExt.isOwnGalleryOnly, false);
+  assert.equal(cpExt.hasThirdPartyItems, true);
+
+  const cc = classifyCollectionComposition([ownA, extA, extB], 'self:local');
+  assert.equal(cc.kind, 'CC');
+  assert.equal(cc.hasThirdPartyItems, true);
+  assert.equal(cc.ownerKeys.length, 3);
+});
+
+test('Regla de UF 100% virgen, exclusividad de 1 colección y repulsión extrema en mosaico sin mutar IDU', () => {
+  const virgin1 = { id: 'UF-V1', vfUsd: 12, omega: 0.8, tags: ['perro'] };
+  const soldPrev = { id: 'UF-S1', vfUsd: 20, omega: 0.9, hasPriorNonExclusiveSale: true };
+  const inCol = { id: 'UF-C1', vfUsd: 15, omega: 0.85 };
+  const opondHigh = { id: 'UF-O1', vfUsd: 10, omega: 0.1, dimensions: { opond: 0.7 } };
+  const virgin2 = { id: 'UF-V2', vfUsd: 18, omega: 0.75, tags: ['perro'] };
+
+  const activeCols = [{ id: 'CC-PP-EXIST', status: 'active', expiresAtMs: Date.now() + 86400000, iduIds: ['UF-C1'] }];
+
+  assert.equal(evaluateCollectionEligibility(virgin1, activeCols).eligible, true);
+  assert.equal(evaluateCollectionEligibility(soldPrev, activeCols).code, 'already_sold');
+  assert.equal(evaluateCollectionEligibility(inCol, activeCols).code, 'in_collection');
+  assert.equal(evaluateCollectionEligibility(opondHigh, activeCols).code, 'opond_blocked');
+
+  const inputPool = [soldPrev, virgin1, inCol, opondHigh, virgin2];
+  const snapshot = JSON.stringify(inputPool);
+  const repelled = sortPoolForCollectionBuilder(inputPool, activeCols);
+
+  assert.deepEqual(repelled.map((x) => x.id), ['UF-V1', 'UF-V2', 'UF-S1', 'UF-C1', 'UF-O1']);
+  assert.equal(JSON.stringify(inputPool), snapshot);
+});
+
+test('Piso protegido gradiente por singularidad promedio (20%–80% en terceros) y libre en galería propia del PP', () => {
+  const lowSingThird = [
+    { id: 'T1', ownerId: 'a1', vfUsd: 50, singularity: 0 },
+    { id: 'T2', ownerId: 'a2', vfUsd: 50, singularity: 0 }
+  ];
+  const econLow = computeCollectionEconomics(lowSingThird, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
+  assert.equal(econLow.referenceTotalUsd, 100);
+  assert.equal(econLow.avgSingularity, 0);
+  assert.equal(econLow.floorPct, 0.2);
+  assert.equal(econLow.protectedFloorUsd, 20);
+
+  const midSingThird = [
+    { id: 'T3', ownerId: 'a1', vfUsd: 50, singularity: 0.5 },
+    { id: 'T4', ownerId: 'a2', vfUsd: 50, singularity: 0.5 }
+  ];
+  const econMid = computeCollectionEconomics(midSingThird, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
+  assert.equal(econMid.floorPct, 0.5);
+  assert.equal(econMid.protectedFloorUsd, 50);
+
+  const highSingThird = [
+    { id: 'T5', ownerId: 'a1', vfUsd: 50, singularity: 1 },
+    { id: 'T6', ownerId: 'a2', vfUsd: 50, singularity: 1 }
+  ];
+  const econHigh = computeCollectionEconomics(highSingThird, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
+  assert.equal(econHigh.floorPct, 0.8);
+  assert.equal(econHigh.protectedFloorUsd, 80);
+
+  const ownHigh = [
+    { id: 'P1', isUserUpload: true, vfUsd: 50, singularity: 1 },
+    { id: 'P2', isUserUpload: true, vfUsd: 50, singularity: 1 }
+  ];
+  const econOwn = computeCollectionEconomics(ownHigh, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
+  assert.equal(econOwn.kind, 'CP');
+  assert.equal(econOwn.isOwnGalleryOnly, true);
+  assert.equal(econOwn.floorPct, 0);
+  assert.equal(econOwn.protectedFloorUsd, 0);
+});
+
+test('Regateo compuesto +10%/-10%, bloqueo por piso protegido, liquidación proporcional y notificaciones a todos', () => {
+  globalThis.localStorage = createMemoryStorage();
+  clearCollectionNotifications();
+
+  const stepDown = computeNextNegotiationAmount(100, 'down', { protectedFloorUsd: 80 });
+  assert.equal(stepDown.allowed, true);
+  assert.equal(stepDown.amountUsd, 90);
+
+  const stepUp = computeNextNegotiationAmount(90, 'up', { protectedFloorUsd: 80 });
+  assert.equal(stepUp.allowed, true);
+  assert.equal(stepUp.amountUsd, 99); // compuesto exacto sobre el total previo inmediato (90 * 1.10)
+
+  const stepBlocked = computeNextNegotiationAmount(82, 'down', { protectedFloorUsd: 80 });
+  assert.equal(stepBlocked.allowed, false);
+  assert.equal(stepBlocked.amountUsd, 82);
+
+  const items = [
+    { id: 'UF-A1', ownerId: 'autor-maria', vfUsd: 60, singularity: 0.5, tags: ['perro', 'parque'] },
+    { id: 'UF-A2', ownerId: 'autor-pedro', vfUsd: 40, singularity: 0.5, tags: ['perro', 'salto'] }
+  ];
+
+  const created = createCommercialCollection({
+    title: 'Sesión canina parque',
+    items,
+    sponsorId: 'PP',
+    sponsorName: 'CuradorPP',
+    sponsorOwnerKey: 'self:local',
+    durationDays: 20,
+    licenseType: 'exclusiva',
+    promoteInBillboard: true,
+    curatorFeePct: 10
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.collection.kind, 'CC');
+  assert.ok(created.collection.id.startsWith('CC-CURADO-'));
+  assert.equal(created.collection.protectedFloorUsd, 50);
+
+  // Al crear se notifican PP y autores terceros incluidos
+  const notifsAfterCreate = getCollectionNotifications();
+  assert.ok(notifsAfterCreate.some((n) => n.targetRole === 'PP' && n.collectionId === created.collection.id));
+  assert.ok(notifsAfterCreate.some((n) => n.targetRole === 'AUTHORS' && n.authorOwnerKeys.includes('autor-maria') && n.authorOwnerKeys.includes('autor-pedro')));
+
+  // Oferta -10% -> $90.00
+  const offer1 = submitCollectionOffer(created.collection.id, { buyerName: 'AgenciaX', direction: 'down' });
+  assert.equal(offer1.ok, true);
+  assert.equal(offer1.offeredUsd, 90);
+
+  // PP acepta la oferta -> vende en $90 y liquida proporcionalmente (60% María, 40% Pedro)
+  const settled = respondToCollectionOffer(created.collection.id, { action: 'accept', sponsorName: 'CuradorPP' });
+  assert.equal(settled.ok, true);
+  assert.equal(settled.collection.status, 'sold');
+  assert.equal(settled.settlement.grossUsd, 90);
+  assert.equal(settled.settlement.curatorFeeUsd, 9);
+  assert.ok(settled.settlement.protocolCommissionUsd > 0);
+  const maria = settled.settlement.authorPayouts.find((p) => p.ownerKey === 'autor-maria');
+  const pedro = settled.settlement.authorPayouts.find((p) => p.ownerKey === 'autor-pedro');
+  assert.equal(maria.sharePct, 60);
+  assert.equal(pedro.sharePct, 40);
+  assert.ok(maria.amountUsd > pedro.amountUsd);
+
+  // Feed integrado en notificationsFeed refleja notificaciones de colección
+  const feed = buildNotificationsAndNewsFeed({ profile: 'PP', allItems: items });
+  assert.ok(feed.notifications.some((n) => n.actionType === 'openCollection' && n.collectionId === created.collection.id));
+
+  // Al venderse, loadCommercialCollections marca sold y libera bloqueo de colección activa
+  const reloaded = loadCommercialCollections();
+  assert.equal(reloaded[0].status, 'sold');
+
+  delete globalThis.localStorage;
+});

@@ -59,6 +59,7 @@ export class Canvas {
     this.onBillboardImpression = null;
     this._lastImpressionKey = '';
     this.billboardTimer = null;
+    this.collectionBuilder = null;
 
     this.init();
   }
@@ -82,6 +83,11 @@ export class Canvas {
         this.requestRender();
       }, this.billboardIntervalMs);
     }
+    this.requestRender();
+  }
+
+  setCollectionBuilderState(state = null) {
+    this.collectionBuilder = state?.active ? state : null;
     this.requestRender();
   }
 
@@ -609,6 +615,17 @@ export class Canvas {
       ctx.translate(sx, sy);
       ctx.rotate(isFocal || item.isCommercialSlot ? 0 : (item.rot || 0));
 
+      const cbActive = Boolean(this.collectionBuilder?.active);
+      const cbSelectedIdx = (!item.isCommercialSlot && cbActive && Array.isArray(this.collectionBuilder.selectedIds))
+        ? this.collectionBuilder.selectedIds.indexOf(item.id)
+        : -1;
+      const cbIneligible = (!item.isCommercialSlot && cbActive && this.collectionBuilder.ineligibleIds instanceof Set)
+        ? this.collectionBuilder.ineligibleIds.has(item.id)
+        : false;
+      if (cbIneligible) {
+        ctx.globalAlpha = 0.28;
+      }
+
       if (item.isCommercialSlot) {
         const slide = item.billboardSlide || this.getActiveBillboardSlide();
         const slideImg = slide?.imageUrl ? this.imageCache.get(slide.imageUrl) : null;
@@ -723,9 +740,38 @@ export class Canvas {
 
       ctx.beginPath();
       ctx.roundRect(-halfW, -halfH, w, h, cardRadius);
-      ctx.strokeStyle = frameStyle.stroke;
-      ctx.lineWidth = frameStyle.isColored ? Math.max(1.2, frameStyle.width * 0.65) : frameStyle.width;
+      ctx.strokeStyle = cbSelectedIdx !== -1 ? '#0B57D0' : (cbIneligible ? '#5F6368' : frameStyle.stroke);
+      ctx.lineWidth = cbSelectedIdx !== -1
+        ? 3.2
+        : (frameStyle.isColored ? Math.max(1.2, frameStyle.width * 0.65) : frameStyle.width);
       ctx.stroke();
+
+      if (cbSelectedIdx !== -1 && w > 38) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#0B57D0';
+        ctx.beginPath();
+        ctx.arc(halfW - 14, -halfH + 14, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 10px "Plus Jakarta Sans", -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(cbSelectedIdx + 1), halfW - 14, -halfH + 17.5);
+        ctx.textAlign = 'left';
+      } else if (cbIneligible && w > 64) {
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = '#303134';
+        ctx.beginPath();
+        ctx.roundRect(halfW - 42, -halfH + 7, 36, 16, 8);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 8px "Plus Jakarta Sans", -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Bloq.', halfW - 24, -halfH + 17.5);
+        ctx.textAlign = 'left';
+      }
 
       if (isFocal && w > 115) {
         // Insignia de calidad confiable (HD+ / HD / STD / REG) en esquina superior izquierda del Foco Central
