@@ -583,68 +583,94 @@ export class IntroPresentationPlayer {
     if (!this.root) return;
     const slides = this.getSlides();
     const slide = slides[this.index];
-    const isEco = this.deck === 'economy' || this.deck === 'ponder';
     const canAdminTools = canDownloadIntroSlides();
+    const chapters = [
+      { id: 'intro', label: '1. Inicio' },
+      { id: 'ponder', label: '2. 6D' },
+      { id: 'economy', label: '3. Economía' }
+    ];
     this.root.innerHTML = `
-      <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,780px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:18px 18px 16px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">
+      <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,780px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:16px 18px 14px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">
         <div>
-          <div style="display:flex;gap:5px;margin-bottom:14px;">
+          <div style="display:flex;gap:5px;margin-bottom:10px;">
             ${slides.map((s, i) => `
               <div style="flex:1;height:5px;border-radius:999px;background:${i <= this.index ? slide.accent : '#E8EAED'};transition:background 0.25s;"></div>
             `).join('')}
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #E8EAED;">
-            <div style="font-family:'Outfit',sans-serif;font-weight:700;font-size:1.22rem;letter-spacing:-0.02em;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #E8EAED;">
+            <div style="font-family:'Outfit',sans-serif;font-weight:700;font-size:1.18rem;letter-spacing:-0.02em;">
               <span style="color:#0B57D0;">J</span><span style="color:#D93025;">o</span><span style="color:#F5B400;">u</span><span style="color:#0B57D0;">b</span><span style="color:#137333;">i</span><span style="color:#444746;">Pick</span>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-size:0.74rem;color:#5F6368;font-weight:600;">${slide.step}</span>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
-              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 11px;font-size:0.74rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
+              <span style="font-size:0.72rem;color:#5F6368;font-weight:600;">${slide.step}</span>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.70rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
+              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
             </div>
           </div>
 
-          <div style="display:inline-block;padding:5px 13px;border-radius:999px;background:${slide.badgeBg};color:${slide.accent};font-size:0.68rem;font-weight:700;letter-spacing:0.05em;margin-bottom:14px;">
+          <div style="display:flex;gap:6px;margin-bottom:12px;">
+            ${chapters.map((ch) => {
+              const active = ch.id === this.deck;
+              return `<button type="button" data-intro-chapter="${ch.id}" style="flex:1;padding:5px 6px;border-radius:999px;font-size:0.68rem;font-weight:700;cursor:pointer;${active ? `background:${slide.accent};color:#FFFFFF;border:1px solid ${slide.accent};` : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">${ch.label}</button>`;
+            }).join('')}
+          </div>
+
+          <div style="display:inline-block;padding:5px 13px;border-radius:999px;background:${slide.badgeBg};color:${slide.accent};font-size:0.67rem;font-weight:700;letter-spacing:0.05em;margin-bottom:10px;">
             ${slide.badge}
           </div>
 
-          <h2 style="margin:0 0 10px;font-family:'Outfit',sans-serif;font-size:1.62rem;line-height:1.12;font-weight:800;color:#1F1F1F;white-space:pre-line;">
+          <h2 style="margin:0 0 8px;font-family:'Outfit',sans-serif;font-size:1.54rem;line-height:1.12;font-weight:800;color:#1F1F1F;white-space:pre-line;">
             ${slide.title}
           </h2>
 
-          <p style="margin:0 0 16px;font-size:0.83rem;line-height:1.46;color:#5F6368;">
+          <p style="margin:0 0 13px;font-size:0.81rem;line-height:1.44;color:#5F6368;">
             ${slide.lead}
           </p>
 
-          <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;flex-direction:column;gap:9px;">
             ${slide.highlights.map((h) => `
-              <div style="display:flex;align-items:center;gap:12px;background:#F8F9FA;border:1px solid #DADCE0;border-radius:16px;padding:11px 12px;">
-                ${renderCircularFlatIcon(h.icon, h.color, 38)}
-                <span style="font-size:0.79rem;line-height:1.34;font-weight:600;color:#1F1F1F;">${h.text}</span>
+              <div style="display:flex;align-items:center;gap:11px;background:#F8F9FA;border:1px solid #DADCE0;border-radius:16px;padding:10px 11px;">
+                ${renderCircularFlatIcon(h.icon, h.color, 36)}
+                <span style="font-size:0.78rem;line-height:1.32;font-weight:600;color:#1F1F1F;">${h.text}</span>
               </div>
             `).join('')}
           </div>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+        <div style="display:flex;flex-direction:column;gap:7px;margin-top:12px;">
           ${slide.isFinal ? `
-            ${isEco && this.onOpenEqualizer ? `
-              <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                ${renderInlineIcon('sliders', { size: 14 })}<span>Probar Ecualizador de Valor UF</span>
+            ${this.deck === 'intro' ? `
+              <button type="button" id="intro-start-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;">
+                Explorar JoubiPick →
+              </button>
+              <button type="button" id="intro-next-chapter-btn" data-next-chapter="ponder" style="width:100%;padding:10px 14px;border-radius:999px;border:1px solid #0B57D0;background:#E8F0FE;color:#0B57D0;font-weight:700;font-size:0.80rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                ${renderInlineIcon('layers', { size: 14 })}<span>Conoce más: Ponderaciones 6D ›</span>
+              </button>
+            ` : this.deck === 'ponder' ? `
+              <button type="button" id="intro-next-chapter-btn" data-next-chapter="economy" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.84rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                ${renderInlineIcon('market', { size: 14 })}<span>Conoce más: Núcleo Económico ›</span>
+              </button>
+              <button type="button" id="intro-start-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-weight:600;font-size:0.78rem;cursor:pointer;">
+                Explorar JoubiPick →
               </button>
             ` : `
-              <button type="button" id="intro-start-btn" style="width:100%;padding:12px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.88rem;cursor:pointer;">
+              ${this.onOpenEqualizer ? `
+                <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.85rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                  ${renderInlineIcon('sliders', { size: 14 })}<span>Probar Ecualizador de Valor UF</span>
+                </button>
+              ` : ''}
+              <button type="button" id="intro-start-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-weight:600;font-size:0.78rem;cursor:pointer;">
                 Explorar JoubiPick →
               </button>
             `}
             <div style="display:flex;gap:8px;">
-              <button type="button" id="intro-prev-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.76rem;font-weight:600;cursor:pointer;">‹ Anterior</button>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:9px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.76rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">${renderInlineIcon('share', { size: 13 })}<span>Compartir</span></button>` : ''}
+              <button type="button" id="intro-prev-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.74rem;font-weight:600;cursor:pointer;">‹ Anterior</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.74rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
             </div>
             ${canAdminTools ? `
-              <button type="button" id="intro-export-png-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.74rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                ${renderInlineIcon('download', { size: 13 })}<span>Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)</span>
+              <button type="button" id="intro-export-png-btn" style="width:100%;padding:8px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.72rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                ${renderInlineIcon('download', { size: 12 })}<span>Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)</span>
               </button>
             ` : ''}
           ` : `
@@ -676,6 +702,27 @@ export class IntroPresentationPlayer {
         this.scheduleNext();
       }
     }, { passive: true });
+
+    this.root.querySelectorAll('[data-intro-chapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetDeck = btn.dataset.introChapter;
+        if (!targetDeck || targetDeck === this.deck) return;
+        this.deck = targetDeck;
+        this.index = 0;
+        this.paused = targetDeck !== 'intro';
+        this.renderSlide();
+        this.scheduleNext();
+      });
+    });
+
+    this.root.querySelector('#intro-next-chapter-btn')?.addEventListener('click', (e) => {
+      const nextDeck = e.currentTarget?.dataset?.nextChapter;
+      if (!nextDeck) return;
+      this.deck = nextDeck;
+      this.index = 0;
+      this.paused = true;
+      this.renderSlide();
+    });
 
     this.root.querySelector('#intro-skip-btn')?.addEventListener('click', () => this.close());
     this.root.querySelector('#intro-start-btn')?.addEventListener('click', () => this.close());

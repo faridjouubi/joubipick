@@ -1570,14 +1570,22 @@ export class ModalManager {
     const footer = document.createElement('div');
     footer.className = 'md-footer-links';
     footer.innerHTML = `
-      <button type="button" data-msg="Ayuda y comentarios disponibles en JoubiPick">Ayuda</button>
-      <button type="button" data-msg="Privacidad por diseño: geoExact siempre protegido">Política de Privacidad</button>
-      <button type="button" data-msg="Condiciones del protocolo soberano JoubiPick">Condiciones</button>
+      <button type="button" data-foot-act="guide">Conoce más</button>
+      <button type="button" data-foot-act="auth">Privacidad</button>
+      <button type="button" data-foot-act="about">Condiciones</button>
     `;
     footer.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onShowToast?.(b.dataset.msg);
+        const act = b.dataset.footAct;
+        if (act === 'guide') {
+          this.open('guide');
+        } else if (act === 'auth') {
+          this.authDetailsOpen = true;
+          this.open('auth');
+        } else if (act === 'about') {
+          this.open('about');
+        }
       });
     });
     stack.appendChild(footer);
@@ -2490,6 +2498,15 @@ export class ModalManager {
         <div class="metric-box-pdf">VF: $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
       </div>
 
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button type="button" class="vault-mini-btn secondary" id="btn-6d-learn-eco" style="flex:1;justify-content:center;font-size:0.68rem;">
+          <span class="jp-btn-ic">${this.ic('book', { size: 12 })}<span>¿Cómo se calcula? Conoce más</span></span>
+        </button>
+        <button type="button" class="vault-mini-btn secondary" id="btn-6d-open-eq" style="flex:1;justify-content:center;font-size:0.68rem;">
+          <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simular en Ecualizador</span></span>
+        </button>
+      </div>
+
       ${isAvailable ? (() => {
         const vfVal = Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0);
         const exclLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold || lic.total?.available === false);
@@ -2540,6 +2557,16 @@ export class ModalManager {
     document.getElementById('btn-open-ad-6d')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openAdDetail(item, '6d');
+    });
+    document.getElementById('btn-6d-learn-eco')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyPresentation?.();
+    });
+    document.getElementById('btn-6d-open-eq')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyEqualizer?.();
     });
 
     stack.querySelectorAll('.lic-btn-pdf').forEach((btn) => {
@@ -2599,9 +2626,9 @@ export class ModalManager {
           `;
         }).join('')}
       </div>
-      <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;font-size:0.66rem;color:var(--md-text-secondary);">
+      <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:0.66rem;color:var(--md-text-secondary);">
         <span class="jp-btn-ic">${this.ic('shield', { size: 11 })}<span>&amp; OPOND ético siempre activo</span></span>
-        <span>${compact ? 'Valores IDU intactos' : 'Toca fuera para navegar'}</span>
+        <button type="button" data-ponder-learn="1" style="background:none;border:none;padding:0;color:var(--md-primary);font-family:inherit;font-size:0.68rem;font-weight:700;cursor:pointer;">Conoce más: 6D ›</button>
       </div>
     `;
   }
@@ -2619,6 +2646,11 @@ export class ModalManager {
       e.stopPropagation();
       this.onResetPonderDimensions?.();
       this.render();
+    });
+    container.querySelector('[data-ponder-learn]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenPonderPresentation?.();
     });
   }
 
@@ -2809,8 +2841,17 @@ export class ModalManager {
           </div>
         </div>
 
+        <div class="ad-section">
+          <div class="ad-section-title">5. Conoce más · Presentaciones y Simulador</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-intro" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>1. Inicio · 6 diap.</span></span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-ponder-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-eco-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>3. Núcleo Económico</span></span></button>
+            <button type="button" class="sub-fn-btn primary-md" id="guide-open-equalizer" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Ecualizador UF</span></span></button>
+          </div>
+        </div>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn primary-md" id="guide-open-ponder-slides" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>Diapositivas: Ponderaciones 6D</span></span></button>
           <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
           <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
@@ -2818,10 +2859,25 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('guide-open-intro')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenIntroPresentation?.();
+    });
     document.getElementById('guide-open-ponder-slides')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
       this.onOpenPonderPresentation?.();
+    });
+    document.getElementById('guide-open-eco-slides')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyPresentation?.();
+    });
+    document.getElementById('guide-open-equalizer')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyEqualizer?.();
     });
     document.getElementById('guide-open-about-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2873,6 +2929,15 @@ export class ModalManager {
           </div>
         </div>
 
+        <div class="ad-section">
+          <div class="ad-section-title">Conoce más · Presentaciones y Simulador</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="vault-mini-btn secondary" id="about-play-ponder-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
+            <button type="button" class="vault-mini-btn secondary" id="about-play-eco-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>3. Núcleo Económico</span></span></button>
+            <button type="button" class="vault-mini-btn" id="about-open-eq-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Probar Ecualizador de Valor UF</span></span></button>
+          </div>
+        </div>
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>Ver presentación</span></span></button>
           <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir App</span></span></button>
@@ -2886,6 +2951,21 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('about-play-ponder-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenPonderPresentation?.();
+    });
+    document.getElementById('about-play-eco-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyPresentation?.();
+    });
+    document.getElementById('about-open-eq-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyEqualizer?.();
+    });
     document.getElementById('about-play-intro-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -2968,6 +3048,14 @@ export class ModalManager {
             <div>Retiro mínimo autor: <strong>20 USDT/USDC</strong></div>
             <div>Redes óptimas: <strong>BEP-20 · Polygon · Binance Pay</strong></div>
           </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
+            <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
+              <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Núcleo Económico (7 diap.)</span></span>
+            </button>
+            <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
+              <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Ecualizador de Valor UF</span></span>
+            </button>
+          </div>
         </div>
 
         <div class="ad-section">
@@ -3040,6 +3128,16 @@ export class ModalManager {
         return;
       }
       this.onShowToast?.('Retiro USDT/USDC habilitado para perfiles verificados (mínimo 20 USDT)');
+    });
+    document.getElementById('comm-open-eco-slides')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyPresentation?.();
+    });
+    document.getElementById('comm-open-equalizer')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onOpenEconomyEqualizer?.();
     });
     document.getElementById('comm-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
