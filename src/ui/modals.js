@@ -48,7 +48,9 @@ import {
   getDataTransferPolicy,
   saveDataTransferPolicy,
   getMasterDataCounter,
-  requestDataTransferAuthorization
+  requestDataTransferAuthorization,
+  getTransferButtonState,
+  resolveDataTransferRequest
 } from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon } from './icons.js';
@@ -421,12 +423,13 @@ export class ModalManager {
       actorId: `${this.userProfile}:${this.getProfileDisplayName()}`,
       ufCount: this.state.userUploadCount || 0
     });
+    if (this.activeOverlay === 'vault') this.render();
     if (res.ok) {
       this.onShowToast?.(`Solicitud ${res.requestId || ''} autorizada (${action === 'import' ? 'Importar' : 'Exportar'} AD)`);
       onApproved?.();
       return;
     }
-    this.onShowToast?.(res.reason || 'Solicitud no autorizada por JoubiPick');
+    this.onShowToast?.(res.reason || 'Solicitud por autorizar por JoubiPick');
   }
 
   openProfileUpgrade(targetProfile = 'PE', reason = '') {
@@ -605,11 +608,22 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          ${evaluateFeatureAccess(this.userProfile, 'exportVault').allowed ? `
-            <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;">⬇ Exportar</button>
-            <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;">⬆ Importar</button>
-            <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
-          ` : ''}
+          ${(() => {
+            if (!evaluateFeatureAccess(this.userProfile, 'exportVault').allowed) return '';
+            const actorId = `${this.userProfile}:${this.getProfileDisplayName()}`;
+            const expSt = getTransferButtonState('export', actorId);
+            const impSt = getTransferButtonState('import', actorId);
+            const pendingStyle = 'background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;';
+            return `
+              <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;${expSt.state === 'pending_auth' ? pendingStyle : ''}" title="${expSt.state === 'pending_auth' ? (expSt.remaining ? `Diferida (${expSt.remaining})` : 'Pendiente de autorización') : 'Exportar análisis AD'}">
+                <span class="jp-btn-ic">${this.ic(expSt.state === 'pending_auth' ? 'lock' : 'download', { size: 13 })}<span>${expSt.state === 'pending_auth' ? 'Por autorizar' : 'Exportar'}</span></span>
+              </button>
+              <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;${impSt.state === 'pending_auth' ? pendingStyle : ''}" title="${impSt.state === 'pending_auth' ? (impSt.remaining ? `Diferida (${impSt.remaining})` : 'Pendiente de autorización') : 'Importar análisis AD'}">
+                <span class="jp-btn-ic">${this.ic(impSt.state === 'pending_auth' ? 'lock' : 'upload', { size: 13 })}<span>${impSt.state === 'pending_auth' ? 'Por autorizar' : 'Importar'}</span></span>
+              </button>
+              <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
+            `;
+          })()}
           <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
@@ -3214,13 +3228,24 @@ export class ModalManager {
           ${counter.recentEntries.length === 0 ? `
             <div style="font-size:0.72rem;color:var(--md-text-secondary);">Sin solicitudes registradas todavía.</div>
           ` : `
-            <div style="display:flex;flex-direction:column;gap:4px;max-height:130px;overflow-y:auto;font-size:0.69rem;">
-              ${counter.recentEntries.slice(0, 12).map((e) => `
-                <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;">
-                  <strong>${this.escAttr(e.id)}</strong> · ${e.action === 'import' ? 'Importar' : 'Exportar'} (${e.ufCount} UF) · <strong>${this.escAttr(POLICY_LABELS[e.decision] || e.decision)}</strong>${e.autoBlocked ? ' <span style="color:#A50E0E;">[Auto]</span>' : ''}
-                  <div style="color:var(--md-text-secondary);">${this.escAttr(e.actorId)} · ${this.escAttr(e.reason || '')}</div>
-                </div>
-              `).join('')}
+            <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto;font-size:0.69rem;">
+              ${counter.recentEntries.slice(0, 12).map((e) => {
+                const isPending = (e.decision === TRANSFER_POLICIES.DEFERRED_24H || e.decision === TRANSFER_POLICIES.SUSPENDED) && !e.claimed && !e.resolvedAt;
+                return `
+                  <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                      <span><strong>${this.escAttr(e.id)}</strong> · ${e.action === 'import' ? 'Importar' : 'Exportar'} (${e.ufCount} UF) · <strong>${this.escAttr(POLICY_LABELS[e.decision] || e.decision)}</strong>${e.autoBlocked ? ' <span style="color:#A50E0E;">[Auto]</span>' : ''}</span>
+                      ${isPending && canEdit ? `
+                        <span style="display:inline-flex;gap:4px;">
+                          <button type="button" class="vault-mini-btn" data-gov-approve="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;">Autorizar</button>
+                          <button type="button" class="vault-mini-btn secondary" data-gov-deny="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;color:#A50E0E;">Denegar</button>
+                        </span>
+                      ` : ''}
+                    </div>
+                    <div style="color:var(--md-text-secondary);">${this.escAttr(e.actorId)} · ${this.escAttr(e.reason || '')}</div>
+                  </div>
+                `;
+              }).join('')}
             </div>
           `}
         </div>
@@ -3294,6 +3319,30 @@ export class ModalManager {
       });
       this.onShowToast?.('Política de autorizaciones AD guardada');
       this.render();
+    });
+    stack.querySelectorAll('[data-gov-approve]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!canEditGovernancePolicy()) return;
+        const reqId = btn.dataset.govApprove;
+        const res = resolveDataTransferRequest(reqId, 'authorized');
+        if (res.ok) {
+          this.onShowToast?.(`Solicitud ${reqId} autorizada`);
+          this.render();
+        }
+      });
+    });
+    stack.querySelectorAll('[data-gov-deny]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!canEditGovernancePolicy()) return;
+        const reqId = btn.dataset.govDeny;
+        const res = resolveDataTransferRequest(reqId, 'denied');
+        if (res.ok) {
+          this.onShowToast?.(`Solicitud ${reqId} denegada`);
+          this.render();
+        }
+      });
     });
     document.getElementById('gov-open-intro')?.addEventListener('click', (e) => {
       e.stopPropagation();

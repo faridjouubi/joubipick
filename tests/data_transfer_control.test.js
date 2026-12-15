@@ -14,7 +14,9 @@ import {
   TRANSFER_POLICIES,
   saveDataTransferPolicy,
   requestDataTransferAuthorization,
-  getMasterDataCounter
+  getMasterDataCounter,
+  getTransferButtonState,
+  resolveDataTransferRequest
 } from '../src/services/dataTransferControl.js';
 
 function withMockStorage(fn) {
@@ -112,5 +114,37 @@ test('Contador Maestro y bloqueo automático por alta frecuencia', async () => {
     assert.equal(counter.totalRequests, 4);
     assert.equal(counter.autoBlockedCount, 2);
     assert.equal(counter.totalUfVolume, 80);
+  });
+});
+
+test('Botón Exportar/Importar cambia a "Por autorizar" en diferido/suspendido y vuelve al resolver', async () => {
+  await withMockStorage(async () => {
+    saveDataTransferPolicy({
+      exportPolicy: TRANSFER_POLICIES.DEFERRED_24H,
+      importPolicy: TRANSFER_POLICIES.SUSPENDED,
+      autoBlockEnabled: false
+    });
+
+    const t0 = 1_700_000_000_000;
+    assert.equal(getTransferButtonState('export', 'PE:Ana', t0).state, 'ready');
+    assert.equal(getTransferButtonState('import', 'PE:Ana', t0).state, 'ready');
+
+    const expReq = await requestDataTransferAuthorization({ action: 'export', profile: 'PE', actorId: 'PE:Ana', ufCount: 10, nowMs: t0 });
+    assert.equal(expReq.ok, false);
+    assert.equal(getTransferButtonState('export', 'PE:Ana', t0 + 1000).state, 'pending_auth');
+
+    // Al autorizar el Administrador, vuelve a "Exportar" y el siguiente clic se ejecuta
+    resolveDataTransferRequest(expReq.requestId, 'authorized', t0 + 2000);
+    assert.equal(getTransferButtonState('export', 'PE:Ana', t0 + 2500).state, 'ready');
+    const expAfter = await requestDataTransferAuthorization({ action: 'export', profile: 'PE', actorId: 'PE:Ana', ufCount: 10, nowMs: t0 + 3000 });
+    assert.equal(expAfter.ok, true);
+
+    // En suspendido cambia a "Por autorizar" y al denegar vuelve a "Importar"
+    const impReq = await requestDataTransferAuthorization({ action: 'import', profile: 'PE', actorId: 'PE:Ana', ufCount: 10, nowMs: t0 + 4000 });
+    assert.equal(impReq.ok, false);
+    assert.equal(getTransferButtonState('import', 'PE:Ana', t0 + 4500).state, 'pending_auth');
+
+    resolveDataTransferRequest(impReq.requestId, 'denied', t0 + 5000);
+    assert.equal(getTransferButtonState('import', 'PE:Ana', t0 + 5500).state, 'ready');
   });
 });

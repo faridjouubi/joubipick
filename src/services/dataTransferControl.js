@@ -26,7 +26,8 @@ export const TRANSFER_POLICIES = Object.freeze({
 export const POLICY_LABELS = Object.freeze({
   authorized: 'Autorizado (inmediato)',
   deferred_24h: 'Diferido (24 horas)',
-  suspended: 'Suspendido (paralizado)'
+  suspended: 'Suspendido (paralizado)',
+  denied: 'Denegada'
 });
 
 const DEFAULT_POLICY = Object.freeze({
@@ -201,6 +202,27 @@ export async function requestDataTransferAuthorization({
   const policy = getDataTransferPolicy();
   const log = loadMasterLog();
 
+  // Revisar si el Administrador ya autorizó manualmente una solicitud previa lista para usar
+  const adminApproved = log.find(
+    (e) => e.actorId === cleanActor &&
+      e.action === cleanAction &&
+      e.decision === TRANSFER_POLICIES.AUTHORIZED &&
+      e.resolvedByAdmin &&
+      !e.claimed
+  );
+  if (adminApproved) {
+    adminApproved.claimed = true;
+    adminApproved.claimedAt = nowMs;
+    saveMasterLog(log);
+    return {
+      ok: true,
+      requestId: adminApproved.id,
+      decision: TRANSFER_POLICIES.AUTHORIZED,
+      reason: 'Solicitud autorizada por el Administrador.',
+      source: 'admin_approved'
+    };
+  }
+
   // Revisar si el usuario ya tenía una solicitud DIFERIDA para esta acción cuyo plazo de 24h ya venció
   const readyDeferred = log.find(
     (e) => e.actorId === cleanActor &&
@@ -237,8 +259,28 @@ export async function requestDataTransferAuthorization({
       requestId: pendingDeferred.id,
       decision: TRANSFER_POLICIES.DEFERRED_24H,
       unlockAt: pendingDeferred.unlockAt,
-      reason: `Solicitud ${pendingDeferred.id} diferida: se habilita en ${formatRemainingTime(pendingDeferred.unlockAt, nowMs)}.`,
+      reason: `Solicitud ${pendingDeferred.id} por autorizar (diferida): se habilita en ${formatRemainingTime(pendingDeferred.unlockAt, nowMs)}.`,
       source: 'deferred_waiting'
+    };
+  }
+
+  // Revisar si ya tiene una solicitud SUSPENDIDA pendiente de resolución (evita duplicados)
+  const pendingSuspended = log.find(
+    (e) => e.actorId === cleanActor &&
+      e.action === cleanAction &&
+      e.decision === TRANSFER_POLICIES.SUSPENDED &&
+      !e.claimed &&
+      !e.resolvedAt
+  );
+  if (pendingSuspended) {
+    return {
+      ok: false,
+      requestId: pendingSuspended.id,
+      decision: TRANSFER_POLICIES.SUSPENDED,
+      unlockAt: null,
+      autoBlocked: Boolean(pendingSuspended.autoBlocked),
+      reason: `Solicitud ${pendingSuspended.id} por autorizar (suspendida): pendiente de decisión del Administrador.`,
+      source: 'suspended_waiting'
     };
   }
 
@@ -296,4 +338,79 @@ export async function requestDataTransferAuthorization({
     reason,
     source: 'local_v1'
   };
+}
+
+/**
+ * Devuelve el estado visual del botón Exportar/Importar para un actor y acción:
+ *  - 'ready'        → muestra el botón normal ("Exportar" / "Importar")
+ *  - 'pending_auth' → muestra "Por autorizar" (solicitud diferida aún en espera o suspendida sin resolver)
+ */
+export function getTransferButtonState(action = 'export', actorId = 'local_actor', nowMs = Date.now()) {
+  const cleanAction = action === 'import' ? 'import' : 'export';
+  const cleanActor = String(actorId || 'local_actor');
+  const log = loadMasterLog();
+
+  const pendingDeferred = log.find(
+    (e) => e.actorId === cleanActor &&
+      e.action === cleanAction &&
+      e.decision === TRANSFER_POLICIES.DEFERRED_24H &&
+      !e.claimed &&
+      Number(e.unlockAt || 0) > nowMs
+  );
+  if (pendingDeferred) {
+    return {
+      state: 'pending_auth',
+      requestId: pendingDeferred.id,
+      decision: TRANSFER_POLICIES.DEFERRED_24H,
+      unlockAt: pendingDeferred.unlockAt,
+      remaining: formatRemainingTime(pendingDeferred.unlockAt, nowMs)
+    };
+  }
+
+  const pendingSuspended = log.find(
+    (e) => e.actorId === cleanActor &&
+      e.action === cleanAction &&
+      e.decision === TRANSFER_POLICIES.SUSPENDED &&
+      !e.claimed &&
+      !e.resolvedAt
+  );
+  if (pendingSuspended) {
+    return {
+      state: 'pending_auth',
+      requestId: pendingSuspended.id,
+      decision: TRANSFER_POLICIES.SUSPENDED,
+      unlockAt: null,
+      remaining: null
+    };
+  }
+
+  return { state: 'ready', requestId: null, decision: null, unlockAt: null, remaining: null };
+}
+
+/**
+ * Permite al Administrador (o Auditor en modo edición) autorizar o denegar
+ * una solicitud pendiente, devolviendo el botón del usuario a Exportar / Importar.
+ */
+export function resolveDataTransferRequest(requestId, resolution = 'authorized', nowMs = Date.now()) {
+  const log = loadMasterLog();
+  const entry = log.find((e) => e.id === requestId);
+  if (!entry) return { ok: false, error: 'Solicitud no encontrada.' };
+
+  if (resolution === 'authorized') {
+    entry.decision = TRANSFER_POLICIES.AUTHORIZED;
+    entry.resolvedByAdmin = true;
+    entry.resolvedAt = nowMs;
+    entry.claimed = false;
+    entry.unlockAt = null;
+    entry.reason = 'Autorizada por el Administrador.';
+  } else {
+    entry.decision = 'denied';
+    entry.resolvedByAdmin = true;
+    entry.resolvedAt = nowMs;
+    entry.claimed = true;
+    entry.unlockAt = null;
+    entry.reason = 'Denegada por el Administrador.';
+  }
+  saveMasterLog(log);
+  return { ok: true, entry };
 }
