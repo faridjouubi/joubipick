@@ -65,7 +65,8 @@ import {
   loadCommercialCollections,
   evaluateCollectionEligibility,
   sortPoolForCollectionBuilder,
-  computeCollectionEconomics
+  computeCollectionEconomics,
+  buildActiveCollectionIndex
 } from './services/collectionsEngine.js';
 import { DIMENSION_META } from './ui/icons.js';
 import { ApiService } from './services/api.js';
@@ -125,10 +126,16 @@ const shareAppFabEl = document.getElementById('share-app-fab');
 const ponderFabStackEl = document.getElementById('ponder-fab-stack');
 const notifFabEl = document.getElementById('notif-fab');
 const notifFabBadgeEl = document.getElementById('notif-fab-badge');
+const collectionsFabEl = document.getElementById('collections-fab');
+const collectionsFabBadgeEl = document.getElementById('collections-fab-badge');
 const collectionBuilderBarEl = document.getElementById('collection-builder-bar');
 const cbSummaryTextEl = document.getElementById('cb-summary-text');
 const cbPublishBtnEl = document.getElementById('cb-publish-btn');
 const cbCancelBtnEl = document.getElementById('cb-cancel-btn');
+const collectionFocusBarEl = document.getElementById('collection-focus-bar');
+const cfSummaryTextEl = document.getElementById('cf-summary-text');
+const cfOfferBtnEl = document.getElementById('cf-offer-btn');
+const cfExitBtnEl = document.getElementById('cf-exit-btn');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -221,6 +228,7 @@ let lastSelectedMosaicItem = null;
 let uiComponentsReady = false;
 let collectionBuilderActive = false;
 let collectionSelectedIds = [];
+let focusedCollectionId = null;
 
 function base64UrlEncodeUtf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -792,6 +800,27 @@ function matchesLocationLevel(idu, loc, level) {
 
 function getFilterResult() {
   const fullUniverse = getFullVisualUniverse();
+  if (focusedCollectionId) {
+    const col = loadCommercialCollections().find((c) => c?.id === focusedCollectionId);
+    if (col && Array.isArray(col.iduIds) && col.iduIds.length > 0) {
+      const byId = new Map();
+      for (const it of [...fullUniverse, ...baseCatalog]) {
+        if (it?.id && !isSvgPlaceholderThumbnail(it) && !byId.has(it.id)) {
+          byId.set(it.id, it);
+        }
+      }
+      const colItems = col.iduIds.map((id) => byId.get(id)).filter(Boolean);
+      if (colItems.length > 0) {
+        lastMatchedPool = colItems;
+        return {
+          items: buildDeskGridFromPool(colItems, null),
+          matchedCount: colItems.length,
+          broadenedLabel: null
+        };
+      }
+    }
+    focusedCollectionId = null;
+  }
   const activePool = getActiveBasePool();
   const strictCollection = Boolean(onlyMyGallery || sharedCpSpec);
   const localMatched = activePool.filter(matchesBaseCriteria);
@@ -1588,12 +1617,24 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
   },
   onStartCollectionBuilder: () => {
+    focusedCollectionId = null;
     collectionBuilderActive = true;
     collectionSelectedIds = [];
     refreshCanvas();
     canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
     syncCollectionBuilderUi();
     showToast('Modo CP/CC: solo UF vírgenes al centro (ya vendidas expulsadas y bloqueadas)');
+  },
+  onFocusCollectionInMosaic: (colId) => {
+    if (!colId) return;
+    collectionBuilderActive = false;
+    collectionSelectedIds = [];
+    focusedCollectionId = colId;
+    modals.close();
+    canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+    refreshCanvas();
+    syncCollectionBuilderUi();
+    showToast('Mostrando UF de la colección en el mosaico · Toca cualquiera para abrir su Ficha 6D');
   },
   onExitCollectionBuilder: () => {
     collectionBuilderActive = false;
@@ -1847,15 +1888,27 @@ function syncCameraFabPosition() {
 
 function syncAtlasFabVisibility() {
   if (!atlasFabEl || !uiComponentsReady) return;
-  // Siempre visibles en cualquier vista del mosaico; se ocultan si Atlas, splash o constructor CP/CC está activo
-  const hide = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
-  atlasFabEl.classList.toggle('is-hidden', hide);
-  if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hide);
-  if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hide);
+  const baseBlocked = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
+  const hideTopFabs = baseBlocked || Boolean(focusedCollectionId);
+  atlasFabEl.classList.toggle('is-hidden', hideTopFabs);
+  if (cameraFabEl) cameraFabEl.classList.toggle('is-hidden', hideTopFabs);
+  if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hideTopFabs);
+  if (collectionsFabEl) {
+    collectionsFabEl.classList.toggle('is-hidden', baseBlocked);
+    if (collectionsFabBadgeEl) {
+      const activeColsCount = loadCommercialCollections().filter((c) => c && c.status === 'active').length;
+      if (activeColsCount > 0) {
+        collectionsFabBadgeEl.textContent = activeColsCount > 9 ? '9+' : String(activeColsCount);
+        collectionsFabBadgeEl.style.display = 'inline-block';
+      } else {
+        collectionsFabBadgeEl.style.display = 'none';
+      }
+    }
+  }
   if (ponderFabStackEl) {
     const hasSearchInput = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
     const modalBlocksPonder = modals.isOpen() && modals.activeOverlay !== 'pick';
-    ponderFabStackEl.classList.toggle('is-hidden', hide || !hasSearchInput || modalBlocksPonder);
+    ponderFabStackEl.classList.toggle('is-hidden', baseBlocked || !hasSearchInput || modalBlocksPonder);
     ponderFabStackEl.querySelectorAll('[data-fab-dim]').forEach((btn) => {
       const dimKey = btn.dataset.fabDim;
       const isOn = activePonderDimensions.has(dimKey);
@@ -1874,7 +1927,7 @@ function syncAtlasFabVisibility() {
       ufiGlobalStats,
       defaultAtlasEvents: atlasEvents
     });
-    const showNotifFab = !hide && feed.totalUnread > 0;
+    const showNotifFab = !hideTopFabs && feed.totalUnread > 0;
     notifFabEl.classList.toggle('is-hidden', !showNotifFab);
     if (notifFabBadgeEl) {
       if (feed.totalUnread > 0) {
@@ -2156,6 +2209,15 @@ function refreshStorageStats() {
 function refreshCanvas() {
   pruneSavedCpIds();
   refreshStorageStats();
+  const activeCols = loadCommercialCollections();
+  canvas.setActiveCollectionMap(buildActiveCollectionIndex(activeCols));
+  if (collectionFocusBarEl) {
+    const focusedCol = focusedCollectionId ? activeCols.find((c) => c?.id === focusedCollectionId) : null;
+    collectionFocusBarEl.classList.toggle('is-hidden', !focusedCol || collectionBuilderActive);
+    if (focusedCol && cfSummaryTextEl) {
+      cfSummaryTextEl.textContent = `${focusedCol.kind} · ${focusedCol.title} · ${focusedCol.iduIds?.length || 0} UF · $${Number(focusedCol.currentPriceUsd || 0).toFixed(2)} USD`;
+    }
+  }
   const filterRes = getFilterResult();
   const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
@@ -2200,6 +2262,9 @@ function refreshCanvas() {
 function resetHomeView() {
   mapExplorer.close();
   modals.close();
+  collectionBuilderActive = false;
+  collectionSelectedIds = [];
+  focusedCollectionId = null;
   selectedTerms = [];
   activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
   textQuery = '';
@@ -2307,6 +2372,23 @@ notifFabEl?.addEventListener('click', (e) => {
   mapExplorer.close();
   if (modals.activeOverlay === 'notifCenter') modals.close();
   else modals.open('notifCenter');
+  syncAtlasFabVisibility();
+});
+collectionsFabEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mapExplorer.close();
+  if (modals.activeOverlay === 'collections') modals.close();
+  else modals.openCollections();
+  syncAtlasFabVisibility();
+});
+cfOfferBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (focusedCollectionId) modals.openCollectionDetail(focusedCollectionId);
+});
+cfExitBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  focusedCollectionId = null;
+  refreshCanvas();
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {

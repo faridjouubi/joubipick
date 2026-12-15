@@ -136,6 +136,33 @@ export function findActiveCollectionForItem(itemId, collections = null, nowMs = 
 }
 
 /**
+ * Construye un índice rápido itemId -> resumen de colección activa (CP/CC)
+ * para mostrar sellos en el mosaico y en Listado AD.
+ */
+export function buildActiveCollectionIndex(collections = null, nowMs = Date.now()) {
+  const map = new Map();
+  const list = Array.isArray(collections) ? collections : loadCommercialCollections(nowMs);
+  for (const col of list) {
+    if (!col || col.status !== 'active') continue;
+    if (Number(col.expiresAtMs || 0) > 0 && Number(col.expiresAtMs) <= nowMs) continue;
+    const summary = {
+      id: col.id,
+      kind: col.kind,
+      title: col.title || col.id,
+      currentPriceUsd: Number(col.currentPriceUsd || col.referenceTotalUsd || 0),
+      referenceTotalUsd: Number(col.referenceTotalUsd || 0),
+      status: col.status
+    };
+    for (const iduId of (Array.isArray(col.iduIds) ? col.iduIds : [])) {
+      if (iduId && !map.has(iduId)) {
+        map.set(iduId, summary);
+      }
+    }
+  }
+  return map;
+}
+
+/**
  * Evalúa si una UF es elegible para formar parte de una nueva colección CP o CC.
  */
 export function evaluateCollectionEligibility(item, activeCollections = [], nowMs = Date.now()) {

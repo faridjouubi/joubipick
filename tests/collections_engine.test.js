@@ -10,6 +10,7 @@ import {
   submitCollectionOffer,
   respondToCollectionOffer,
   loadCommercialCollections,
+  buildActiveCollectionIndex,
   getCollectionNotifications,
   clearCollectionNotifications
 } from '../src/services/collectionsEngine.js';
@@ -180,6 +181,50 @@ test('Regateo compuesto +10%/-10%, bloqueo por piso protegido, liquidación prop
   // Al venderse, loadCommercialCollections marca sold y libera bloqueo de colección activa
   const reloaded = loadCommercialCollections();
   assert.equal(reloaded[0].status, 'sold');
+  assert.equal(buildActiveCollectionIndex(reloaded).size, 0);
 
   delete globalThis.localStorage;
+});
+
+test('buildActiveCollectionIndex indexa UFs de colecciones activas y omite vendidas/expiradas', () => {
+  const now = 1_700_000_000_000;
+  const cols = [
+    {
+      id: 'CP-PP-ACT',
+      kind: 'CP',
+      title: 'Lote activo',
+      status: 'active',
+      currentPriceUsd: 45,
+      referenceTotalUsd: 50,
+      expiresAtMs: now + 86400000,
+      iduIds: ['UF-1', 'UF-2']
+    },
+    {
+      id: 'CC-PP-SOLD',
+      kind: 'CC',
+      title: 'Lote vendido',
+      status: 'sold',
+      currentPriceUsd: 90,
+      referenceTotalUsd: 100,
+      expiresAtMs: now + 86400000,
+      iduIds: ['UF-3']
+    },
+    {
+      id: 'CP-PP-EXP',
+      kind: 'CP',
+      title: 'Lote vencido',
+      status: 'active',
+      currentPriceUsd: 20,
+      referenceTotalUsd: 20,
+      expiresAtMs: now - 1000,
+      iduIds: ['UF-4']
+    }
+  ];
+  const idx = buildActiveCollectionIndex(cols, now);
+  assert.equal(idx.size, 2);
+  assert.equal(idx.get('UF-1').id, 'CP-PP-ACT');
+  assert.equal(idx.get('UF-1').kind, 'CP');
+  assert.equal(idx.get('UF-2').currentPriceUsd, 45);
+  assert.equal(idx.has('UF-3'), false);
+  assert.equal(idx.has('UF-4'), false);
 });

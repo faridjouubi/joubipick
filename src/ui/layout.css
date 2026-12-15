@@ -360,6 +360,18 @@ body {
   background: #B3261E;
 }
 
+.collections-fab {
+  top: auto;
+  bottom: 12px;
+  left: 12px;
+  background: #007B83;
+  cursor: pointer;
+}
+
+.collections-fab:hover {
+  background: #006369;
+}
+
 .ponder-fab-badge {
   position: absolute;
   top: -5px;

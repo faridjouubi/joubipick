@@ -67,7 +67,8 @@ import {
   submitCollectionOffer,
   respondToCollectionOffer,
   completeCollectionSale,
-  findActiveCollectionForItem
+  findActiveCollectionForItem,
+  buildActiveCollectionIndex
 } from '../services/collectionsEngine.js';
 
 export class ModalManager {
@@ -127,6 +128,7 @@ export class ModalManager {
     onStartCollectionBuilder,
     onExitCollectionBuilder,
     onCollectionsUpdated,
+    onFocusCollectionInMosaic,
     adAccessPoints = null
   }) {
     this.floatingLayer = floatingLayer;
@@ -185,6 +187,7 @@ export class ModalManager {
     this.onStartCollectionBuilder = onStartCollectionBuilder;
     this.onExitCollectionBuilder = onExitCollectionBuilder;
     this.onCollectionsUpdated = onCollectionsUpdated;
+    this.onFocusCollectionInMosaic = onFocusCollectionInMosaic;
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
     this.catalogKindFilter = 'Todos';
@@ -204,6 +207,8 @@ export class ModalManager {
     this.aiHubTagScope = 'user';
     this.activeCollectionId = null;
     this.pendingCollectionItems = [];
+    this.collectionsFilter = 'all';
+    this.collectionsVisibleCount = 20;
     this.pickScrollTop = 0;
     this.currentCardItem = null;
     this.sharePayload = null;
@@ -792,6 +797,7 @@ export class ModalManager {
       const adFilter = ['all', 'ai', 'pending', 'low', 'opond'].includes(this.aiHubAdFilter) ? this.aiHubAdFilter : 'all';
       const filteredItems = filterAiHubAdItems(userItems, adFilter);
       const showAuditChips = hasAuditAccess || adFilter === 'low' || adFilter === 'opond';
+      const activeColMap = buildActiveCollectionIndex(loadCommercialCollections());
 
       tabBodyHtml = `
         <div class="tag-cloud" style="gap:5px;">
@@ -819,6 +825,7 @@ export class ModalManager {
             const hasAi = Boolean(it.sourceMetadata?.aiAnalyzedAt);
             const opondVal = Number(it.dimensions?.control ?? it.dimensions?.opond ?? 0);
             const hasOpond = opondVal > 0 || Boolean(it.sourceMetadata?.aiPrivacy?.contiene_menor) || Boolean(it.sourceMetadata?.aiPrivacy?.es_documento_sensible);
+            const colInfo = activeColMap.get(it.id);
             return `
               <div class="vault-item-row">
                 <img class="vault-item-thumb" src="${it.thumbnailUrl || it.mediaUrl || ''}" alt="${this.escAttr(it.title || 'UF')}" />
@@ -827,6 +834,7 @@ export class ModalManager {
                   <div class="vault-item-sub">IDU: ${this.escAttr(it.id)} · Ω ${Number(it.omega ?? 0).toFixed(2)} · VF $${Number(it.vfUsd ?? 0).toFixed(2)}</div>
                   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
                     <span class="aihub-badge ${hasAi ? 'is-ai' : 'is-local'}">${hasAi ? 'Gemini IA' : 'Local'}</span>
+                    ${colInfo ? `<button type="button" class="col-pill ${colInfo.kind === 'CC' ? 'is-cc' : 'is-cp'}" data-aihub-open-col="${this.escAttr(colInfo.id)}" style="border:none;cursor:pointer;">${colInfo.kind}</button>` : ''}
                     ${hasOpond ? '<span class="aihub-badge is-opond">OPOND</span>' : ''}
                     <span style="font-size:0.66rem;color:var(--md-text-secondary);">${totalTerms}/180 términos</span>
                   </div>
@@ -1023,6 +1031,12 @@ export class ModalManager {
         e.stopPropagation();
         const found = userItems.find((x) => x.id === btn.dataset.aihubRunAi);
         if (found) this.onAnalyzeItemWithAi?.(found);
+      });
+    });
+    stack.querySelectorAll('[data-aihub-open-col]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (btn.dataset.aihubOpenCol) this.openCollectionDetail(btn.dataset.aihubOpenCol);
       });
     });
 
@@ -4281,7 +4295,7 @@ export class ModalManager {
   }
 
   renderCollectionsOverlay() {
-    const list = loadCommercialCollections();
+    const allCols = loadCommercialCollections();
     const canCreate = evaluateFeatureAccess(this.userProfile, 'createCollections').allowed;
     const liveThumbById = new Map();
     for (const it of (this.state.allItems || [])) {
@@ -4289,62 +4303,85 @@ export class ModalManager {
       if (it?.id && u) liveThumbById.set(it.id, u);
     }
 
+    const filterKey = ['all', 'active', 'CP', 'CC'].includes(this.collectionsFilter) ? this.collectionsFilter : 'all';
+    const filteredCols = allCols.filter((c) => {
+      if (!c) return false;
+      if (filterKey === 'active') return c.status === 'active';
+      if (filterKey === 'CP') return c.kind === 'CP';
+      if (filterKey === 'CC') return c.kind === 'CC';
+      return true;
+    });
+    const activeCount = allCols.filter((c) => c && c.status === 'active').length;
+    const cpCount = allCols.filter((c) => c && c.kind === 'CP').length;
+    const ccCount = allCols.filter((c) => c && c.kind === 'CC').length;
+
+    const renderCollectionCardHtml = (col) => {
+      const firstSnap = (col.itemSnapshots || [])[0] || null;
+      const thumbSrc = (firstSnap && (liveThumbById.get(firstSnap.id) || firstSnap.thumbnailUrl)) || '';
+      const daysLeft = col.status === 'active'
+        ? Math.max(0, Math.ceil((Number(col.expiresAtMs || 0) - Date.now()) / 86400000))
+        : 0;
+      const kindBadge = col.kind === 'CC' ? 'is-cc' : 'is-cp';
+      const statusText = col.status === 'sold'
+        ? 'Vendida'
+        : (col.status === 'expired' ? 'Vencida' : `${daysLeft}d`);
+      const detailLine = col.description
+        ? col.description
+        : `${col.iduIds?.length || 0} UF vírgenes · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${(col.topKeywords || []).slice(0, 3).join(', ') || col.id}`;
+      const hasOffer = Boolean(col.negotiation?.pendingOffer);
+
+      return `
+        <div class="vault-item-row col-stream-card" data-col-focus="${this.escAttr(col.id)}" role="button" tabindex="0">
+          ${thumbSrc
+            ? `<img class="vault-item-thumb" src="${thumbSrc}" alt="${this.escAttr(col.title)}" />`
+            : `<div class="vault-item-thumb" style="display:flex;align-items:center;justify-content:center;background:#E8F0FE;color:#0B57D0;font-weight:700;font-size:0.74rem;">${col.kind}</div>`}
+          <div class="vault-item-meta">
+            <div class="vault-item-title">${this.escAttr(col.title)}</div>
+            <div class="vault-item-sub">${this.escAttr(detailLine)}</div>
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
+              <span class="col-pill ${kindBadge}">${col.kind} · ${col.iduIds?.length || 0} UF</span>
+              <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">${statusText}</span>
+              <strong style="font-size:0.70rem;color:#0B57D0;">$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong>
+              ${hasOffer ? '<span class="col-pill is-expired">Oferta activa</span>' : ''}
+            </div>
+          </div>
+          <div class="vault-item-btns">
+            <button type="button" class="vault-mini-btn" data-col-focus-btn="${this.escAttr(col.id)}">En mosaico</button>
+            <button type="button" class="vault-mini-btn secondary" data-col-open="${this.escAttr(col.id)}">Mesa oferta</button>
+          </div>
+        </div>
+      `;
+    };
+
+    const visibleSlice = filteredCols.slice(0, this.collectionsVisibleCount);
+
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Colecciones Comerciales · CP y CC</span></span></div>
-        <div class="auth-title">Conjuntos Fotográficos UFI</div>
-        <div style="font-size:0.72rem;color:var(--md-text-secondary);line-height:1.4;">
-          Lotes curados de UF 100% vírgenes agrupados por operadores <strong>PP</strong> con precio referencial y negociación transparente <strong>+10% / −10%</strong>.
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Catálogo continuo · CP y CC (${allCols.length})</span></span></div>
+        <div class="auth-title">Colecciones Comerciales UFI</div>
+        <div style="font-size:0.71rem;color:var(--md-text-secondary);line-height:1.38;">
+          Toca cualquier tarjeta para cargar sus UF/AD en el mosaico, revisar sus fichas y ofertar <strong>+10% / −10%</strong>.
         </div>
 
         <button type="button" class="sub-fn-btn ${canCreate ? 'primary-md' : 'tonal-md'}" id="cols-new-btn" style="justify-content:center;">
           <span class="jp-btn-ic">${this.ic(canCreate ? 'layers' : 'lock', { size: 14 })}<span>${canCreate ? 'Crear / patrocinar CP o CC en el mosaico' : 'Crear CP / CC (exclusivo PP)'}</span></span>
         </button>
 
-        <div class="vault-list" style="max-height:310px;">
-          ${list.length === 0 ? `
+        <div class="tag-cloud" style="gap:5px;">
+          <button type="button" class="pick-chip ${filterKey === 'all' ? 'active' : ''}" data-cols-filter="all">Todas (${allCols.length})</button>
+          <button type="button" class="pick-chip ${filterKey === 'active' ? 'active' : ''}" data-cols-filter="active">Activas (${activeCount})</button>
+          <button type="button" class="pick-chip ${filterKey === 'CP' ? 'active' : ''}" data-cols-filter="CP">CP (${cpCount})</button>
+          <button type="button" class="pick-chip ${filterKey === 'CC' ? 'active' : ''}" data-cols-filter="CC">CC (${ccCount})</button>
+        </div>
+
+        <div class="vault-list col-infinite-list" id="cols-infinite-list">
+          ${filteredCols.length === 0 ? `
             <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:14px;text-align:center;background:#F8F9FA;border-radius:12px;">
-              Aún no hay colecciones CP o CC publicadas.<br/>Los operadores verificados <strong>PP</strong> pueden seleccionar UF vírgenes en el mosaico para crear conjuntos comerciales.
+              Aún no hay colecciones en este filtro.<br/>Los operadores verificados <strong>PP</strong> pueden seleccionar UF vírgenes en el mosaico para publicar conjuntos comerciales.
             </div>
-          ` : list.map((col) => {
-            const thumbs = (col.itemSnapshots || []).slice(0, 5);
-            const daysLeft = col.status === 'active'
-              ? Math.max(0, Math.ceil((Number(col.expiresAtMs || 0) - Date.now()) / 86400000))
-              : 0;
-            const kindBadge = col.kind === 'CC' ? 'is-cc' : 'is-cp';
-            const statusPill = col.status === 'sold'
-              ? '<span class="col-pill is-sold">Vendida</span>'
-              : (col.status === 'expired' ? '<span class="col-pill is-expired">Vencida</span>' : `<span class="col-pill">${daysLeft}d rest.</span>`);
-            const floorText = col.hasThirdPartyItems
-              ? `Piso ${Math.round(Number(col.floorPct || 0) * 100)}% ($${Number(col.protectedFloorUsd || 0).toFixed(2)})`
-              : 'Sin piso (propia)';
-            return `
-              <div class="col-card">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                  <span class="col-pill ${kindBadge}">${col.kind === 'CC' ? 'CC Colectiva' : (col.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero')}</span>
-                  ${statusPill}
-                </div>
-                <div style="font-size:0.8rem;font-weight:700;color:var(--md-text-primary);">${this.escAttr(col.title)}</div>
-                <div style="font-size:0.68rem;color:var(--md-text-secondary);">
-                  ${this.escAttr(col.id)} · ${col.iduIds?.length || 0} UF · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${floorText}
-                </div>
-                <div class="col-thumb-strip">
-                  ${thumbs.map((s) => {
-                    const src = liveThumbById.get(s.id) || s.thumbnailUrl || '';
-                    return src ? `<img class="col-thumb-mini" src="${src}" alt="${this.escAttr(s.title)}" />` : '';
-                  }).join('')}
-                </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <div style="font-size:0.72rem;font-weight:700;color:#0B57D0;">
-                    Actual: $${Number(col.currentPriceUsd || 0).toFixed(2)} <span style="font-weight:500;color:var(--md-text-secondary);">(Ref $${Number(col.referenceTotalUsd || 0).toFixed(2)})</span>
-                  </div>
-                  <button type="button" class="vault-mini-btn" data-col-open="${this.escAttr(col.id)}">Ver y ofertar</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
+          ` : visibleSlice.map(renderCollectionCardHtml).join('')}
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
@@ -4356,6 +4393,55 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    const bindCollectionListEvents = (rootEl) => {
+      rootEl.querySelectorAll('[data-col-open]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openCollectionDetail(btn.dataset.colOpen);
+        });
+      });
+      rootEl.querySelectorAll('[data-col-focus-btn]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (btn.dataset.colFocusBtn) this.onFocusCollectionInMosaic?.(btn.dataset.colFocusBtn);
+        });
+      });
+      rootEl.querySelectorAll('[data-col-focus]').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (row.dataset.colFocus) this.onFocusCollectionInMosaic?.(row.dataset.colFocus);
+        });
+      });
+    };
+
+    const listEl = stack.querySelector('#cols-infinite-list');
+    if (listEl) {
+      bindCollectionListEvents(listEl);
+      listEl.addEventListener('scroll', () => {
+        if (this.collectionsVisibleCount >= filteredCols.length) return;
+        if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 60) {
+          const prevCount = this.collectionsVisibleCount;
+          this.collectionsVisibleCount = Math.min(filteredCols.length, prevCount + 20);
+          const nextItems = filteredCols.slice(prevCount, this.collectionsVisibleCount);
+          if (nextItems.length > 0) {
+            const temp = document.createElement('div');
+            temp.innerHTML = nextItems.map(renderCollectionCardHtml).join('');
+            bindCollectionListEvents(temp);
+            while (temp.firstChild) listEl.appendChild(temp.firstChild);
+          }
+        }
+      });
+    }
+
+    stack.querySelectorAll('[data-cols-filter]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.collectionsFilter = btn.dataset.colsFilter || 'all';
+        this.collectionsVisibleCount = 20;
+        this.render();
+      });
+    });
+
     document.getElementById('cols-new-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canCreate) {
@@ -4364,12 +4450,6 @@ export class ModalManager {
       }
       this.close();
       this.onStartCollectionBuilder?.();
-    });
-    stack.querySelectorAll('[data-col-open]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openCollectionDetail(btn.dataset.colOpen);
-      });
     });
     document.getElementById('cols-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4676,6 +4756,10 @@ export class ModalManager {
           </div>
         </div>
 
+        <button type="button" class="sub-fn-btn tonal-md" id="col-view-mosaic" style="justify-content:center;">
+          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver conjunto en el mosaico (${col.iduIds?.length || 0} UF)</span></span>
+        </button>
+
         <div style="display:flex;gap:6px;justify-content:space-between;">
           <button type="button" class="sub-fn-btn" id="col-back-list" style="width:auto;padding:8px 12px;">Todas las colecciones</button>
           <button type="button" class="sub-fn-btn" id="col-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
@@ -4751,6 +4835,10 @@ export class ModalManager {
       refreshAfterAction();
     });
 
+    document.getElementById('col-view-mosaic')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onFocusCollectionInMosaic?.(col.id);
+    });
     document.getElementById('col-back-list')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openCollections();

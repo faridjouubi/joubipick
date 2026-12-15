@@ -60,6 +60,7 @@ export class Canvas {
     this._lastImpressionKey = '';
     this.billboardTimer = null;
     this.collectionBuilder = null;
+    this.activeCollectionByItemId = new Map();
 
     this.init();
   }
@@ -88,6 +89,11 @@ export class Canvas {
 
   setCollectionBuilderState(state = null) {
     this.collectionBuilder = state?.active ? state : null;
+    this.requestRender();
+  }
+
+  setActiveCollectionMap(map) {
+    this.activeCollectionByItemId = map instanceof Map ? map : new Map();
     this.requestRender();
   }
 
@@ -799,6 +805,27 @@ export class Canvas {
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 11px "Plus Jakarta Sans", -apple-system, sans-serif';
         this.drawFittedText(item.title || item.id, -halfW + 12, halfH - 12, w - 24);
+      }
+
+      const colBadge = !cbActive ? this.activeCollectionByItemId.get(item.id) : null;
+      if (colBadge && (isFocal ? w > 115 : w > 46)) {
+        const badgeBg = colBadge.kind === 'CC' ? '#007B83' : '#0B57D0';
+        const colLabel = isFocal
+          ? `${colBadge.kind} · $${Number(colBadge.currentPriceUsd || 0).toFixed(0)}`
+          : colBadge.kind;
+        ctx.font = '700 8.5px "Plus Jakarta Sans", -apple-system, sans-serif';
+        const pillW = Math.min(w - 10, ctx.measureText(colLabel).width + 11);
+        const pillX = isFocal ? (-halfW + 9) : (-halfW + 5);
+        const pillY = isFocal ? (-halfH + 31) : (halfH - 19);
+        ctx.fillStyle = badgeBg;
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, 15, 7.5);
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(colLabel, pillX + 5.5, pillY + 10.5);
       }
 
       ctx.restore();
