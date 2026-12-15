@@ -53,6 +53,7 @@ import {
   downloadAllEconomySlidesPng
 } from './ui/introPresentation.js';
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
+import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
 import { ApiService } from './services/api.js';
 import {
   VAULT_FOLDER_NAME,
@@ -108,6 +109,8 @@ const cameraFabEl = document.getElementById('camera-fab');
 const shareAppFabEl = document.getElementById('share-app-fab');
 const ponderFabEl = document.getElementById('ponder-fab');
 const ponderFabBadgeEl = document.getElementById('ponder-fab-badge');
+const notifFabEl = document.getElementById('notif-fab');
+const notifFabBadgeEl = document.getElementById('notif-fab-badge');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -1381,7 +1384,11 @@ const modals = new ModalManager({
     const t = findTileNearCenter(nextItem.id);
     if (t) canvas.focusOn(t);
   },
-  onBillboardConfigChange: () => syncBillboardSlides(),
+  onBillboardConfigChange: () => {
+    syncBillboardSlides();
+    syncAtlasFabVisibility();
+  },
+  onSyncNotifFab: () => syncAtlasFabVisibility(),
   onOpenIntroPresentation: () => introPlayer.open(0, 'intro'),
   onOpenEconomyPresentation: () => introPlayer.open(0, 'economy'),
   onOpenEconomyEqualizer: () => economyEqualizer.open(),
@@ -1516,7 +1523,10 @@ const modals = new ModalManager({
   onShareIntroSlides: () => openShareIntroSlidesModal(),
   onShareEconomySlides: () => openShareEconomySlidesModal(),
   onShareEqualizer: () => openShareEqualizerModal(),
-  onProfileChange: () => saveSessionNow(),
+  onProfileChange: () => {
+    saveSessionNow();
+    syncAtlasFabVisibility();
+  },
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
     if (!serverConnected) {
@@ -1757,6 +1767,26 @@ function syncAtlasFabVisibility() {
       }
     }
   }
+  if (notifFabEl) {
+    const userUploadCount = baseCatalog.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl)).length;
+    const feed = buildNotificationsAndNewsFeed({
+      profile: modals.userProfile,
+      allItems: baseCatalog,
+      userUploadCount,
+      ufiGlobalStats,
+      defaultAtlasEvents: atlasEvents
+    });
+    const showNotifFab = !hide && feed.totalUnread > 0;
+    notifFabEl.classList.toggle('is-hidden', !showNotifFab);
+    if (notifFabBadgeEl) {
+      if (feed.totalUnread > 0) {
+        notifFabBadgeEl.textContent = feed.totalUnread > 9 ? '9+' : String(feed.totalUnread);
+        notifFabBadgeEl.style.display = 'inline-block';
+      } else {
+        notifFabBadgeEl.style.display = 'none';
+      }
+    }
+  }
   syncCameraFabPosition();
 }
 
@@ -1980,7 +2010,8 @@ function refreshCanvas() {
     dirPickerSupported: isDirectoryPickerSupported(),
     isNativeApp: isNativeAndroidApp(),
     serverConnected,
-    ufiGlobalStats
+    ufiGlobalStats,
+    atlasEvents
   });
   syncAtlasFabVisibility();
 }
@@ -2076,6 +2107,13 @@ ponderFabEl?.addEventListener('click', (e) => {
   } else {
     modals.open('menu', 'dimensiones');
   }
+  syncAtlasFabVisibility();
+});
+notifFabEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mapExplorer.close();
+  if (modals.activeOverlay === 'notifCenter') modals.close();
+  else modals.open('notifCenter');
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {

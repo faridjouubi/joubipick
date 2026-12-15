@@ -313,6 +313,19 @@ body {
   background: #6D28D9;
 }
 
+.notif-fab {
+  top: 12px;
+  left: auto;
+  right: 12px;
+  bottom: auto;
+  background: #D93025;
+  cursor: pointer;
+}
+
+.notif-fab:hover {
+  background: #B3261E;
+}
+
 .ponder-fab-badge {
   position: absolute;
   top: -5px;

@@ -54,6 +54,7 @@ import {
 } from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon } from './icons.js';
+import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
 
 export class ModalManager {
   constructor({
@@ -95,6 +96,7 @@ export class ModalManager {
     onSyncUfiNode,
     onNavigateCardItem,
     onBillboardConfigChange,
+    onSyncNotifFab,
     onOpenIntroPresentation,
     onOpenEconomyPresentation,
     onOpenEconomyEqualizer,
@@ -145,6 +147,7 @@ export class ModalManager {
     this.onSyncUfiNode = onSyncUfiNode;
     this.onNavigateCardItem = onNavigateCardItem;
     this.onBillboardConfigChange = onBillboardConfigChange;
+    this.onSyncNotifFab = onSyncNotifFab;
     this.onOpenIntroPresentation = onOpenIntroPresentation;
     this.onOpenEconomyPresentation = onOpenEconomyPresentation;
     this.onOpenEconomyEqualizer = onOpenEconomyEqualizer;
@@ -155,7 +158,9 @@ export class ModalManager {
     this.onLinkDirectory = onLinkDirectory;
     this.onSyncLinkedDirectory = onSyncLinkedDirectory;
 
-    this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'account' | 'share' | 'auth' | 'vault'
+    this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
+    this.catalogKindFilter = 'Todos';
+    this.notifCenterTab = 'notifs';
     this.adReturnOverlay = null;
     this.adAccessPoints = {
       vault: true,
@@ -408,6 +413,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
+    else if (this.activeOverlay === 'notifCenter') this.renderNotificationsCenterOverlay();
     else if (this.activeOverlay === 'account') this.renderAccountOverlay();
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
     else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
@@ -1980,70 +1986,271 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-right';
 
-    const ufiStats = this.state.ufiGlobalStats || { connected: false, uniqueNodes: 0, totalGlobalAd: 0 };
-    const canSeeScaleMonitor = evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed;
-    const totalScaleAd = Math.max((this.state.allItems || []).length, Number(ufiStats.totalGlobalAd || 0));
-    const totalScaleNodes = Number(ufiStats.uniqueNodes || 0);
-    const scaleAlertHtml = !canSeeScaleMonitor
-      ? ''
-      : ((totalScaleAd >= 4000 || totalScaleNodes >= 50)
-      ? `<div style="font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:10px;padding:7px 9px;">
-           ${this.ic('alert', { size: 13 })} <strong>Alerta Fase 4 (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> activar Ajustes #1 (D1) y #3 (R2) en el nodo UFI.
-         </div>`
-      : ((totalScaleAd >= 2000 || totalScaleNodes >= 15)
-        ? `<div style="font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:7px 9px;">
-             ${this.ic('alert', { size: 13 })} <strong>Aviso de escala (${totalScaleAd.toLocaleString('es')} AD · ${totalScaleNodes} nodos):</strong> conviene preparar Ajustes #1 (D1) y #3 (R2).
-           </div>`
-        : ''));
+    const canManageContests = evaluateFeatureAccess(this.userProfile, 'manageContests').allowed;
+    const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
+    const feed = buildNotificationsAndNewsFeed({
+      profile: this.userProfile,
+      allItems: this.state.allItems || [],
+      userUploadCount: this.state.userUploadCount || 0,
+      ufiGlobalStats: this.state.ufiGlobalStats,
+      defaultAtlasEvents: this.state.atlasEvents || []
+    });
 
-    const box = document.createElement('div');
-    box.className = 'float-box theme-green is-expanded';
-    box.innerHTML = `
-      <div class="float-box-head">
-        <span class="md-head-dot"></span>
-        <span class="float-box-label">Accesos rápidos JoubiPick</span>
+    const kinds = ['Todos', 'Evento', 'Concurso', 'Misión', 'Investigación'];
+    const activeFilter = this.catalogKindFilter || 'Todos';
+    const visibleEvents = activeFilter === 'Todos'
+      ? feed.catalogEvents
+      : feed.catalogEvents.filter((ev) => String(ev.kind || '').toLowerCase() === activeFilter.toLowerCase());
+
+    const kindColor = (k) => {
+      if (k === 'Concurso') return '#EA8600';
+      if (k === 'Misión') return '#137333';
+      if (k === 'Investigación') return '#7C3AED';
+      return '#0B57D0';
+    };
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.cssText = 'max-width:350px;max-height:calc(100vh - 140px);overflow-y:auto;';
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Catálogo UFI · Convocatorias</span></span></div>
+        <button type="button" class="vault-mini-btn secondary" id="cat-open-notifs" title="Abrir Notificaciones y Novedades">
+          <span class="jp-btn-ic">${this.ic('bell', { size: 12 })}<span>${feed.totalUnread > 0 ? feed.totalUnread : 'Avisos'}</span></span>
+        </button>
       </div>
-      <div class="float-box-body">
-        ${scaleAlertHtml}
-        <div style="font-size:0.74rem;color:var(--md-text-secondary);">
-          ${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${this.state.gpCount} en tu GP / CP
+      <div class="auth-title" style="font-size:0.96rem;margin-top:6px;">Eventos, Concursos, Misiones e Investigaciones</div>
+
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin:4px 0 8px;">
+        ${kinds.map((k) => {
+          const on = k === activeFilter;
+          return `<button type="button" data-cat-kind="${k}" style="padding:4px 9px;border-radius:999px;font-size:0.69rem;font-weight:700;cursor:pointer;${on ? 'background:#0B57D0;color:#FFFFFF;border:1px solid #0B57D0;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">${k}</button>`;
+        }).join('')}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:275px;overflow-y:auto;padding-right:2px;">
+        ${visibleEvents.length === 0 ? `
+          <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px;background:var(--md-surface-2);border-radius:10px;">
+            Aún no hay convocatorias en "${this.escAttr(activeFilter)}". ¡Crea la primera!
+          </div>
+        ` : visibleEvents.map((ev, idx) => `
+          <div style="background:var(--md-surface-2);border:1px solid var(--md-outline);border-radius:12px;padding:8px 10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+              <span style="display:inline-block;background:${kindColor(ev.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(ev.kind)}</span>
+              <span style="font-size:0.66rem;color:var(--md-text-secondary);font-weight:600;">${this.escAttr(ev.reward || ev.deadline || '')}</span>
+            </div>
+            <div style="font-size:0.78rem;font-weight:700;color:var(--md-text-primary);line-height:1.25;">${this.escAttr(ev.title)}</div>
+            <div style="font-size:0.68rem;color:var(--md-text-secondary);margin:3px 0 6px;line-height:1.35;">${this.escAttr(ev.description || '')}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="vault-mini-btn secondary" data-cat-mosaic="${idx}" style="font-size:0.66rem;">Ver mosaico</button>
+              <button type="button" class="vault-mini-btn" data-cat-join="${idx}" style="font-size:0.66rem;"><span class="jp-btn-ic">${this.ic('camera', { size: 11 })}<span>Participar</span></span></button>
+              <button type="button" class="vault-mini-btn secondary" data-cat-share="${idx}" style="font-size:0.66rem;"><span class="jp-btn-ic">${this.ic('share', { size: 11 })}<span>Compartir</span></span></button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
+        <button type="button" class="sub-fn-btn primary-md" id="cat-create-event" style="justify-content:center;">
+          <span class="jp-btn-ic">${this.ic(canManageContests ? 'target' : 'lock', { size: 13 })}<span>${canAdminBillboard ? 'Crear / configurar convocatorias y Valla (PP)' : (canManageContests ? 'Crear Evento, Concurso, Misión o Investigación' : 'Crear convocatoria (Requiere PE)')}</span></span>
+        </button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="sub-fn-btn tonal-md" id="cat-open-atlas" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver en Atlas</span></span></button>
+          <button type="button" class="sub-fn-btn" id="cat-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
-        <button type="button" class="sub-fn-btn" id="notif-account"><span>Plan y almacenamiento</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-upload"><span class="jp-btn-ic">${this.ic('camera')}<span>Subir UF / AD al servidor</span></span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-gp"><span>Ver mi Galería Personal (GP)</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-share-app"><span class="jp-btn-ic">${this.ic('share')}<span>Compartir JoubiPick (App)</span></span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-share-cp"><span>Compartir enlace de mi GP / CP</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
-        <button type="button" class="sub-fn-btn" id="notif-reset"><span>Restablecer UFI completo</span><span style="color:var(--md-primary);font-weight:700;">›</span></button>
       </div>
     `;
-    stack.appendChild(box);
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
 
-    document.getElementById('notif-account')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.open('account');
+    card.querySelectorAll('[data-cat-kind]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.catalogKindFilter = btn.dataset.catKind || 'Todos';
+        this.render();
+      });
     });
-    document.getElementById('notif-upload')?.addEventListener('click', (e) => {
+
+    card.querySelectorAll('[data-cat-mosaic]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ev = visibleEvents[Number(btn.dataset.catMosaic)];
+        if (!ev) return;
+        const firstKw = String(ev.keywords || '').split(',')[0]?.trim() || ev.title;
+        this.close();
+        this.onSearchText?.(firstKw);
+      });
+    });
+
+    card.querySelectorAll('[data-cat-join]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close();
+        this.onCameraClick?.();
+      });
+    });
+
+    card.querySelectorAll('[data-cat-share]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ev = visibleEvents[Number(btn.dataset.catShare)];
+        if (!ev) return;
+        this.onShareContest?.({
+          id: ev.id,
+          kind: ev.kind,
+          title: ev.title,
+          region: ev.region,
+          keywords: ev.keywords,
+          description: ev.description
+        });
+      });
+    });
+
+    document.getElementById('cat-open-notifs')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('notifCenter');
+    });
+
+    document.getElementById('cat-create-event')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!canManageContests) {
+        this.openProfileUpgrade('PE', 'Crear y configurar Eventos, Concursos, Misiones e Investigaciones');
+        return;
+      }
+      this.open('eventsConfig');
+    });
+
+    document.getElementById('cat-open-atlas')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
-      this.onUploadClick?.();
+      this.onOpenMap?.();
     });
-    document.getElementById('notif-gp')?.addEventListener('click', (e) => {
+
+    document.getElementById('cat-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.onFilterMyGallery?.();
       this.close();
     });
-    document.getElementById('notif-share-app')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.onShareApp?.();
+  }
+
+  renderNotificationsCenterOverlay() {
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-right';
+
+    const feed = buildNotificationsAndNewsFeed({
+      profile: this.userProfile,
+      allItems: this.state.allItems || [],
+      userUploadCount: this.state.userUploadCount || 0,
+      ufiGlobalStats: this.state.ufiGlobalStats,
+      defaultAtlasEvents: this.state.atlasEvents || []
     });
-    document.getElementById('notif-share-cp')?.addEventListener('click', (e) => {
+
+    const isNewsTab = this.notifCenterTab === 'news';
+    const rows = isNewsTab ? feed.news : feed.notifications;
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.cssText = 'max-width:350px;max-height:calc(100vh - 140px);overflow-y:auto;';
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div class="auth-badge" style="margin-bottom:0;background:#FCE8E6;color:#A50E0E;"><span class="jp-btn-ic">${this.ic('bell', { size: 13 })}<span>Notificaciones y Novedades (${this.userProfile})</span></span></div>
+        ${feed.totalUnread > 0 ? `<button type="button" class="vault-mini-btn secondary" id="nc-mark-all-read" style="font-size:0.65rem;">Marcar leído</button>` : ''}
+      </div>
+
+      <div style="display:flex;gap:6px;margin:8px 0;">
+        <button type="button" id="nc-tab-notifs" style="flex:1;padding:6px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;cursor:pointer;${!isNewsTab ? 'background:#0B57D0;color:#FFFFFF;border:1px solid #0B57D0;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">
+          Notificaciones (${feed.unreadNotifCount})
+        </button>
+        <button type="button" id="nc-tab-news" style="flex:1;padding:6px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;cursor:pointer;${isNewsTab ? 'background:#137333;color:#FFFFFF;border:1px solid #137333;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">
+          Novedades (${feed.unreadNewsCount})
+        </button>
+      </div>
+
+      <div style="font-size:0.68rem;color:var(--md-text-secondary);margin-bottom:7px;line-height:1.35;">
+        ${isNewsTab
+          ? 'Información pública amplia, por región, dimensión o dirigida por etiquetas atómicas.'
+          : 'Avisos personalizados según tu perfil: misiones, agrupaciones, compra/venta UF, pagos y cierres.'}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:7px;max-height:300px;overflow-y:auto;padding-right:2px;">
+        ${rows.map((r, idx) => `
+          <div style="display:flex;align-items:flex-start;gap:9px;background:${r.unread ? '#FFFFFF' : 'var(--md-surface-2)'};border:1px solid ${r.unread ? r.accent : 'var(--md-outline)'};border-radius:12px;padding:8px 9px;">
+            ${renderCircularIcon(r.icon || 'bell', r.accent || '#0B57D0', 28)}
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                <span style="font-size:0.64rem;font-weight:700;color:${r.accent || '#0B57D0'};">${this.escAttr(r.category)}</span>
+                ${r.unread ? `<span style="width:7px;height:7px;border-radius:50%;background:#D93025;flex-shrink:0;" title="Sin leer"></span>` : ''}
+              </div>
+              <div style="font-size:0.76rem;font-weight:700;color:var(--md-text-primary);line-height:1.25;margin-top:2px;">${this.escAttr(r.title)}</div>
+              ${r.scope ? `<div style="font-size:0.64rem;color:var(--md-text-secondary);margin-top:2px;">${this.escAttr(r.scope)}</div>` : ''}
+              <div style="font-size:0.69rem;color:var(--md-text-secondary);margin:3px 0 6px;line-height:1.35;">${this.escAttr(r.body)}</div>
+              <button type="button" class="vault-mini-btn secondary" data-nc-act="${idx}" style="font-size:0.66rem;">${this.escAttr(r.actionLabel || 'Ver')}</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="display:flex;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
+        <button type="button" class="sub-fn-btn tonal-md" id="nc-open-catalog" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Catálogo de Eventos</span></span></button>
+        <button type="button" class="sub-fn-btn" id="nc-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+      </div>
+    `;
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
+
+    document.getElementById('nc-tab-notifs')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.onShareCp?.();
+      this.notifCenterTab = 'notifs';
+      this.render();
     });
-    document.getElementById('notif-reset')?.addEventListener('click', (e) => {
+    document.getElementById('nc-tab-news')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.onResetFilters?.();
+      this.notifCenterTab = 'news';
+      this.render();
+    });
+    document.getElementById('nc-mark-all-read')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      markNotificationsRead([...feed.notifications.map((x) => x.id), ...feed.news.map((x) => x.id)]);
+      this.onSyncNotifFab?.();
+      this.onShowToast?.('Notificaciones y novedades marcadas como leídas');
+      this.close();
+    });
+    card.querySelectorAll('[data-nc-act]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = rows[Number(btn.dataset.ncAct)];
+        if (!r) return;
+        markNotificationsRead([r.id]);
+        this.onSyncNotifFab?.();
+        if (r.actionType === 'openCommercial') {
+          this.open('commercial');
+        } else if (r.actionType === 'openGovernance') {
+          this.open('dataGovernance');
+        } else if (r.actionType === 'openVault') {
+          this.open('vault');
+        } else if (r.actionType === 'openCatalog') {
+          this.catalogKindFilter = r.filterKind || 'Todos';
+          this.open('notif');
+        } else if (r.actionType === 'openEvent') {
+          const targetEv = feed.catalogEvents.find((ev) => ev.id === r.eventId);
+          if (targetEv?.keywords) {
+            const firstKw = String(targetEv.keywords).split(',')[0]?.trim();
+            this.close();
+            if (firstKw) this.onSearchText?.(firstKw);
+            else this.open('notif');
+          } else {
+            this.open('notif');
+          }
+        }
+      });
+    });
+    document.getElementById('nc-open-catalog')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('notif');
+    });
+    document.getElementById('nc-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.close();
     });
   }
@@ -2852,7 +3059,8 @@ export class ModalManager {
               ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
               <option value="Concurso">Concurso patrocinado</option>
               <option value="Evento">Evento programado</option>
-              <option value="Misión">Misión / Estudio científico</option>
+              <option value="Misión">Misión fotográfica</option>
+              <option value="Investigación">Investigación / Ciencia ciudadana</option>
               ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
             </select>
             <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria..." />
