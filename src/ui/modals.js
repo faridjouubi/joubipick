@@ -630,12 +630,6 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
-    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await this.onPurgePlaceholderItems?.();
-      this.render();
-    });
-
     document.getElementById('vault-add-folder-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -1183,12 +1177,6 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
 
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
-
-    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await this.onPurgePlaceholderItems?.();
-      this.render();
-    });
 
     const keyInput = document.getElementById('inp-auth-ai-key');
     const keyStatus = document.getElementById('auth-ai-key-status');
@@ -4295,6 +4283,11 @@ export class ModalManager {
   renderCollectionsOverlay() {
     const list = loadCommercialCollections();
     const canCreate = evaluateFeatureAccess(this.userProfile, 'createCollections').allowed;
+    const liveThumbById = new Map();
+    for (const it of (this.state.allItems || [])) {
+      const u = it?.thumbnailUrl || it?.mediaUrl || '';
+      if (it?.id && u) liveThumbById.set(it.id, u);
+    }
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
@@ -4338,7 +4331,10 @@ export class ModalManager {
                   ${this.escAttr(col.id)} · ${col.iduIds?.length || 0} UF · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${floorText}
                 </div>
                 <div class="col-thumb-strip">
-                  ${thumbs.map((s) => s.thumbnailUrl ? `<img class="col-thumb-mini" src="${s.thumbnailUrl}" alt="${this.escAttr(s.title)}" />` : '').join('')}
+                  ${thumbs.map((s) => {
+                    const src = liveThumbById.get(s.id) || s.thumbnailUrl || '';
+                    return src ? `<img class="col-thumb-mini" src="${src}" alt="${this.escAttr(s.title)}" />` : '';
+                  }).join('')}
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                   <div style="font-size:0.72rem;font-weight:700;color:#0B57D0;">
@@ -4359,12 +4355,6 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
-
-    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await this.onPurgePlaceholderItems?.();
-      this.render();
-    });
 
     document.getElementById('cols-new-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4399,13 +4389,14 @@ export class ModalManager {
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
+    this.floatingLayer.appendChild(stack);
 
     const paint = () => {
       econ = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
-      const curTitle = document.getElementById('cc-title-input')?.value ?? '';
-      const curDesc = document.getElementById('cc-desc-input')?.value ?? '';
-      const curDays = document.getElementById('cc-days-input')?.value ?? String(defaultDays);
-      const curValla = document.getElementById('cc-valla-chk')?.checked ?? true;
+      const curTitle = stack.querySelector('#cc-title-input')?.value ?? '';
+      const curDesc = stack.querySelector('#cc-desc-input')?.value ?? '';
+      const curDays = stack.querySelector('#cc-days-input')?.value ?? String(defaultDays);
+      const curValla = stack.querySelector('#cc-valla-chk')?.checked ?? true;
       const floorText = econ.hasThirdPartyItems
         ? `Piso protegido ${Math.round(econ.floorPct * 100)}% ($${econ.protectedFloorUsd.toFixed(2)} USD)`
         : 'Sin piso protegido (100% tu galería · libre oferta y demanda)';
@@ -4484,22 +4475,17 @@ export class ModalManager {
 
       stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
-    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await this.onPurgePlaceholderItems?.();
-      this.render();
-    });
-      document.getElementById('cc-lic-select')?.addEventListener('change', (e) => {
+      stack.querySelector('#cc-lic-select')?.addEventListener('change', (e) => {
         licenseType = e.target.value;
         const nextEcon = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
         customStartPrice = nextEcon.referenceTotalUsd;
         paint();
       });
-      document.getElementById('cc-curator-range')?.addEventListener('input', (e) => {
+      stack.querySelector('#cc-curator-range')?.addEventListener('input', (e) => {
         curatorFeePct = Number(e.target.value) || 0;
         paint();
       });
-      document.getElementById('cc-step-down')?.addEventListener('click', (e) => {
+      stack.querySelector('#cc-step-down')?.addEventListener('click', (e) => {
         e.stopPropagation();
         const res = computeNextNegotiationAmount(customStartPrice, 'down', {
           protectedFloorUsd: econ.hasThirdPartyItems ? econ.protectedFloorUsd : 0
@@ -4511,7 +4497,7 @@ export class ModalManager {
         customStartPrice = res.amountUsd;
         paint();
       });
-      document.getElementById('cc-step-up')?.addEventListener('click', (e) => {
+      stack.querySelector('#cc-step-up')?.addEventListener('click', (e) => {
         e.stopPropagation();
         const res = computeNextNegotiationAmount(customStartPrice, 'up', {
           protectedFloorUsd: econ.hasThirdPartyItems ? econ.protectedFloorUsd : 0
@@ -4519,21 +4505,21 @@ export class ModalManager {
         customStartPrice = res.amountUsd;
         paint();
       });
-      document.getElementById('cc-step-ref')?.addEventListener('click', (e) => {
+      stack.querySelector('#cc-step-ref')?.addEventListener('click', (e) => {
         e.stopPropagation();
         customStartPrice = econ.referenceTotalUsd;
         paint();
       });
-      document.getElementById('cc-back-mosaic')?.addEventListener('click', (e) => {
+      stack.querySelector('#cc-back-mosaic')?.addEventListener('click', (e) => {
         e.stopPropagation();
         this.close();
       });
-      document.getElementById('cc-publish-submit')?.addEventListener('click', (e) => {
+      stack.querySelector('#cc-publish-submit')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        const title = document.getElementById('cc-title-input')?.value || '';
-        const description = document.getElementById('cc-desc-input')?.value || '';
-        const durationDays = Number(document.getElementById('cc-days-input')?.value || defaultDays);
-        const promoteInBillboard = Boolean(document.getElementById('cc-valla-chk')?.checked);
+        const title = stack.querySelector('#cc-title-input')?.value || '';
+        const description = stack.querySelector('#cc-desc-input')?.value || '';
+        const durationDays = Number(stack.querySelector('#cc-days-input')?.value || defaultDays);
+        const promoteInBillboard = Boolean(stack.querySelector('#cc-valla-chk')?.checked);
         const created = createCommercialCollection({
           title,
           description,
@@ -4559,10 +4545,14 @@ export class ModalManager {
     };
 
     paint();
-    this.floatingLayer.appendChild(stack);
   }
 
   renderCollectionDetailOverlay() {
+    const liveThumbById = new Map();
+    for (const it of (this.state.allItems || [])) {
+      const u = it?.thumbnailUrl || it?.mediaUrl || '';
+      if (it?.id && u) liveThumbById.set(it.id, u);
+    }
     const collections = loadCommercialCollections();
     const col = collections.find((c) => c?.id === this.activeCollectionId) || collections[0] || null;
     if (!col) {
@@ -4617,7 +4607,10 @@ export class ModalManager {
         ${col.description ? `<div style="font-size:0.71rem;color:var(--md-text-secondary);">${this.escAttr(col.description)}</div>` : ''}
 
         <div class="col-thumb-strip">
-          ${(col.itemSnapshots || []).slice(0, 16).map((s) => s.thumbnailUrl ? `<img class="col-thumb-mini" src="${s.thumbnailUrl}" alt="${this.escAttr(s.title)}" />` : '').join('')}
+          ${(col.itemSnapshots || []).slice(0, 16).map((s) => {
+            const src = liveThumbById.get(s.id) || s.thumbnailUrl || '';
+            return src ? `<img class="col-thumb-mini" src="${src}" alt="${this.escAttr(s.title)}" />` : '';
+          }).join('')}
         </div>
 
         <div class="ad-section">
@@ -4692,12 +4685,6 @@ export class ModalManager {
 
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
-
-    document.getElementById('aihub-purge-placeholders')?.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await this.onPurgePlaceholderItems?.();
-      this.render();
-    });
 
     const buyerLabel = `${this.getProfileDisplayName()} (${this.userProfile})`;
     const refreshAfterAction = () => {

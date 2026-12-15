@@ -399,7 +399,23 @@ function registerCollectionBillboardSlide(collection, firstThumbUrl = '') {
 }
 
 function saveAllCollections(list) {
-  writeJsonStorage(COLLECTIONS_STORAGE_KEY, Array.isArray(list) ? list : []);
+  const safeList = Array.isArray(list) ? list : [];
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(safeList));
+  } catch {
+    try {
+      // Si se alcanza el límite de 5 MB en localStorage por miniaturas inline, se conservan los metadatos y se enlazan miniaturas desde la bóveda activa.
+      const compact = safeList.map((col) => ({
+        ...col,
+        itemSnapshots: (col?.itemSnapshots || []).map((s) => ({
+          ...s,
+          thumbnailUrl: String(s?.thumbnailUrl || '').startsWith('data:') ? '' : (s?.thumbnailUrl || '')
+        }))
+      }));
+      localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(compact));
+    } catch {}
+  }
 }
 
 /** Carga todas las colecciones comerciales y caduca automáticamente las vencidas. */
@@ -517,14 +533,18 @@ export function createCommercialCollection(
     description: String(description || '').trim(),
     licenseType,
     iduIds: list.map((it) => it.id),
-    itemSnapshots: list.map((it) => ({
-      id: it.id,
-      title: it.title || it.id,
-      ownerKey: resolveItemOwnerKey(it),
-      vfUsd: resolveItemVfUsd(it),
-      singularity: resolveItemSingularity(it),
-      thumbnailUrl: it.thumbnailUrl || it.mediaUrl || ''
-    })),
+    itemSnapshots: list.map((it, idx) => {
+      const thumb = it.thumbnailUrl || it.mediaUrl || '';
+      const safeThumb = idx < 4 && (!String(thumb).startsWith('data:') || String(thumb).length <= 36000) ? thumb : '';
+      return {
+        id: it.id,
+        title: it.title || it.id,
+        ownerKey: resolveItemOwnerKey(it),
+        vfUsd: resolveItemVfUsd(it),
+        singularity: resolveItemSingularity(it),
+        thumbnailUrl: safeThumb
+      };
+    }),
     authorKeys: econ.ownerKeys,
     topKeywords,
     durationDays: clampedDays,
