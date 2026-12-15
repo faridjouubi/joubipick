@@ -40,7 +40,9 @@ import {
   getBillboardSettings,
   buildContextualBillboardSlides,
   recordBillboardImpression,
-  recordBillboardClick
+  recordBillboardClick,
+  encodeSharedEventHash,
+  decodeSharedEventHash
 } from './services/billboardEngine.js';
 import {
   IntroPresentationPlayer,
@@ -317,25 +319,30 @@ function parseSharedRoute() {
   try {
     const url = new URL(window.location.href);
     const sharedUf = decodeSharedUfHash(url.hash);
+    const sharedEvent = decodeSharedEventHash(url.hash);
     const iduParam = url.searchParams.get('idu');
     const cpParam = url.searchParams.get('cp');
-    if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null, sharedUf };
-    if (sharedUf?.id) return { idu: sharedUf.id, cp: null, sharedUf };
-    if (cpParam) return { idu: null, cp: decodeURIComponent(cpParam).trim(), sharedUf: null };
+    const evParam = url.searchParams.get('evento');
+    if (evParam || sharedEvent) {
+      return { idu: null, cp: null, sharedUf: null, eventId: evParam ? decodeURIComponent(evParam).trim() : (sharedEvent?.id || null), sharedEvent };
+    }
+    if (iduParam) return { idu: decodeURIComponent(iduParam).trim(), cp: null, sharedUf, eventId: null, sharedEvent: null };
+    if (sharedUf?.id) return { idu: sharedUf.id, cp: null, sharedUf, eventId: null, sharedEvent: null };
+    if (cpParam) return { idu: null, cp: decodeURIComponent(cpParam).trim(), sharedUf: null, eventId: null, sharedEvent: null };
 
     const parts = url.pathname.split('/').filter(Boolean);
     const iduIdx = parts.findIndex((p) => p.toLowerCase() === 'idu');
     if (iduIdx !== -1 && parts[iduIdx + 1]) {
-      return { idu: decodeURIComponent(parts[iduIdx + 1]).trim(), cp: null, sharedUf };
+      return { idu: decodeURIComponent(parts[iduIdx + 1]).trim(), cp: null, sharedUf, eventId: null, sharedEvent: null };
     }
     const cpIdx = parts.findIndex((p) => p.toLowerCase() === 'cp');
     if (cpIdx !== -1 && parts[cpIdx + 1]) {
-      return { idu: null, cp: decodeURIComponent(parts[cpIdx + 1]).trim(), sharedUf: null };
+      return { idu: null, cp: decodeURIComponent(parts[cpIdx + 1]).trim(), sharedUf: null, eventId: null, sharedEvent: null };
     }
   } catch {
     // URL inválida
   }
-  return { idu: null, cp: null, sharedUf: null };
+  return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null };
 }
 
 const PUBLIC_SHARE_URL_KEY = 'joubipick_public_share_url';
@@ -392,6 +399,7 @@ function makeShareUrlForPayload(payload) {
   const base = getPublicShareOrigin().replace(/\/+$/, '');
   if (payload?.iduId) return `${base}/?idu=${encodeURIComponent(payload.iduId)}`;
   if (payload?.cpList) return `${base}/?cp=${encodeURIComponent(payload.cpList)}`;
+  if (payload?.eventId) return `${base}/?evento=${encodeURIComponent(payload.eventId)}`;
   return `${base}/`;
 }
 
@@ -1406,6 +1414,26 @@ const modals = new ModalManager({
       returnToItem: null
     });
   },
+  onShareContest: (slide) => {
+    if (!slide) return;
+    const evId = slide.id || `ev_${Date.now().toString(36)}`;
+    const evHash = encodeSharedEventHash(slide);
+    const buildUrl = () => {
+      const base = makeShareUrlForPayload({ eventId: evId });
+      return evHash ? `${base}#${evHash}` : base;
+    };
+    const shareUrl = buildUrl();
+    const kindLabel = slide.kind || 'Concurso';
+    const extra = [slide.subtitle, slide.region].filter(Boolean).join(' · ');
+    modals.openShareModal({
+      kind: 'event',
+      title: `Compartir ${kindLabel} · ${slide.title || 'JoubiPick'}`,
+      subtitle: 'Enlace corto directo a las bases, catálogo y participación',
+      text: `Participa en ${kindLabel} "${slide.title || 'JoubiPick'}" en JoubiPick${extra ? ` (${extra})` : ''} · Ver bases y catálogo:`,
+      shareUrl,
+      buildShareUrl: buildUrl
+    });
+  },
   onProfileChange: () => saveSessionNow(),
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
@@ -2361,7 +2389,14 @@ async function bootstrap() {
   tiledDeskItems = buildDeskGrid(baseCatalog);
 
   const sharedRoute = parseSharedRoute();
-  if (sharedRoute.idu) {
+  if (sharedRoute.sharedEvent) {
+    const ev = sharedRoute.sharedEvent;
+    if (Array.isArray(ev.keywords) && ev.keywords.length > 0) {
+      textQuery = ev.keywords.join(' ');
+    }
+    refreshCanvas();
+    setTimeout(() => modals.openContestRules(ev), 420);
+  } else if (sharedRoute.idu) {
     if (sharedRoute.sharedUf && !baseCatalog.some((it) => it.id === sharedRoute.idu)) {
       sharedRoute.sharedUf.isSharedFocus = true;
       baseCatalog.unshift(sharedRoute.sharedUf);
@@ -2417,10 +2452,10 @@ async function bootstrap() {
   }
 
   // Presentación de inicio (solo la primera vez, sin interrumpir enlaces compartidos)
-  const shouldShowIntro = !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp;
+  const shouldShowIntro = !hasSeenIntroPresentation() && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId;
   if (shouldShowIntro) {
     setTimeout(() => introPlayer.open(0), 350);
-  } else if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp) {
+  } else if ((!currentConsent?.accepted || currentConsent?.locationGeo === undefined) && !sharedRoute.idu && !sharedRoute.cp && !sharedRoute.eventId) {
     setTimeout(() => {
       if (!modals.isOpen() && !mapExplorer.isOpen()) {
         modals.open('auth');

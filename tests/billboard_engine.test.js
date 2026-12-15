@@ -8,7 +8,9 @@ import {
   buildContestComparativeRanking,
   recordBillboardImpression,
   recordBillboardClick,
-  formatMetricsReport
+  formatMetricsReport,
+  encodeSharedEventHash,
+  decodeSharedEventHash
 } from '../src/services/billboardEngine.js';
 
 test('Valla comercial: valores por defecto (5 s, 1 valla) y rotación contextual 2:1:1 con etiqueta PATROCINADO', () => {
@@ -76,4 +78,25 @@ test('Valla comercial: evaluación comparativa de fichas para patrocinante y rep
   assert.equal(ranking[1].id, 'IDU-1');
 
   delete globalThis.localStorage;
+});
+
+test('Valla comercial: enlace corto #ev= para compartir Eventos, Concursos y Misiones', () => {
+  const hash = encodeSharedEventHash({
+    id: 'ev_agua_2026',
+    kind: 'Concurso',
+    title: 'Agua y Lagos 2026',
+    subtitle: 'Premio 50 JPK',
+    sponsorName: 'Universidad Andina',
+    region: 'Venezuela',
+    rules: 'Solo fotos propias verificadas.',
+    keywords: ['agua', 'lago', 'represa']
+  });
+  assert.ok(hash.startsWith('ev='));
+  assert.ok(hash.length < 400);
+
+  const decoded = decodeSharedEventHash(`#${hash}`);
+  assert.equal(decoded.id, 'ev_agua_2026');
+  assert.equal(decoded.kind, 'Concurso');
+  assert.equal(decoded.title, 'Agua y Lagos 2026');
+  assert.deepEqual(decoded.keywords, ['agua', 'lago', 'represa']);
 });

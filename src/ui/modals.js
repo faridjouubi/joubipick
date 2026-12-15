@@ -76,6 +76,7 @@ export class ModalManager {
     isSavedInCp,
     onShareIdu,
     onShareCp,
+    onShareContest,
     onProfileChange,
     onShowToast,
     onApproveConsent,
@@ -115,6 +116,7 @@ export class ModalManager {
     this.isSavedInCp = isSavedInCp;
     this.onShareIdu = onShareIdu;
     this.onShareCp = onShareCp;
+    this.onShareContest = onShareContest;
     this.onProfileChange = onProfileChange;
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
@@ -2759,7 +2761,10 @@ export class ModalManager {
                       <div style="color:var(--md-text-secondary);">${this.escAttr(c.region || 'Global')}${c.keywords ? ` · Tags: ${this.escAttr(c.keywords)}` : ''}</div>
                       <div style="color:var(--md-primary);font-size:0.67rem;">Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>
                     </div>
-                    <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
+                    <div style="display:flex;gap:4px;">
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">📤</button>
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}">✕</button>
+                    </div>
                   </div>
                 `;
               }).join('')}
@@ -2813,6 +2818,27 @@ export class ModalManager {
       } catch {
         this.onShowToast?.('Reporte generado (sin acceso al portapapeles)');
       }
+    });
+
+    stack.querySelectorAll('[data-evcfg-share]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.evcfgShare);
+        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
+          const c = configs[idx];
+          this.onShareContest?.({
+            id: c.id || `cfg_${idx}`,
+            kind: c.kind || 'Concurso',
+            title: c.title || 'Convocatoria JoubiPick',
+            subtitle: c.reward || '',
+            sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
+            region: c.region || 'Global',
+            access: c.access || 'Abierta',
+            rules: c.rules || '',
+            keywords: c.keywords || ''
+          });
+        }
+      });
     });
 
     stack.querySelectorAll('[data-evcfg-del]').forEach((btn) => {
@@ -2929,8 +2955,9 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo en mosaico</button>` : ''}
+          ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo</button>` : ''}
           <button type="button" class="sub-fn-btn primary-md" id="contest-join-btn" style="flex:1;justify-content:center;">📷 Participar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;">📤 Compartir</button>
           <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
         </div>
       </div>
@@ -2949,6 +2976,11 @@ export class ModalManager {
       recordBillboardClick(slide.id || slide.title || 'concurso');
       this.close();
       this.onUploadClick?.();
+    });
+    document.getElementById('contest-share-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordBillboardClick(slide.id || slide.title || 'concurso');
+      this.onShareContest?.(slide);
     });
     document.getElementById('contest-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

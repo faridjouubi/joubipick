@@ -343,3 +343,62 @@ export function buildContestComparativeRanking(slide, catalog = [], limit = 8) {
 
   return scored.slice(0, limit);
 }
+
+/**
+ * Codifica y decodifica un paquete ligero `#ev=...` (solo texto, sin imágenes)
+ * para compartir Eventos, Concursos y Misiones por WhatsApp y redes con enlace corto.
+ */
+export function encodeSharedEventHash(slide = {}) {
+  try {
+    const payload = {
+      id: String(slide.id || `ev_${Date.now().toString(36)}`).slice(0, 48),
+      k: String(slide.kind || 'Concurso').slice(0, 24),
+      t: String(slide.title || 'Convocatoria JoubiPick').slice(0, 80),
+      s: String(slide.subtitle || slide.reward || '').slice(0, 120),
+      sp: String(slide.sponsorName || 'Comunidad JoubiPick').slice(0, 64),
+      r: String(slide.region || 'Global').slice(0, 48),
+      a: String(slide.access || 'Abierta').slice(0, 24),
+      ru: String(slide.rules || '').slice(0, 280),
+      kw: Array.isArray(slide.keywords)
+        ? slide.keywords.slice(0, 10)
+        : parseKeywordsCsv(slide.keywords || '').slice(0, 10)
+    };
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `ev=${b64}`;
+  } catch {
+    return '';
+  }
+}
+
+export function decodeSharedEventHash(hashStr = '') {
+  try {
+    const raw = String(hashStr || '').replace(/^#/, '');
+    const m = raw.match(/(?:^|&)ev=([A-Za-z0-9\-_]+)/);
+    if (!m) return null;
+    const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const bin = atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const p = JSON.parse(new TextDecoder().decode(bytes));
+    if (!p || !p.t) return null;
+    return {
+      id: p.id || 'ev_shared',
+      kind: p.k || 'Concurso',
+      title: p.t,
+      subtitle: p.s || '',
+      sponsorName: p.sp || 'Comunidad JoubiPick',
+      region: p.r || 'Global',
+      access: p.a || 'Abierta',
+      rules: p.ru || '',
+      keywords: Array.isArray(p.kw) ? p.kw : [],
+      action: 'contestRules'
+    };
+  } catch {
+    return null;
+  }
+}
