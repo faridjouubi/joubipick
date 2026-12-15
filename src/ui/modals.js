@@ -55,6 +55,7 @@ import {
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
+import { buildAtomicTaxonomySummary, filterAiHubAdItems } from '../services/aiVision.js';
 
 export class ModalManager {
   constructor({
@@ -177,6 +178,9 @@ export class ModalManager {
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
+    this.aiHubTab = 'engine';
+    this.aiHubAdFilter = 'all';
+    this.aiHubTagScope = 'user';
     this.pickScrollTop = 0;
     this.currentCardItem = null;
     this.sharePayload = null;
@@ -425,6 +429,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
     else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
+    else if (this.activeOverlay === 'aiHub') this.renderAiHubOverlay();
     else if (this.activeOverlay === '6d') this.render6DOverlay();
     else if (this.activeOverlay === 'adDetail') this.renderAdDetailOverlay();
     else if (this.activeOverlay === 'billboardPreview') this.renderBillboardPreviewOverlay();
@@ -487,6 +492,14 @@ export class ModalManager {
     return this.userProfile === 'PE' ? 'Entidad' : 'Usuario';
   }
 
+  openAiHub(tab = 'engine', adFilter = null) {
+    this.aiHubTab = ['engine', 'ad', 'cjt'].includes(tab) ? tab : 'engine';
+    if (adFilter && ['all', 'ai', 'pending', 'low', 'opond'].includes(adFilter)) {
+      this.aiHubAdFilter = adFilter;
+    }
+    this.open('aiHub');
+  }
+
   renderVaultOverlay() {
     const userItems = this.state.allItems.filter((it) => Boolean(it.isUserUpload));
     const cfg = this.state.cameraConfig || {
@@ -500,60 +513,7 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · ${userItems.length} UF analizada(s)</span></span></div>
-        ${(() => {
-          const cfg = this.state.aiConfig || {};
-          const st = this.state.aiStatus || {};
-          const ready = Boolean(cfg.enabled && cfg.approvedOnce && String(cfg.apiKey || '').trim().length >= 10);
-          if (!ready) {
-            return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF7E0;color:#5F4300;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span class="jp-btn-ic">${this.ic('ai')}<span>Visión IA pendiente de clave única</span></span>
-                <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Activar IA</button>
-              </div>
-            `;
-          }
-          if (st.running || (st.pending || 0) > 0 || st.pausedReason) {
-            const label = st.pausedReason === 'offline'
-              ? 'En pausa (sin red)'
-              : st.pausedReason === 'quota_wait'
-                ? 'En espera de cuota'
-                : st.pausedReason === 'user_paused'
-                  ? 'En pausa'
-                  : st.running
-                    ? `Analizando "${this.escAttr(st.currentTitle || 'UF')}"`
-                    : 'En cola';
-            const btnLabel = (st.userPaused || st.pausedReason) ? 'Reanudar' : 'Pausar';
-            const hasAlert = Boolean(st.pausedReason || st.lastError);
-            const bannerStyle = hasAlert
-              ? 'background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;'
-              : 'background:#E8F0FE;color:#041E49;';
-            return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;${bannerStyle}border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                <span class="jp-btn-ic">${this.ic(hasAlert ? 'alert' : 'ai')}<span>${label} · ${st.processed || 0} listas · ${st.pending || 0} pend.${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span></span>
-                <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">${btnLabel}</button>
-              </div>
-            `;
-          }
-          if (userItems.length > 0) {
-            const analyzedCount = userItems.filter((x) => x.sourceMetadata?.aiAnalyzedAt).length;
-            const pendingCount = userItems.length - analyzedCount;
-            if (pendingCount > 0) {
-              return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                  <span class="jp-btn-ic">${this.ic('alert')}<span>Visión IA pendiente en ${pendingCount} de ${userItems.length} UF${st.lastError ? ` · ${this.escAttr(st.lastError)}` : ''}</span></span>
-                  <button type="button" class="vault-mini-btn" id="vault-ai-action-btn">Analizar</button>
-                </div>
-              `;
-            }
-            return `
-              <div style="font-size:0.71rem;background:#E6F4EA;color:#0D652D;border-radius:10px;padding:6px 10px;margin-bottom:6px;">
-                ✓ Visión IA activa (${analyzedCount}/${userItems.length} UF con IA)
-              </div>
-            `;
-          }
-          return '';
-        })()}
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · ${userItems.length} UF propia(s)</span></span></div>
         <div class="auth-title">Carpeta Galeria JoubiPick y Cámara</div>
         <div class="auth-lead">
           Selecciona una carpeta del dispositivo o captura con tu cámara. Todas las imágenes (AD) pasan automáticamente
@@ -600,29 +560,10 @@ export class ModalManager {
           </div>
         ` : ''}
 
-        <div class="vault-list" id="vault-items-list">
-          ${userItems.length === 0 ? `
-            <div style="font-size:0.75rem;color:var(--md-text-secondary);padding:10px;text-align:center;background:#F8F9FA;border-radius:12px;">
-              Aún no has movido imágenes propias a <strong>Galeria JoubiPick</strong>.<br/>Usa los botones de arriba para cargar o tomar fotos.
-            </div>
-          ` : userItems.map((it) => {
-            const totalTerms = Math.max((it.tags || []).length, Number(it.atomicTagsCount || 0));
-            return `
-              <div class="vault-item-row">
-                <img class="vault-item-thumb" src="${it.thumbnailUrl || it.mediaUrl || ''}" alt="${it.title || 'UF'}" />
-                <div class="vault-item-meta">
-                  <div class="vault-item-title">${it.title || it.id}</div>
-                  <div class="vault-item-sub">IDU: ${it.id} · Ω ${Number(it.omega ?? 0).toFixed(2)} · VF $${Number(it.vfUsd ?? 0).toFixed(2)}</div>
-                  <div class="vault-item-sub">${totalTerms} términos analizados</div>
-                </div>
-                <div class="vault-item-btns">
-                  <button type="button" class="vault-mini-btn" data-vault-6d="${it.id}">Ver 6D</button>
-                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-vault-ad="${it.id}">Análisis AD</button>` : ''}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
+        <button type="button" class="sub-fn-btn" id="vault-open-aihub-btn">
+          <span class="jp-btn-ic">${this.ic('ai')}<span>${userItems.length} UF en tu galería · Ver análisis IA y listado AD</span></span>
+          <span style="color:var(--md-primary);font-weight:700;">›</span>
+        </button>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           ${(() => {
@@ -696,25 +637,9 @@ export class ModalManager {
       });
       this.render();
     });
-
-    stack.querySelectorAll('[data-vault-6d]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const found = userItems.find((x) => x.id === btn.dataset.vault6d);
-        if (found) this.open('6d', null, found);
-      });
-    });
-    stack.querySelectorAll('[data-vault-ad]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const found = userItems.find((x) => x.id === btn.dataset.vaultAd);
-        if (found) this.openAdDetail(found, 'vault');
-      });
-    });
-
-    document.getElementById('vault-ai-action-btn')?.addEventListener('click', (e) => {
+    document.getElementById('vault-open-aihub-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.onToggleAiQueue?.();
+      this.openAiHub('ad');
     });
     document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -732,6 +657,350 @@ export class ModalManager {
       await this.onImportVaultBackup?.(file);
     });
     document.getElementById('vault-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderAiHubOverlay() {
+    const allItems = Array.isArray(this.state.allItems) ? this.state.allItems : [];
+    const userItems = allItems.filter((it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl));
+    const userSummary = buildAtomicTaxonomySummary(userItems);
+    const aiCfg = this.state.aiConfig || {};
+    const aiSt = this.state.aiStatus || {};
+    const keyTrimmed = String(aiCfg.apiKey || '').trim();
+    const isAiReady = Boolean(aiCfg.enabled && aiCfg.approvedOnce && keyTrimmed.length >= 10);
+    const activeTab = ['engine', 'ad', 'cjt'].includes(this.aiHubTab) ? this.aiHubTab : 'engine';
+    const hasAuditAccess = this.hasAccess(['PE', 'PP']);
+
+    let tabBodyHtml = '';
+
+    if (activeTab === 'engine') {
+      let queueStateText = 'Todas tus UF tienen análisis o la cola está inactiva.';
+      let queueBtnLabel = userSummary.pendingAiCount > 0 ? `Analizar ${userSummary.pendingAiCount} pendiente(s)` : 'Revisar cola IA';
+      if (!isAiReady) {
+        queueStateText = 'Activa tu clave gratuita de Google Gemini para clasificar automáticamente con hasta 180 etiquetas.';
+        queueBtnLabel = 'Ir a Autorizaciones completas';
+      } else if (aiSt.pausedReason === 'offline') {
+        queueStateText = `En pausa por falta de conexión · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueBtnLabel = 'Reanudar';
+      } else if (aiSt.pausedReason === 'quota_wait') {
+        queueStateText = `En espera de cuota gratuita · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueBtnLabel = 'Reanudar';
+      } else if (aiSt.pausedReason === 'user_paused' || aiSt.userPaused) {
+        queueStateText = `Cola en pausa manual · ${aiSt.pending || 0} pendientes`;
+        queueBtnLabel = 'Reanudar';
+      } else if (aiSt.running) {
+        queueStateText = `Analizando "${this.escAttr(aiSt.currentTitle || 'UF')}" · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueBtnLabel = 'Pausar';
+      } else if (userSummary.pendingAiCount > 0) {
+        queueStateText = `${userSummary.pendingAiCount} de ${userSummary.totalItems} UF propias solo tienen análisis local básico.`;
+        queueBtnLabel = `Analizar ${userSummary.pendingAiCount} pendiente(s)`;
+      } else if (userSummary.totalItems > 0) {
+        queueStateText = `Cobertura completa: ${userSummary.aiAnalyzedCount}/${userSummary.totalItems} UF analizadas con Visión IA.`;
+      }
+
+      tabBodyHtml = `
+        <div class="ad-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span class="ad-section-title">1. Motor Gemini Vision (cuota gratuita)</span>
+            <span class="aihub-badge ${isAiReady ? 'is-ai' : 'is-local'}">${isAiReady ? 'IA Activa' : 'Clave pendiente'}</span>
+          </div>
+          <div style="font-size:0.7rem;color:var(--md-text-secondary);">
+            Modelo activo: <strong>${this.escAttr(aiCfg.model || 'gemini-2.5-flash')}</strong> · Tus originales HD jamás salen del dispositivo.
+          </div>
+          <div class="auth-ai-steps" style="margin-top:4px;">
+            <a class="auth-step-btn auth-step-btn-create" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+              <span>Obtener clave gratis en Google AI Studio</span>
+              <span>↗</span>
+            </a>
+            <button type="button" id="aihub-key-paste" class="auth-step-btn auth-step-btn-paste">
+              <span>Pegar clave copiada del portapapeles</span>
+              <span>${this.ic('clipboard')}</span>
+            </button>
+            <div class="auth-key-row">
+              <input id="aihub-key-input" type="password" class="auth-key-input" placeholder="Pega tu clave Gemini (AIza...)" value="${this.escAttr(keyTrimmed)}" autocomplete="off" />
+              <button type="button" id="aihub-key-eye" class="auth-key-toggle" title="Mostrar u ocultar clave">${this.ic('eye')}</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+              <button type="button" id="aihub-key-save" class="sub-fn-btn primary-md" style="flex:1;justify-content:center;">Guardar y activar IA</button>
+              ${isAiReady ? '<button type="button" id="aihub-key-disable" class="sub-fn-btn" style="width:auto;padding:8px 12px;">Desactivar</button>' : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span class="ad-section-title">2. Cobertura y cola secuencial</span>
+            <span style="font-size:0.71rem;font-weight:700;color:var(--md-primary);">${userSummary.coveragePct}%</span>
+          </div>
+          <div class="aihub-progress-track">
+            <div class="aihub-progress-fill" style="width:${userSummary.coveragePct}%;"></div>
+          </div>
+          <div style="font-size:0.71rem;color:var(--md-text-secondary);line-height:1.4;">
+            ${queueStateText}${aiSt.lastError ? ` · Error: ${this.escAttr(aiSt.lastError)}` : ''}
+          </div>
+          <button type="button" id="aihub-queue-action-btn" class="sub-fn-btn tonal-md" style="justify-content:center;">
+            <span class="jp-btn-ic">${this.ic(aiSt.running ? 'pause' : 'play', { size: 13 })}<span>${queueBtnLabel}</span></span>
+          </button>
+        </div>
+      `;
+    } else if (activeTab === 'ad') {
+      const adFilter = ['all', 'ai', 'pending', 'low', 'opond'].includes(this.aiHubAdFilter) ? this.aiHubAdFilter : 'all';
+      const filteredItems = filterAiHubAdItems(userItems, adFilter);
+      const showAuditChips = hasAuditAccess || adFilter === 'low' || adFilter === 'opond';
+
+      tabBodyHtml = `
+        <div class="tag-cloud" style="gap:5px;">
+          <button type="button" class="pick-chip ${adFilter === 'all' ? 'active' : ''}" data-aihub-filter="all">Todas (${userSummary.totalItems})</button>
+          <button type="button" class="pick-chip ${adFilter === 'ai' ? 'active' : ''}" data-aihub-filter="ai">Con IA (${userSummary.aiAnalyzedCount})</button>
+          <button type="button" class="pick-chip ${adFilter === 'pending' ? 'active' : ''}" data-aihub-filter="pending">Pendientes (${userSummary.pendingAiCount})</button>
+          ${showAuditChips ? `
+            <button type="button" class="pick-chip ${adFilter === 'low' ? 'active' : ''}" data-aihub-filter="low">Baja cob. (${userSummary.lowCoverageIds.length})</button>
+            <button type="button" class="pick-chip ${adFilter === 'opond' ? 'active' : ''}" data-aihub-filter="opond">OPOND (${userSummary.opondAlertIds.length})</button>
+          ` : ''}
+        </div>
+
+        <div class="vault-list aihub-ad-list" id="aihub-ad-list">
+          ${userItems.length === 0 ? `
+            <div style="font-size:0.75rem;color:var(--md-text-secondary);padding:12px;text-align:center;background:#F8F9FA;border-radius:12px;">
+              Aún no tienes UF propias en <strong>Galeria JoubiPick</strong>.<br/>
+              <button type="button" class="vault-mini-btn" id="aihub-open-vault-btn" style="margin-top:8px;">Ir a Carpeta Galeria JoubiPick y Cámara</button>
+            </div>
+          ` : filteredItems.length === 0 ? `
+            <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:12px;text-align:center;background:#F8F9FA;border-radius:12px;">
+              No hay UF que coincidan con este filtro.
+            </div>
+          ` : filteredItems.map((it) => {
+            const totalTerms = Math.max((it.tags || []).length, Number(it.atomicTagsCount || 0));
+            const hasAi = Boolean(it.sourceMetadata?.aiAnalyzedAt);
+            const opondVal = Number(it.dimensions?.control ?? it.dimensions?.opond ?? 0);
+            const hasOpond = opondVal > 0 || Boolean(it.sourceMetadata?.aiPrivacy?.contiene_menor) || Boolean(it.sourceMetadata?.aiPrivacy?.es_documento_sensible);
+            return `
+              <div class="vault-item-row">
+                <img class="vault-item-thumb" src="${it.thumbnailUrl || it.mediaUrl || ''}" alt="${this.escAttr(it.title || 'UF')}" />
+                <div class="vault-item-meta">
+                  <div class="vault-item-title">${this.escAttr(it.title || it.id)}</div>
+                  <div class="vault-item-sub">IDU: ${this.escAttr(it.id)} · Ω ${Number(it.omega ?? 0).toFixed(2)} · VF $${Number(it.vfUsd ?? 0).toFixed(2)}</div>
+                  <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
+                    <span class="aihub-badge ${hasAi ? 'is-ai' : 'is-local'}">${hasAi ? 'Gemini IA' : 'Local'}</span>
+                    ${hasOpond ? '<span class="aihub-badge is-opond">OPOND</span>' : ''}
+                    <span style="font-size:0.66rem;color:var(--md-text-secondary);">${totalTerms}/180 términos</span>
+                  </div>
+                </div>
+                <div class="vault-item-btns">
+                  <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">Ver 6D</button>
+                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">Análisis AD</button>` : ''}
+                  ${!hasAi ? `<button type="button" class="vault-mini-btn" data-aihub-run-ai="${it.id}">Analizar IA</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      const effectiveScope = (this.aiHubTagScope === 'user' && userItems.length === 0) ? 'ufi' : this.aiHubTagScope;
+      const scopeSummary = effectiveScope === 'user' ? userSummary : buildAtomicTaxonomySummary(allItems);
+      const scopeItemsCount = effectiveScope === 'user' ? userItems.length : allItems.length;
+
+      tabBodyHtml = `
+        <div class="ad-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <span class="ad-section-title">Nube CJT · Etiquetas atómicas</span>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">Mi galería (${userItems.length})</button>
+              <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">Catálogo UFI (${allItems.length})</button>
+            </div>
+          </div>
+          <div style="font-size:0.69rem;color:var(--md-text-secondary);">
+            ${scopeSummary.uniqueTagCount} palabras atómicas únicas en ${scopeItemsCount} UF. Toca una etiqueta para filtrar el mosaico:
+          </div>
+          <div class="ad-tags-wrap" style="max-height:145px;overflow-y:auto;">
+            ${scopeSummary.topTags.length === 0
+              ? '<span style="font-size:0.71rem;color:var(--md-text-secondary);">Sin etiquetas disponibles todavía.</span>'
+              : scopeSummary.topTags.map((t) => `<button type="button" class="aihub-tag-chip" data-aihub-tag="${this.escAttr(t.term)}">${this.escAttr(t.term)} <small>${t.count}</small></button>`).join('')}
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span class="ad-section-title">Auditoría taxonómica</span>
+            <span class="aihub-badge ${hasAuditAccess ? 'is-ai' : 'is-local'}">${hasAuditAccess ? `${this.userProfile} activo` : 'PE / PP'}</span>
+          </div>
+          ${hasAuditAccess ? `
+            <div class="aihub-stat-grid">
+              <div class="aihub-stat-card">
+                <div class="aihub-stat-val">${userSummary.avgTagsPerItem}</div>
+                <div class="aihub-stat-lbl">Promedio / UF</div>
+              </div>
+              <button type="button" class="aihub-stat-card is-clickable" id="aihub-audit-low">
+                <div class="aihub-stat-val">${userSummary.lowCoverageIds.length}</div>
+                <div class="aihub-stat-lbl">Cobertura &lt;15</div>
+              </button>
+              <button type="button" class="aihub-stat-card is-clickable" id="aihub-audit-opond">
+                <div class="aihub-stat-val">${userSummary.opondAlertIds.length}</div>
+                <div class="aihub-stat-lbl">Alertas OPOND</div>
+              </button>
+            </div>
+            <div style="font-size:0.68rem;color:var(--md-text-secondary);">
+              Toca «Cobertura &lt;15» o «Alertas OPOND» para abrir esas UF en el Listado AD.
+            </div>
+          ` : `
+            <div style="font-size:0.7rem;color:var(--md-text-secondary);line-height:1.4;">
+              La auditoría de densidad (&lt;15 etiquetas) y alertas ${renderDimIcon('opond', { size: 12 })} OPOND se desbloquea en perfiles <strong>PE</strong> y <strong>PP</strong>.
+            </div>
+            <button type="button" class="sub-fn-btn tonal-md" id="aihub-upgrade-pe" style="justify-content:center;">
+              <span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>Verificar perfil PE / PP</span></span>
+            </button>
+          `}
+        </div>
+      `;
+    }
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="auth-card">
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('ai')}<span>Joubi AI · Taxonomía atómica</span></span></div>
+        <div class="auth-title">Centro Joubi AI</div>
+        <div style="font-size:0.73rem;color:var(--md-text-secondary);">
+          ${userSummary.totalItems} UF propias · ${userSummary.aiAnalyzedCount} con Gemini IA · ${userSummary.uniqueTagCount} etiquetas atómicas
+        </div>
+
+        <div class="aihub-tabs" role="tablist" aria-label="Secciones de Joubi AI">
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Motor IA</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'ad' ? 'is-active' : ''}" data-aihub-tab="ad" aria-selected="${activeTab === 'ad'}">Listado AD (${userSummary.totalItems})</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'cjt' ? 'is-active' : ''}" data-aihub-tab="cjt" aria-selected="${activeTab === 'cjt'}">Taxonomía CJT</button>
+        </div>
+
+        ${tabBodyHtml}
+
+        <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+          <button type="button" class="sub-fn-btn" id="aihub-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    stack.querySelectorAll('[data-aihub-tab]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.aiHubTab = btn.dataset.aihubTab || 'engine';
+        this.render();
+      });
+    });
+
+    const keyInputEl = document.getElementById('aihub-key-input');
+    document.getElementById('aihub-key-eye')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!keyInputEl) return;
+      keyInputEl.type = keyInputEl.type === 'password' ? 'text' : 'password';
+    });
+    document.getElementById('aihub-key-paste')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        const clip = await navigator.clipboard?.readText?.();
+        const cleaned = String(clip || '').trim();
+        if (!cleaned) {
+          this.onShowToast?.('Portapapeles vacío. Copia primero tu clave en Google AI Studio.');
+          keyInputEl?.focus();
+          return;
+        }
+        if (keyInputEl) keyInputEl.value = cleaned;
+        this.onShowToast?.(cleaned.startsWith('AIza') ? 'Clave pegada. Pulsa «Guardar y activar IA».' : 'Texto pegado. Verifica que empiece por AIza.');
+      } catch {
+        keyInputEl?.focus();
+        this.onShowToast?.('Mantén presionado el campo de clave y toca «Pegar».');
+      }
+    });
+    document.getElementById('aihub-key-save')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const val = String(keyInputEl?.value || '').trim();
+      if (val.length < 10) {
+        this.onShowToast?.('Ingresa una clave API válida de Google Gemini (AIza...).');
+        keyInputEl?.focus();
+        return;
+      }
+      this.onSaveAiConfig?.({ enabled: true, approvedOnce: true, apiKey: val });
+      this.onShowToast?.('Visión IA (Gemini) activada');
+      this.render();
+    });
+    document.getElementById('aihub-key-disable')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onSaveAiConfig?.({ enabled: false });
+      this.onShowToast?.('Visión IA pausada');
+      this.render();
+    });
+    document.getElementById('aihub-queue-action-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onToggleAiQueue?.();
+    });
+
+    stack.querySelectorAll('[data-aihub-filter]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.aiHubAdFilter = btn.dataset.aihubFilter || 'all';
+        this.render();
+      });
+    });
+    document.getElementById('aihub-open-vault-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('vault');
+    });
+    stack.querySelectorAll('[data-aihub-6d]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.aihub6d);
+        if (found) this.open('6d', null, found);
+      });
+    });
+    stack.querySelectorAll('[data-aihub-ad]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.aihubAd);
+        if (found) this.openAdDetail(found, 'aiHub');
+      });
+    });
+    stack.querySelectorAll('[data-aihub-run-ai]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.aihubRunAi);
+        if (found) this.onAnalyzeItemWithAi?.(found);
+      });
+    });
+
+    stack.querySelectorAll('[data-aihub-scope]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.aiHubTagScope = btn.dataset.aihubScope === 'ufi' ? 'ufi' : 'user';
+        this.render();
+      });
+    });
+    stack.querySelectorAll('[data-aihub-tag]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const term = String(btn.dataset.aihubTag || '').trim();
+        if (!term) return;
+        this.onSearchText?.(term);
+        this.close();
+      });
+    });
+    document.getElementById('aihub-audit-low')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openAiHub('ad', 'low');
+    });
+    document.getElementById('aihub-audit-opond')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openAiHub('ad', 'opond');
+    });
+    document.getElementById('aihub-upgrade-pe')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PE', 'Auditoría taxonómica avanzada (Joubi AI)');
+    });
+
+    document.getElementById('aihub-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
     });
@@ -1378,8 +1647,9 @@ export class ModalManager {
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: 'Clasificación automática (hasta 180 etiquetas)', act: 'upload' },
-          { label: 'Búsqueda asociativa por afinidad (CJT)', act: 'openPick' }
+          { label: 'Motor IA y cola de análisis (Gemini)', act: 'openAiHub', tab: 'engine' },
+          { label: 'Listado de AD analizados', act: 'openAiHub', tab: 'ad' },
+          { label: 'Taxonomía atómica (CJT) y auditoría', act: 'openAiHub', tab: 'cjt' }
         ]
       },
       {
@@ -1542,6 +1812,8 @@ export class ModalManager {
                 this.onOpenMap?.();
               } else if (fn.act === 'openPick') {
                 this.open('pick');
+              } else if (fn.act === 'openAiHub') {
+                this.openAiHub(fn.tab || 'engine');
               } else if (fn.act === 'openGuide') {
                 this.open('guide');
               } else if (fn.act === 'filterMyGallery') {

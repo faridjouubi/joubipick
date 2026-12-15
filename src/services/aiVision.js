@@ -562,3 +562,100 @@ export class AiVisionQueue {
     this.emitStatus();
   }
 }
+
+function normalizeTagLabel(entry) {
+  if (typeof entry === 'string') return entry.trim().toLowerCase();
+  if (Array.isArray(entry)) return String(entry[0] || '').trim().toLowerCase();
+  if (entry && typeof entry === 'object') {
+    return String(entry.term || entry.label || entry.tag || '').trim().toLowerCase();
+  }
+  return '';
+}
+
+function getEffectiveTermCount(item) {
+  const tagsLen = Array.isArray(item?.tags) ? item.tags.length : 0;
+  return Math.max(tagsLen, Number(item?.atomicTagsCount || 0));
+}
+
+function isOpondFlaggedItem(item) {
+  const opondVal = Number(item?.dimensions?.control ?? item?.dimensions?.opond ?? 0);
+  const privacy = item?.sourceMetadata?.aiPrivacy || {};
+  return opondVal > 0 || Boolean(privacy.contiene_menor) || Boolean(privacy.es_documento_sensible);
+}
+
+/**
+ * Construye el resumen taxonómico atómico (CJT), cobertura de Gemini IA y auditoría 6D
+ * sobre un conjunto de UF sin mutar los elementos originales.
+ */
+export function buildAtomicTaxonomySummary(items = [], { maxTags = 36, lowTagThreshold = 15 } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const totalItems = list.length;
+  let aiAnalyzedCount = 0;
+  let sumEffectiveTerms = 0;
+  const lowCoverageIds = [];
+  const opondAlertIds = [];
+  const tagCounts = new Map();
+
+  for (const item of list) {
+    if (!item) continue;
+    if (item?.sourceMetadata?.aiAnalyzedAt) {
+      aiAnalyzedCount++;
+    }
+    const termCount = getEffectiveTermCount(item);
+    sumEffectiveTerms += termCount;
+    if (termCount < lowTagThreshold && item.id) {
+      lowCoverageIds.push(item.id);
+    }
+    if (isOpondFlaggedItem(item) && item.id) {
+      opondAlertIds.push(item.id);
+    }
+    const seenInItem = new Set();
+    const rawTags = Array.isArray(item.tags) ? item.tags : [];
+    for (const raw of rawTags) {
+      const term = normalizeTagLabel(raw);
+      if (!term || seenInItem.has(term)) continue;
+      seenInItem.add(term);
+      tagCounts.set(term, (tagCounts.get(term) || 0) + 1);
+    }
+  }
+
+  const pendingAiCount = Math.max(0, totalItems - aiAnalyzedCount);
+  const coveragePct = totalItems > 0 ? Math.round((aiAnalyzedCount / totalItems) * 100) : 0;
+  const avgTagsPerItem = totalItems > 0 ? Number((sumEffectiveTerms / totalItems).toFixed(1)) : 0;
+
+  const sortedTags = Array.from(tagCounts.entries())
+    .map(([term, count]) => ({ term, count }))
+    .sort((a, b) => (b.count - a.count) || a.term.localeCompare(b.term, 'es'));
+
+  return {
+    totalItems,
+    aiAnalyzedCount,
+    pendingAiCount,
+    coveragePct,
+    avgTagsPerItem,
+    lowCoverageIds,
+    opondAlertIds,
+    uniqueTagCount: tagCounts.size,
+    topTags: sortedTags.slice(0, Math.max(0, maxTags))
+  };
+}
+
+/**
+ * Filtra un listado de UF/AD para la pestaña Listado AD del Centro Joubi AI.
+ */
+export function filterAiHubAdItems(items = [], filterMode = 'all', { lowTagThreshold = 15 } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (filterMode === 'ai') {
+    return list.filter((it) => Boolean(it?.sourceMetadata?.aiAnalyzedAt));
+  }
+  if (filterMode === 'pending') {
+    return list.filter((it) => !it?.sourceMetadata?.aiAnalyzedAt);
+  }
+  if (filterMode === 'low') {
+    return list.filter((it) => getEffectiveTermCount(it) < lowTagThreshold);
+  }
+  if (filterMode === 'opond') {
+    return list.filter((it) => isOpondFlaggedItem(it));
+  }
+  return list;
+}

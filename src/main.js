@@ -1009,15 +1009,15 @@ const aiQueue = new AiVisionQueue({
   },
   onStatusChange: (status) => {
     modals.setState({ aiStatus: status, aiConfig: getAiVisionConfig() });
-    // Nunca destruir ni repintar la ficha AD/6D en cambios de estado de otras fotos de la cola
-    if (modals.activeOverlay === 'vault') {
+    // Nunca destruir ni repintar la ficha AD/6D ni interrumpir escritura en clave API
+    if (modals.activeOverlay === 'aiHub' && document.activeElement?.id !== 'aihub-key-input') {
       const cardEl = document.querySelector('.auth-card');
-      const listEl = document.getElementById('vault-items-list');
+      const listEl = document.getElementById('aihub-ad-list');
       const cardScroll = cardEl?.scrollTop || 0;
       const listScroll = listEl?.scrollTop || 0;
       modals.render();
       const nextCard = document.querySelector('.auth-card');
-      const nextList = document.getElementById('vault-items-list');
+      const nextList = document.getElementById('aihub-ad-list');
       if (nextCard && cardScroll > 0) nextCard.scrollTop = cardScroll;
       if (nextList && listScroll > 0) nextList.scrollTop = listScroll;
     }
