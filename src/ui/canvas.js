@@ -10,6 +10,7 @@ import {
   MOSAIC_STEP_Y,
   computeLatticeCellPosition
 } from '../domain/filters.js';
+import { classifyImageQualityTier } from '../services/deviceVault.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -727,6 +728,18 @@ export class Canvas {
       ctx.stroke();
 
       if (isFocal && w > 115) {
+        // Insignia de calidad confiable (HD+ / HD / STD / REG) en esquina superior izquierda del Foco Central
+        const qInfo = classifyImageQualityTier(item);
+        ctx.font = '700 9px "Plus Jakarta Sans", -apple-system, sans-serif';
+        const qText = qInfo.tier;
+        const qW = ctx.measureText(qText).width + 14;
+        ctx.fillStyle = qInfo.color;
+        ctx.beginPath();
+        ctx.roundRect(-halfW + 9, -halfH + 9, qW, 18, 9);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(qText, -halfW + 16, -halfH + 21);
+
         const badgeText = 'Foco Central';
         ctx.font = '600 9px "Plus Jakarta Sans", -apple-system, sans-serif';
         const badgeW = ctx.measureText(badgeText).width + 14;

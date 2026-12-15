@@ -10,7 +10,7 @@ import {
 } from '../services/speechSearch.js';
 import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
-import { isGenericFillerWord } from '../services/deviceVault.js';
+import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import {
   EVENTS_CONFIG_KEY,
   getBillboardSettings,
@@ -2207,8 +2207,12 @@ export class ModalManager {
           <span class="dim-score-badge">POND/: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
         </div>
         <div class="dim-desc-pdf">
-          AD${cardData.dateStr ? ` · Fecha: ${cardData.dateStr}` : ''} · Proporción: ${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'} (${Math.round(item.baseW || 185)}×${Math.round(item.baseH || 140)})
-          ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> (${tb.megapixels} MP) · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
+          ${(() => {
+            const q = classifyImageQualityTier(item);
+            const dimLine = tb ? formatImageDimensionsLine(tb) : `${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'}`;
+            return `<span style="display:inline-block;background:${q.color};color:#FFFFFF;font-weight:700;font-size:0.68rem;padding:1px 7px;border-radius:999px;margin-right:5px;">${q.tier}</span><strong>${dimLine}</strong>${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}`;
+          })()}
+          ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
         </div>
         <div class="dim-tags-subnote dim-note-single-line">Parámetros ópticos, formato y calidad de captura.</div>
       </div>
@@ -3288,6 +3292,13 @@ export class ModalManager {
 
         <div class="ad-section">
           <div class="ad-section-title">2. Métricas técnicas y composición</div>
+          ${(() => {
+            const q = classifyImageQualityTier(item);
+            return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:0.72rem;">
+              <span style="background:${q.color};color:#FFFFFF;font-weight:700;padding:2px 9px;border-radius:999px;">${q.tier}</span>
+              <span><strong>${this.escAttr(formatImageDimensionsLine(tb))}</strong> · ${this.escAttr(q.usage)}</span>
+            </div>`;
+          })()}
           <div class="ad-kv-grid">
             <div>Nitidez: <strong>${tb.nitidez ?? 'n/d'}%</strong></div>
             <div>Rango din.: <strong>${tb.rangoDinamico ?? 'n/d'}%</strong></div>

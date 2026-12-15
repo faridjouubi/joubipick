@@ -933,9 +933,62 @@ export function measureTechnicalQuality(img, { fileSizeBytes = 0, isThumbnailOnl
       megapixels: Number(mp.toFixed(2)),
       width: natW,
       height: natH,
-      antiCheatCapped: tecnica < 0.35
+      fileSizeBytes: Math.max(0, Number(fileSizeBytes) || 0),
+      antiCheatCapped: tecnica < 0.35,
+      qualityTier: classifyImageQualityTier({
+        dimensions: { tecnica },
+        technicalBreakdown: {
+          nitidez: Math.round(nitidez * 100),
+          megapixels: Number(mp.toFixed(2)),
+          antiCheatCapped: tecnica < 0.35
+        }
+      }).tier
     }
   };
+}
+
+/**
+ * Clasificación confiable de calidad de imagen en 4 niveles con doble candado
+ * (resolución real + calidad óptica / Técnica + nitidez):
+ *   - HD+ : >= 12.0 MP, Técnica >= 0.80, Nitidez >= 70%, sin tope anti-engaño
+ *   - HD  : >=  4.0 MP, Técnica >= 0.72, Nitidez >= 65%, sin tope anti-engaño
+ *   - STD : >=  1.0 MP, Técnica >= 0.50, sin tope anti-engaño
+ *   - REG : <   1.0 MP o Técnica < 0.50 o borrosa/recomprimida
+ */
+export function classifyImageQualityTier(item = {}) {
+  const tb = item?.technicalBreakdown || item || {};
+  const dims = item?.dimensions || {};
+  const mp = Number(tb.megapixels || 0);
+  const nitidez = Number(tb.nitidez ?? 0);
+  const tecnica = Number(dims.tecnica ?? item?.tecnica ?? 0);
+  const capped = Boolean(tb.antiCheatCapped || item?.technicalCapApplied);
+
+  if (!capped && mp >= 12.0 && tecnica >= 0.80 && nitidez >= 70) {
+    return { tier: 'HD+', label: 'Ultra / Profesional (HD+)', color: '#7C3AED', usage: 'Impresión gran formato, publicidad y exclusiva' };
+  }
+  if (!capped && mp >= 4.0 && tecnica >= 0.72 && nitidez >= 65) {
+    return { tier: 'HD', label: 'Alta Definición (HD)', color: '#137333', usage: 'Impresión, editorial profesional y comercial' };
+  }
+  if (!capped && mp >= 1.0 && tecnica >= 0.50) {
+    return { tier: 'STD', label: 'Calidad Estándar (STD)', color: '#0B57D0', usage: 'Web, redes sociales, prensa digital y recreativo' };
+  }
+  return { tier: 'REG', label: 'Calidad Regular (REG)', color: '#5F6368', usage: 'Referencia visual, testimonio o archivo documental' };
+}
+
+export function formatImageDimensionsLine(tb = null) {
+  if (!tb || typeof tb !== 'object') return 'Tamaño original no disponible';
+  const parts = [];
+  if (Number(tb.width) > 0 && Number(tb.height) > 0) {
+    parts.push(`${Math.round(tb.width)} × ${Math.round(tb.height)} px`);
+  }
+  if (Number(tb.megapixels) > 0) {
+    parts.push(`${Number(tb.megapixels).toFixed(2)} MP`);
+  }
+  const bytes = Number(tb.fileSizeBytes || 0);
+  if (bytes > 0) {
+    parts.push(bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Tamaño original no disponible';
 }
 
 const COMMERCIAL_HINT_RE = /^(producto|marca|industria|petroleo|maquinaria|vehiculo|camioneta|arquitectura|edificio|alimento|ropa|equipo|construccion|tecnologia|comercial)$/;
