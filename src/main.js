@@ -62,12 +62,29 @@ import {
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
 import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
 import {
+  COLLECTIONS_STORAGE_KEY,
   loadCommercialCollections,
   evaluateCollectionEligibility,
   sortPoolForCollectionBuilder,
   computeCollectionEconomics,
   buildActiveCollectionIndex
 } from './services/collectionsEngine.js';
+import {
+  getDriveConfig,
+  saveDriveConfig,
+  isDriveSessionActive,
+  getDriveAccessToken,
+  getDriveSyncStatus,
+  setDriveBusyState,
+  requestDriveAccessToken,
+  disconnectDriveSession,
+  buildCloudIndexPayload,
+  ensureDriveJoubiPickStructure,
+  uploadOriginalToDrive,
+  syncIndexToDrive,
+  restoreIndexFromDrive,
+  runCloudToUfiBridge
+} from './services/cloudDriveSync.js';
 import { DIMENSION_META } from './ui/icons.js';
 import { ApiService } from './services/api.js';
 import {
@@ -1125,6 +1142,9 @@ const aiQueue = new AiVisionQueue({
     updated.sourceSignature = item.sourceSignature;
     baseCatalog[idx] = updated;
     await saveVaultItem(updated);
+    if (isDriveSessionActive()) {
+      scheduleCloudAndUfiSync();
+    }
 
     if (modals.currentCardItem?.id === updated.id) {
       modals.currentCardItem = updated;
@@ -1583,6 +1603,58 @@ const modals = new ModalManager({
   onExportVaultBackup: async () => {
     const count = await exportVaultBackup();
     showToast(`Respaldo ${VAULT_FOLDER_NAME} exportado (${count} UF offline)`);
+  },
+  onSaveGoogleDriveConfig: (cfg) => {
+    const saved = saveDriveConfig(cfg);
+    pushDriveStateToUi();
+    showToast('Configuración Google Drive (/JoubiPick/) guardada');
+    return saved;
+  },
+  onConnectGoogleDrive: async () => {
+    const cfg = getDriveConfig();
+    if (!cfg.clientId) {
+      showToast('Ingresa tu Google Cloud OAuth Client ID en "Configurar OAuth gratuito ($0)"');
+      return { ok: false };
+    }
+    setDriveBusyState(true, 'Conectando con Google Drive…');
+    pushDriveStateToUi();
+    try {
+      const authRes = await requestDriveAccessToken({ clientId: cfg.clientId, prompt: 'consent' });
+      if (!authRes.ok || !authRes.accessToken) {
+        showToast(authRes.error || 'No se pudo conectar Google Drive');
+        return { ok: false };
+      }
+      const struct = await ensureDriveJoubiPickStructure({
+        accessToken: authRes.accessToken,
+        config: getDriveConfig()
+      });
+      saveDriveConfig({
+        rootFolderId: struct.rootFolderId,
+        originalsFolderId: struct.originalsFolderId,
+        lastError: ''
+      });
+      setDriveBusyState(false);
+      await syncCloudDriveNow({ silent: false, includeUfiBridge: true });
+      return { ok: true };
+    } catch (err) {
+      const msg = err?.message || 'Error conectando /JoubiPick/ en Google Drive';
+      saveDriveConfig({ lastError: msg });
+      setDriveBusyState(false);
+      pushDriveStateToUi();
+      showToast(msg);
+      return { ok: false };
+    }
+  },
+  onDisconnectGoogleDrive: () => {
+    disconnectDriveSession();
+    pushDriveStateToUi();
+    showToast('Sesión de Google Drive desconectada');
+  },
+  onSyncGoogleDriveNow: async () => {
+    await syncCloudDriveNow({ silent: false, includeUfiBridge: true });
+  },
+  onRestoreFromGoogleDrive: async () => {
+    await restoreFromGoogleDrive();
   },
   onSyncUfiNode: async ({ nodeUrl, autoPublish } = {}) => {
     saveUfiNodeConfig({ nodeUrl, autoPublish });
@@ -2541,7 +2613,9 @@ function refreshCanvas() {
     isNativeApp: isNativeAndroidApp(),
     serverConnected,
     ufiGlobalStats,
-    atlasEvents
+    atlasEvents,
+    driveConfig: getDriveConfig(),
+    driveSyncStatus: getDriveSyncStatus()
   });
   syncAtlasFabVisibility();
 }
@@ -2949,6 +3023,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     newItem.burstGroupId = burstGroupId;
 
     await saveVaultItem(newItem);
+    backupOriginalFileToDriveInBackground(newItem, file).catch(() => {});
     recordInternalAnalyticsTelemetry({
       iduId: newItem.id,
       exactGeo: exactForAnalytics,
@@ -2971,6 +3046,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
   enqueuePendingAiGallery();
+  if (addedCount > 0 && isDriveSessionActive()) {
+    scheduleCloudAndUfiSync();
+  }
   const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
   if (focusTarget) canvas.focusOn(focusTarget);
   saveSessionNow();
@@ -3396,6 +3474,271 @@ function syncBillboardSlides() {
     maxVisibleBillboards: settings.maxVisible,
     onImpression: (slide) => recordBillboardImpression(slide?.id || slide?.title)
   });
+}
+
+let cloudSyncDebounceTimer = null;
+
+function pushDriveStateToUi() {
+  if (!modals) return;
+  modals.setState({
+    driveConfig: getDriveConfig(),
+    driveSyncStatus: getDriveSyncStatus()
+  });
+  if (modals.activeOverlay === 'vault' && document.activeElement?.id !== 'gdrive-client-id-input') {
+    const prevScroll = document.querySelector('.auth-card, .floating-stack')?.scrollTop || 0;
+    modals.render();
+    const cardEl = document.querySelector('.auth-card, .floating-stack');
+    if (cardEl && prevScroll > 0) cardEl.scrollTop = prevScroll;
+  }
+}
+
+async function ensureActiveDriveAccessToken({ interactive = false } = {}) {
+  const existing = getDriveAccessToken();
+  if (existing) return existing;
+  if (!interactive) return '';
+  const cfg = getDriveConfig();
+  if (!cfg.clientId) return '';
+  const res = await requestDriveAccessToken({ clientId: cfg.clientId, prompt: '' });
+  return res.ok ? res.accessToken : '';
+}
+
+async function backupOriginalFileToDriveInBackground(item, file) {
+  if (!item?.id || !file || !isDriveSessionActive()) return;
+  const cfg = getDriveConfig();
+  if (cfg.autoBackupOriginals === false) return;
+  const accessToken = getDriveAccessToken();
+  if (!accessToken) return;
+
+  try {
+    let originalsFolderId = cfg.originalsFolderId;
+    let rootFolderId = cfg.rootFolderId;
+    if (!rootFolderId || !originalsFolderId) {
+      const struct = await ensureDriveJoubiPickStructure({ accessToken, config: cfg });
+      rootFolderId = struct.rootFolderId;
+      originalsFolderId = struct.originalsFolderId;
+      saveDriveConfig({ rootFolderId, originalsFolderId });
+    }
+    const upRes = await uploadOriginalToDrive({
+      accessToken,
+      originalsFolderId,
+      item,
+      file
+    });
+    if (upRes.ok && upRes.fileId) {
+      const syncedAt = new Date().toISOString();
+      item.sourceMetadata = {
+        ...(item.sourceMetadata || {}),
+        driveOriginalFileId: upRes.fileId,
+        driveSyncedAt: syncedAt
+      };
+      await saveVaultItem(item);
+      if (!upRes.skippedExisting) {
+        const latest = getDriveConfig();
+        saveDriveConfig({
+          syncedOriginalsCount: (Number(latest.syncedOriginalsCount) || 0) + 1,
+          lastError: ''
+        });
+      }
+      pushDriveStateToUi();
+    }
+  } catch (err) {
+    saveDriveConfig({ lastError: err?.message || 'Error respaldando original HD en Drive' });
+    pushDriveStateToUi();
+  }
+}
+
+async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {}) {
+  const cfg = getDriveConfig();
+  let accessToken = getDriveAccessToken();
+  if (!accessToken && !silent && cfg.clientId) {
+    const authRes = await requestDriveAccessToken({ clientId: cfg.clientId, prompt: '' });
+    if (authRes.ok) accessToken = authRes.accessToken;
+  }
+  if (!accessToken) {
+    if (!silent) showToast('Conecta Google Drive primero para sincronizar /JoubiPick/');
+    return { ok: false, error: 'not_connected' };
+  }
+
+  setDriveBusyState(true, 'Sincronizando /JoubiPick/indice_ad_idu.json…');
+  pushDriveStateToUi();
+  try {
+    const struct = await ensureDriveJoubiPickStructure({ accessToken, config: cfg });
+    const nodeIdentity = await getOrCreateLocalNodeIdentity();
+    const payload = buildCloudIndexPayload({
+      items: baseCatalog,
+      gpIds: Array.from(savedCpIds),
+      collections: loadCommercialCollections(),
+      nodeId: nodeIdentity.nodeId,
+      consent: currentConsent
+    });
+    const idxRes = await syncIndexToDrive({
+      accessToken,
+      rootFolderId: struct.rootFolderId,
+      indexFileId: cfg.indexFileId,
+      payload
+    });
+    saveDriveConfig({
+      rootFolderId: struct.rootFolderId,
+      originalsFolderId: struct.originalsFolderId,
+      indexFileId: idxRes.fileId,
+      lastSyncAt: idxRes.updatedAt,
+      lastIndexCount: idxRes.count,
+      lastError: ''
+    });
+
+    let ufiPublished = 0;
+    const ufiCfg = getUfiNodeConfig();
+    if (includeUfiBridge && cfg.autoBridgeUfi !== false && (ufiCfg.nodeUrl || serverConnected)) {
+      const bridgeRes = await runCloudToUfiBridge({
+        items: baseCatalog,
+        ufiConfig: ufiCfg,
+        allowRelativeEndpoint: serverConnected,
+        getNodeIdentity: getOrCreateLocalNodeIdentity,
+        buildFicha: buildPortableFicha,
+        signFicha: signPortableFicha,
+        publishFicha: publishSignedFichaToUfi,
+        saveItem: saveVaultItem
+      });
+      ufiPublished = bridgeRes.published || 0;
+      await syncGlobalUfiIndex({ silent: true });
+    }
+
+    setDriveBusyState(false);
+    pushDriveStateToUi();
+    if (!silent) {
+      const ufiPart = ufiPublished > 0 ? ` · +${ufiPublished} a UFI` : '';
+      showToast(`/JoubiPick/ sincronizado en Google Drive (${idxRes.count} UF)${ufiPart}`);
+    }
+    return { ok: true, count: idxRes.count, ufiPublished };
+  } catch (err) {
+    const msg = err?.message || 'Error al sincronizar /JoubiPick/';
+    saveDriveConfig({ lastError: msg });
+    setDriveBusyState(false);
+    pushDriveStateToUi();
+    if (!silent) showToast(msg);
+    return { ok: false, error: msg };
+  }
+}
+
+function scheduleCloudAndUfiSync() {
+  if (!isDriveSessionActive()) return;
+  const cfg = getDriveConfig();
+  if (cfg.autoSyncIndex === false) return;
+  if (cloudSyncDebounceTimer) clearTimeout(cloudSyncDebounceTimer);
+  cloudSyncDebounceTimer = setTimeout(() => {
+    cloudSyncDebounceTimer = null;
+    syncCloudDriveNow({ silent: true, includeUfiBridge: cfg.autoBridgeUfi !== false }).catch(() => {});
+  }, 4000);
+}
+
+async function restoreFromGoogleDrive() {
+  const accessToken = await ensureActiveDriveAccessToken({ interactive: true });
+  if (!accessToken) {
+    showToast('Conecta tu cuenta de Google Drive para restaurar /JoubiPick/');
+    return { ok: false };
+  }
+
+  setDriveBusyState(true, 'Descargando /JoubiPick/indice_ad_idu.json…');
+  pushDriveStateToUi();
+  try {
+    const cfg = getDriveConfig();
+    const struct = await ensureDriveJoubiPickStructure({ accessToken, config: cfg });
+    const restRes = await restoreIndexFromDrive({
+      accessToken,
+      rootFolderId: struct.rootFolderId,
+      indexFileId: cfg.indexFileId
+    });
+    if (!restRes.ok) {
+      saveDriveConfig({
+        rootFolderId: struct.rootFolderId,
+        originalsFolderId: struct.originalsFolderId,
+        lastError: restRes.notFound ? '' : (restRes.error || '')
+      });
+      setDriveBusyState(false);
+      pushDriveStateToUi();
+      showToast(restRes.error || 'No se encontró respaldo en /JoubiPick/');
+      return { ok: false };
+    }
+
+    const payload = restRes.payload;
+    let mergeStats = { addedCount: 0, updatedCount: 0, totalAfter: 0 };
+    if (Array.isArray(payload.items) && payload.items.length > 0) {
+      mergeStats = await importVaultBackup(payload);
+    }
+
+    if (Array.isArray(payload.gpIds)) {
+      let gpAdded = 0;
+      for (const id of payload.gpIds) {
+        if (id && !savedCpIds.has(id)) {
+          savedCpIds.add(id);
+          gpAdded++;
+        }
+      }
+      if (gpAdded > 0) persistSavedCpIds(savedCpIds);
+    }
+
+    if (Array.isArray(payload.collections) && payload.collections.length > 0) {
+      const existingCols = loadCommercialCollections();
+      const byColId = new Map(existingCols.filter((c) => c?.id).map((c) => [c.id, c]));
+      let colChanged = false;
+      for (const col of payload.collections) {
+        if (col?.id && !byColId.has(col.id)) {
+          byColId.set(col.id, col);
+          colChanged = true;
+        }
+      }
+      if (colChanged) {
+        try {
+          localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(Array.from(byColId.values())));
+        } catch {}
+      }
+    }
+
+    const vaultItems = await getAllVaultItems();
+    const nonSeed = baseCatalog.filter((it) => !it.isUserUpload && !SEED_DATA.some((s) => s.id === it.id));
+    const mergedUser = vaultItems.map((raw) => {
+      const alignedRaw = realignStoredUserItem({ ...raw, isUserUpload: true });
+      const idu = new IDU(alignedRaw);
+      idu.isUserUpload = true;
+      idu.sourceSignature = raw.sourceSignature;
+      return idu;
+    });
+    const existingIds = new Set(mergedUser.map((x) => x.id));
+    baseCatalog = [
+      ...mergedUser,
+      ...nonSeed.filter((x) => !existingIds.has(x.id))
+    ];
+    if (baseCatalog.length === 0) baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+    tiledDeskItems = buildDeskGrid(baseCatalog);
+
+    saveDriveConfig({
+      rootFolderId: struct.rootFolderId,
+      originalsFolderId: struct.originalsFolderId,
+      indexFileId: restRes.fileId,
+      lastRestoreAt: new Date().toISOString(),
+      lastIndexCount: payload.items?.length || 0,
+      lastError: ''
+    });
+
+    setDriveBusyState(false);
+    canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
+    refreshCanvas();
+    saveSessionNow();
+    pushDriveStateToUi();
+    enqueuePendingAiGallery();
+    if (getUfiNodeConfig().nodeUrl || serverConnected) {
+      syncGlobalUfiIndex({ silent: true }).catch(() => {});
+    }
+    showToast(`Restaurado desde Google Drive: +${mergeStats.addedCount} nuevas · ${mergeStats.updatedCount} actualizadas`);
+    return { ok: true, ...mergeStats };
+  } catch (err) {
+    const msg = err?.message || 'Error al restaurar desde Google Drive';
+    saveDriveConfig({ lastError: msg });
+    setDriveBusyState(false);
+    pushDriveStateToUi();
+    showToast(msg);
+    return { ok: false, error: msg };
+  }
 }
 
 async function syncGlobalUfiIndex({ silent = false } = {}) {

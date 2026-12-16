@@ -149,6 +149,11 @@ export class ModalManager {
     onExitCollectionBuilder,
     onCollectionsUpdated,
     onFocusCollectionInMosaic,
+    onConnectGoogleDrive,
+    onDisconnectGoogleDrive,
+    onSyncGoogleDriveNow,
+    onRestoreFromGoogleDrive,
+    onSaveGoogleDriveConfig,
     adAccessPoints = null
   }) {
     this.floatingLayer = floatingLayer;
@@ -211,6 +216,11 @@ export class ModalManager {
     this.onExitCollectionBuilder = onExitCollectionBuilder;
     this.onCollectionsUpdated = onCollectionsUpdated;
     this.onFocusCollectionInMosaic = onFocusCollectionInMosaic;
+    this.onConnectGoogleDrive = onConnectGoogleDrive;
+    this.onDisconnectGoogleDrive = onDisconnectGoogleDrive;
+    this.onSyncGoogleDriveNow = onSyncGoogleDriveNow;
+    this.onRestoreFromGoogleDrive = onRestoreFromGoogleDrive;
+    this.onSaveGoogleDriveConfig = onSaveGoogleDriveConfig;
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
     this.catalogKindFilter = 'Todos';
@@ -225,6 +235,7 @@ export class ModalManager {
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
+    this.vaultCloudOpen = false;
     this.aiHubTab = 'engine';
     this.aiHubAdFilter = 'all';
     this.aiHubTagScope = 'user';
@@ -643,6 +654,84 @@ export class ModalManager {
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
+        ${(() => {
+          const driveCfg = this.state.driveConfig || {};
+          const driveSt = this.state.driveSyncStatus || {};
+          const connected = Boolean(driveSt.connected);
+          const busy = Boolean(driveSt.busy);
+          const clientIdVal = String(driveCfg.clientId || driveSt.clientId || '').trim();
+          const lastSyncText = driveSt.lastSyncAt
+            ? `Última sincronización: ${new Date(driveSt.lastSyncAt).toLocaleString('es')}`
+            : 'Aún sin sincronizar con tu Google Drive';
+          const origCount = Number(driveSt.syncedOriginalsCount || 0);
+          const idxCount = Number(driveSt.lastIndexCount || 0);
+          const statusBadge = connected
+            ? '<span style="background:#E6F4EA;color:#137333;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">Conectado</span>'
+            : '<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">Sin conectar</span>';
+          return `
+            <div style="background:#F8FAFC;border:1px solid #DADCE0;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span class="jp-btn-ic" style="font-size:13px;font-weight:700;color:#1F2937;">
+                  ${this.ic('cloud', { size: 15, color: '#0B57D0' })}
+                  <span>Continuidad · Google Drive (/JoubiPick/)</span>
+                </span>
+                ${statusBadge}
+              </div>
+              <div style="font-size:11.5px;color:#475569;line-height:1.45;">
+                Respalda tus originales HD en <code>/JoubiPick/originales/</code> y tu catálogo en <code>/JoubiPick/indice_ad_idu.json</code> con permiso mínimo <code>drive.file</code> (solo su carpeta) y puente automático al <strong>UFI</strong> (<code>geoExact: null</code>).
+              </div>
+              <div style="font-size:11px;color:#334155;">
+                ${busy ? `<strong>${this.escAttr(driveSt.busyMessage || 'Sincronizando…')}</strong>` : `${lastSyncText} · ${origCount} original(es) · ${idxCount} UF en índice`}
+              </div>
+              ${driveSt.lastError ? `<div style="font-size:11px;color:#B91C1C;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:5px 8px;">${this.escAttr(driveSt.lastError)}</div>` : ''}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${!connected ? `
+                  <button type="button" class="sub-fn-btn primary-md" id="vault-gdrive-connect-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
+                    <span class="jp-btn-ic">${this.ic('cloud', { size: 14 })}<span>Conectar Google Drive (/JoubiPick/)</span></span>
+                  </button>
+                ` : `
+                  <button type="button" class="sub-fn-btn primary-md" id="vault-gdrive-sync-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
+                    <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>Sincronizar ahora</span></span>
+                  </button>
+                  <button type="button" class="sub-fn-btn tonal-md" id="vault-gdrive-restore-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
+                    <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Restaurar desde Drive</span></span>
+                  </button>
+                  <button type="button" class="sub-fn-btn" id="vault-gdrive-disconnect-btn" style="width:auto;padding:8px 10px;" ${busy ? 'disabled' : ''}>Desconectar</button>
+                `}
+              </div>
+              <button type="button" class="sub-fn-btn" id="vault-toggle-gdrive-cfg">
+                <span class="jp-btn-ic">${this.ic('settings')}<span>Configurar OAuth gratuito ($0) y Puente UFI</span></span>
+                <span style="color:var(--md-primary);font-weight:700;">${this.vaultCloudOpen ? '▴' : '▾'}</span>
+              </button>
+              ${this.vaultCloudOpen ? `
+                <div class="vault-cfg-box">
+                  <div style="font-size:11px;color:#334155;line-height:1.45;">
+                    <strong>Google Cloud OAuth Client ID ($0/mes):</strong><br/>
+                    1) Abre Google Cloud Console y habilita <strong>Google Drive API</strong>.<br/>
+                    2) Pantalla de consentimiento: solo alcance <code>https://www.googleapis.com/auth/drive.file</code>.<br/>
+                    3) Crea ID OAuth <em>Aplicación web</em> con origen autorizado <code>https://faridjouubi.github.io</code>.<br/>
+                    4) Pega el Client ID aquí debajo y pulsa guardar.
+                  </div>
+                  <input type="text" id="gdrive-client-id-input" class="search-input" value="${this.escAttr(clientIdVal)}" placeholder="1234567890-xxxx.apps.googleusercontent.com" style="font-size:11.5px;padding:7px 9px;" />
+                  <label class="auth-check-row" style="padding:6px 8px;">
+                    <input type="checkbox" id="chk-gdrive-originals" ${driveCfg.autoBackupOriginals !== false ? 'checked' : ''} />
+                    <span>Respaldar originales HD automáticamente en <code>/JoubiPick/originales/</code></span>
+                  </label>
+                  <label class="auth-check-row" style="padding:6px 8px;">
+                    <input type="checkbox" id="chk-gdrive-index" ${driveCfg.autoSyncIndex !== false ? 'checked' : ''} />
+                    <span>Sincronizar índice incremental <code>indice_ad_idu.json</code></span>
+                  </label>
+                  <label class="auth-check-row" style="padding:6px 8px;">
+                    <input type="checkbox" id="chk-gdrive-ufi" ${driveCfg.autoBridgeUfi !== false ? 'checked' : ''} />
+                    <span>Puente automático al nodo UFI (fichas livianas firmadas, <code>geoExact: null</code>)</span>
+                  </label>
+                  <button type="button" class="g1-pill-btn" id="btn-save-gdrive-cfg" style="align-self:flex-end;">Guardar configuración nube</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        })()}
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           ${(() => {
             if (!evaluateFeatureAccess(this.userProfile, 'exportVault').allowed) return '';
@@ -718,6 +807,43 @@ export class ModalManager {
     document.getElementById('vault-open-aihub-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openAiHub('ad');
+    });
+    document.getElementById('vault-toggle-gdrive-cfg')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.vaultCloudOpen = !this.vaultCloudOpen;
+      this.render();
+    });
+    document.getElementById('btn-save-gdrive-cfg')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const clientId = String(document.getElementById('gdrive-client-id-input')?.value || '').trim();
+      const nextCfg = this.onSaveGoogleDriveConfig?.({
+        clientId,
+        autoBackupOriginals: Boolean(document.getElementById('chk-gdrive-originals')?.checked),
+        autoSyncIndex: Boolean(document.getElementById('chk-gdrive-index')?.checked),
+        autoBridgeUfi: Boolean(document.getElementById('chk-gdrive-ufi')?.checked)
+      });
+      if (nextCfg) this.state.driveConfig = nextCfg;
+      this.render();
+    });
+    document.getElementById('vault-gdrive-connect-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onConnectGoogleDrive?.();
+      this.render();
+    });
+    document.getElementById('vault-gdrive-sync-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onSyncGoogleDriveNow?.();
+      this.render();
+    });
+    document.getElementById('vault-gdrive-restore-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await this.onRestoreFromGoogleDrive?.();
+      this.render();
+    });
+    document.getElementById('vault-gdrive-disconnect-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onDisconnectGoogleDrive?.();
+      this.render();
     });
     document.getElementById('vault-export-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
