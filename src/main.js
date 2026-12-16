@@ -2302,7 +2302,7 @@ function runOpeningSequence() {
   };
 
   splashEl.addEventListener('click', reveal, { once: true });
-  setTimeout(reveal, 380);
+  setTimeout(reveal, 760);
 }
 
 // Navegación superior e inferior Material Design 3
