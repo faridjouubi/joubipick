@@ -144,8 +144,29 @@ function decodePrintableText(bytes, start, length) {
   return out;
 }
 
+function parseExifDateString(raw) {
+  const m = String(raw || '').trim().match(/^(\d{4}):(\d{2}):(\d{2})(?:\s+(\d{2}):(\d{2}):(\d{2}))?/);
+  if (!m) return { date: '', isoLocal: '' };
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return { date: '', isoLocal: '' };
+  }
+  const date = `${m[1]}-${m[2]}-${m[3]}`;
+  const isoLocal = m[4] ? `${date}T${m[4]}:${m[5]}:${m[6]}` : date;
+  return { date, isoLocal };
+}
+
 function parseExifCameraAndSoftware(view, bytes, tiffStart, endLimit) {
-  const out = { cameraMake: '', cameraModel: '', softwareTag: '' };
+  const out = {
+    cameraMake: '',
+    cameraModel: '',
+    softwareTag: '',
+    exifDate: '',
+    exifDateTimeOriginal: '',
+    exifTimeZoneOffset: ''
+  };
   if (tiffStart + 8 > endLimit) return out;
   const endian = view.getUint16(tiffStart, false);
   const littleEndian = endian === 0x4949 ? true : endian === 0x4D4D ? false : null;
@@ -156,14 +177,28 @@ function parseExifCameraAndSoftware(view, bytes, tiffStart, endLimit) {
   const ifd0Pos = tiffStart + ifd0Rel;
   if (ifd0Pos + 2 > endLimit) return out;
 
+  let ifdDateRaw = '';
+  let origDateRaw = '';
+  let digiDateRaw = '';
+  let exifSubIfdPos = null;
+
   const entryCount = Math.min(180, view.getUint16(ifd0Pos, littleEndian));
   for (let i = 0; i < entryCount; i++) {
     const entryOffset = ifd0Pos + 2 + i * 12;
     if (entryOffset + 12 > endLimit) break;
     const tag = view.getUint16(entryOffset, littleEndian);
-    if (tag !== 0x010F && tag !== 0x0110 && tag !== 0x0131) continue;
     const fieldType = view.getUint16(entryOffset + 2, littleEndian);
     const numValues = view.getUint32(entryOffset + 4, littleEndian);
+    if (tag === 0x8769 && (fieldType === 4 || fieldType === 3) && numValues === 1) {
+      const subRel = fieldType === 4
+        ? view.getUint32(entryOffset + 8, littleEndian)
+        : view.getUint16(entryOffset + 8, littleEndian);
+      if (subRel > 0 && tiffStart + subRel + 2 <= endLimit) {
+        exifSubIfdPos = tiffStart + subRel;
+      }
+      continue;
+    }
+    if (tag !== 0x010F && tag !== 0x0110 && tag !== 0x0131 && tag !== 0x0132) continue;
     if (fieldType !== 2 || numValues === 0 || numValues > 256) continue;
     const valOffset = numValues <= 4
       ? (entryOffset + 8)
@@ -174,7 +209,38 @@ function parseExifCameraAndSoftware(view, bytes, tiffStart, endLimit) {
     if (tag === 0x010F) out.cameraMake = text;
     else if (tag === 0x0110) out.cameraModel = text;
     else if (tag === 0x0131) out.softwareTag = text;
+    else if (tag === 0x0132) ifdDateRaw = text;
   }
+
+  if (exifSubIfdPos && exifSubIfdPos + 2 <= endLimit) {
+    const subCount = Math.min(200, view.getUint16(exifSubIfdPos, littleEndian));
+    for (let i = 0; i < subCount; i++) {
+      const eOff = exifSubIfdPos + 2 + i * 12;
+      if (eOff + 12 > endLimit) break;
+      const tag = view.getUint16(eOff, littleEndian);
+      if (tag !== 0x9003 && tag !== 0x9004 && tag !== 0x9011) continue;
+      const fieldType = view.getUint16(eOff + 2, littleEndian);
+      const numValues = view.getUint32(eOff + 4, littleEndian);
+      if (fieldType !== 2 || numValues === 0 || numValues > 64) continue;
+      const valOffset = numValues <= 4
+        ? (eOff + 8)
+        : (tiffStart + view.getUint32(eOff + 8, littleEndian));
+      if (valOffset < 0 || valOffset >= endLimit) continue;
+      const text = decodeAsciiBytes(bytes, valOffset, Math.min(numValues, endLimit - valOffset));
+      if (!text) continue;
+      if (tag === 0x9003) origDateRaw = text;
+      else if (tag === 0x9004) digiDateRaw = text;
+      else if (tag === 0x9011) out.exifTimeZoneOffset = text;
+    }
+  }
+
+  const parsedDate = parseExifDateString(origDateRaw || digiDateRaw || ifdDateRaw);
+  out.exifDate = parsedDate.date;
+  out.exifDateTimeOriginal = parsedDate.isoLocal
+    ? (out.exifTimeZoneOffset && /^[+-]\d{2}:\d{2}$/.test(out.exifTimeZoneOffset)
+      ? `${parsedDate.isoLocal}${out.exifTimeZoneOffset}`
+      : parsedDate.isoLocal)
+    : '';
   return out;
 }
 
@@ -216,6 +282,9 @@ export function inspectImageBinaryForensics(bufferInput, filename = '') {
     cameraMake: '',
     cameraModel: '',
     softwareTag: '',
+    exifDate: '',
+    exifDateTimeOriginal: '',
+    exifTimeZoneOffset: '',
     hasC2pa: false,
     forensicOrigin: '',
     forensicSignals: []
@@ -250,6 +319,9 @@ export function inspectImageBinaryForensics(bufferInput, filename = '') {
           if (exif.cameraMake && !result.cameraMake) result.cameraMake = exif.cameraMake;
           if (exif.cameraModel && !result.cameraModel) result.cameraModel = exif.cameraModel;
           if (exif.softwareTag && !result.softwareTag) result.softwareTag = exif.softwareTag;
+          if (exif.exifDate && !result.exifDate) result.exifDate = exif.exifDate;
+          if (exif.exifDateTimeOriginal && !result.exifDateTimeOriginal) result.exifDateTimeOriginal = exif.exifDateTimeOriginal;
+          if (exif.exifTimeZoneOffset && !result.exifTimeZoneOffset) result.exifTimeZoneOffset = exif.exifTimeZoneOffset;
         } else {
           textParts.push(decodePrintableText(bytes, payloadStart, Math.min(payloadLen, 32768)));
         }
@@ -291,6 +363,9 @@ export function inspectImageBinaryForensics(bufferInput, filename = '') {
         const exif = parseExifCameraAndSoftware(view, bytes, dataStart, dataEnd);
         if (exif.cameraMake) result.cameraMake = exif.cameraMake;
         if (exif.cameraModel) result.cameraModel = exif.cameraModel;
+        if (exif.exifDate && !result.exifDate) result.exifDate = exif.exifDate;
+        if (exif.exifDateTimeOriginal && !result.exifDateTimeOriginal) result.exifDateTimeOriginal = exif.exifDateTimeOriginal;
+        if (exif.exifTimeZoneOffset && !result.exifTimeZoneOffset) result.exifTimeZoneOffset = exif.exifTimeZoneOffset;
         if (exif.softwareTag) {
           result.softwareTag = exif.softwareTag;
           textParts.push(exif.softwareTag);

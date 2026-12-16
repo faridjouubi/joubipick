@@ -13,6 +13,15 @@ import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 import {
+  DEFAULT_DATE_FILTER,
+  DATE_PRESET_OPTIONS,
+  normalizeDateFilter,
+  isDateFilterActive,
+  matchesDateFilter,
+  formatDateFilterSummary,
+  toLocalDateKey
+} from '../domain/dateFilter.js';
+import {
   EVENTS_CONFIG_KEY,
   getBillboardSettings,
   saveBillboardSettings,
@@ -88,6 +97,7 @@ export class ModalManager {
     onResetFilters,
     onFilterMyGallery,
     onFilterCollectionsMode,
+    onSetDateFilter,
     onSelectLicense,
     onInspectCenter,
     onInspectCenterAd,
@@ -148,6 +158,7 @@ export class ModalManager {
     this.onResetFilters = onResetFilters;
     this.onFilterMyGallery = onFilterMyGallery;
     this.onFilterCollectionsMode = onFilterCollectionsMode;
+    this.onSetDateFilter = onSetDateFilter;
     this.onSelectLicense = onSelectLicense;
     this.onInspectCenter = onInspectCenter;
     this.onInspectCenterAd = onInspectCenterAd;
@@ -470,6 +481,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'collections') this.renderCollectionsOverlay();
     else if (this.activeOverlay === 'collectionCreate') this.renderCollectionCreateOverlay();
     else if (this.activeOverlay === 'collectionDetail') this.renderCollectionDetailOverlay();
+    else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {
@@ -1684,6 +1696,12 @@ export class ModalManager {
             minProfile: 'PI',
             isActive: Boolean(this.state.onlyCollectionsMode)
           },
+          {
+            label: 'Seguimiento cronológico (rango de fechas)',
+            act: 'openDateRange',
+            minProfile: 'PI',
+            isActive: isDateFilterActive(this.state.dateFilter) && normalizeDateFilter(this.state.dateFilter).mode === 'range'
+          },
           { label: 'Compartir enlace de mi GP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
           { label: 'Catálogo de colecciones (CP / CC)', act: 'openCollections' }
         ]
@@ -1912,6 +1930,8 @@ export class ModalManager {
               } else if (fn.act === 'filterCollectionsMode') {
                 this.onFilterCollectionsMode?.();
                 this.close();
+              } else if (fn.act === 'openDateRange') {
+                this.open('dateRange');
               } else if (fn.act === 'shareCp') {
                 this.onShareCp?.();
               } else if (fn.act === 'inspectCenter') {
@@ -1963,10 +1983,15 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-top-left';
 
+    const curDateFilter = normalizeDateFilter(this.state.dateFilter || DEFAULT_DATE_FILTER);
+    const curDateActive = isDateFilterActive(curDateFilter);
+    const curDateLabel = curDateActive ? formatDateFilterSummary(curDateFilter) : 'Todo';
+
     const entryGroups = [
       { id: 'audio', label: 'Audio' },
       { id: 'texto', label: 'Texto' },
       { id: 'geo', label: 'Ubicación (Mapa)' },
+      { id: 'fecha', label: 'Fecha / Plazo' },
       { id: 'imagen', label: 'Imagen / UF' }
     ];
 
@@ -1983,6 +2008,7 @@ export class ModalManager {
         <span class="float-box-label">${grp.label}</span>
         ${grp.id === 'texto' && this.state.textQuery ? `<span class="float-box-meta">"${this.state.textQuery}"</span>` : ''}
         ${grp.id === 'geo' && this.state.selectedGeo ? `<span class="float-box-meta">${this.state.selectedGeo}</span>` : ''}
+        ${grp.id === 'fecha' ? `<span class="float-box-meta">${this.escAttr(curDateLabel)}</span>` : ''}
       `;
       head.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2150,6 +2176,36 @@ export class ModalManager {
               this.render();
             });
           }, 0);
+        } else if (grp.id === 'fecha') {
+          const presetWrap = document.createElement('div');
+          presetWrap.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;';
+          DATE_PRESET_OPTIONS.forEach((opt) => {
+            const active = curDateFilter.mode === opt.id;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `sub-fn-btn ${active ? 'primary-md' : 'tonal-md'}`;
+            btn.style.cssText = 'justify-content:center;font-size:0.72rem;padding:7px 6px;';
+            btn.textContent = opt.label;
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.onSetDateFilter?.({ mode: opt.id, from: '', to: '', order: 'newest' });
+              this.close();
+            });
+            presetWrap.appendChild(btn);
+          });
+          body.appendChild(presetWrap);
+
+          const rangeShortcut = document.createElement('button');
+          rangeShortcut.type = 'button';
+          rangeShortcut.className = 'sub-fn-btn';
+          rangeShortcut.style.cssText = 'margin-top:6px;justify-content:space-between;font-size:0.72rem;';
+          rangeShortcut.innerHTML = `<span class="jp-btn-ic">${this.ic('sliders', { size: 13 })}<span>Rango preciso (obra, clínico, ambiental)</span></span><span>→</span>`;
+          rangeShortcut.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.open('dateRange');
+          });
+          body.appendChild(rangeShortcut);
+          box.appendChild(body);
         } else if (grp.id === 'imagen') {
           const btnVault = document.createElement('button');
           btnVault.type = 'button';
@@ -4858,5 +4914,153 @@ export class ModalManager {
       e.stopPropagation();
       this.close();
     });
+  }
+
+  renderDateRangeOverlay() {
+    const initial = normalizeDateFilter(this.state.dateFilter || DEFAULT_DATE_FILTER);
+    const todayKey = toLocalDateKey(new Date());
+    let draftFrom = initial.from || todayKey;
+    let draftTo = initial.to || todayKey;
+    let draftOrder = initial.order || 'oldest';
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    const card = document.createElement('div');
+    card.className = 'ad-detail-card';
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
+
+    const catalog = Array.isArray(this.state.allItems) ? this.state.allItems : [];
+
+    const paint = () => {
+      const previewFilter = normalizeDateFilter({
+        mode: 'range',
+        from: draftFrom,
+        to: draftTo,
+        order: draftOrder
+      });
+      const matchCount = catalog.filter((it) => it && matchesDateFilter(it, previewFilter)).length;
+
+      card.innerHTML = `
+        <div class="auth-badge">Seguimiento cronológico · Rango preciso</div>
+        <div class="auth-title" style="font-size:0.95rem;">Filtro por rango de fechas</div>
+        <div style="font-size:0.72rem;color:var(--md-text-secondary);line-height:1.4;">
+          Ideal para registro de avance de obra, seguimiento clínico o estudios ambientales. Filtro estricto sobre la fecha real de cada UF.
+        </div>
+
+        <div class="ad-kv-grid" style="margin-top:6px;">
+          <div>
+            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Desde</label>
+            <input id="dr-from-input" class="entry-input" type="date" value="${this.escAttr(draftFrom)}" style="width:100%;" />
+          </div>
+          <div>
+            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Hasta</label>
+            <input id="dr-to-input" class="entry-input" type="date" value="${this.escAttr(draftTo)}" style="width:100%;" />
+          </div>
+        </div>
+
+        <div style="margin-top:6px;">
+          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">Atajos rápidos</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-month">Este mes</button>
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-prev-month">Mes anterior</button>
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-6m">Últimos 6 meses</button>
+          </div>
+        </div>
+
+        <div style="margin-top:6px;">
+          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">Orden cronológico en el mosaico</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button type="button" class="sub-fn-btn ${draftOrder === 'oldest' ? 'primary-md' : 'tonal-md'}" id="dr-order-oldest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">Antiguo → Reciente (Evolución)</button>
+            <button type="button" class="sub-fn-btn ${draftOrder === 'newest' ? 'primary-md' : 'tonal-md'}" id="dr-order-newest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">Reciente → Antiguo</button>
+          </div>
+        </div>
+
+        <div class="ad-section" style="margin-top:6px;">
+          <div style="font-size:0.73rem;font-weight:700;color:${matchCount > 0 ? '#0B57D0' : '#B45309'};">
+            ${matchCount} UF coinciden entre ${this.escAttr(previewFilter.from || 'inicio')} y ${this.escAttr(previewFilter.to || 'hoy')}
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap;">
+          <button type="button" class="sub-fn-btn" id="dr-reset-btn" style="width:auto;padding:8px 12px;">Restablecer (Todo)</button>
+          <button type="button" class="sub-fn-btn" id="dr-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn primary-md" id="dr-apply-btn" style="width:auto;padding:8px 14px;">Aplicar al mosaico</button>
+        </div>
+      `;
+
+      const fromInp = stack.querySelector('#dr-from-input');
+      const toInp = stack.querySelector('#dr-to-input');
+      fromInp?.addEventListener('change', (e) => {
+        draftFrom = String(e.target.value || '').trim();
+        paint();
+      });
+      toInp?.addEventListener('change', (e) => {
+        draftTo = String(e.target.value || '').trim();
+        paint();
+      });
+      stack.querySelector('#dr-preset-month')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const now = new Date();
+        draftFrom = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        draftTo = toLocalDateKey(now);
+        paint();
+      });
+      stack.querySelector('#dr-preset-prev-month')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const now = new Date();
+        const startPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const endPrev = new Date(now.getFullYear(), now.getMonth(), 0);
+        draftFrom = toLocalDateKey(startPrev);
+        draftTo = toLocalDateKey(endPrev);
+        paint();
+      });
+      stack.querySelector('#dr-preset-6m')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const now = new Date();
+        const start6m = new Date(now.getTime());
+        start6m.setMonth(start6m.getMonth() - 6);
+        draftFrom = toLocalDateKey(start6m);
+        draftTo = toLocalDateKey(now);
+        paint();
+      });
+      stack.querySelector('#dr-order-oldest')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        draftOrder = 'oldest';
+        paint();
+      });
+      stack.querySelector('#dr-order-newest')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        draftOrder = 'newest';
+        paint();
+      });
+      stack.querySelector('#dr-apply-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const finalFilter = normalizeDateFilter({
+          mode: 'range',
+          from: draftFrom,
+          to: draftTo,
+          order: draftOrder
+        });
+        if (!isDateFilterActive(finalFilter)) {
+          this.onShowToast?.('Indica al menos una fecha Desde o Hasta');
+          return;
+        }
+        this.onSetDateFilter?.(finalFilter);
+        this.close();
+      });
+      stack.querySelector('#dr-reset-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onSetDateFilter?.({ ...DEFAULT_DATE_FILTER });
+        this.close();
+      });
+      stack.querySelector('#dr-close-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close();
+      });
+    };
+
+    paint();
   }
 }

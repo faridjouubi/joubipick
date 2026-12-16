@@ -577,6 +577,10 @@ body {
   background: #007B83;
 }
 
+.mosaic-view-pill.is-date {
+  background: #1E40AF;
+}
+
 .mvp-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -597,6 +601,10 @@ body {
 
 .mosaic-view-pill.is-collections .mvp-reset-btn {
   color: #007B83;
+}
+
+.mosaic-view-pill.is-date .mvp-reset-btn {
+  color: #1E40AF;
 }
 
 /* Píldora superior-central de Observación IA para la UF de Foco Central (Ubicación A · blanco sólido) */

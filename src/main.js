@@ -117,6 +117,16 @@ import {
   realignStoredUserItem,
   inspectFileBinaryForensics
 } from './domain/mediaIntegrity.js';
+import {
+  DEFAULT_DATE_FILTER,
+  normalizeDateFilter,
+  isDateFilterActive,
+  matchesDateFilter,
+  sortItemsByDate,
+  formatDateFilterSummary,
+  toLocalDateKey
+} from './domain/dateFilter.js';
+import { recordInternalAnalyticsTelemetry } from './services/internalAnalyticsVault.js';
 import { Canvas } from './ui/canvas.js';
 import { ModalManager } from './ui/modals.js';
 import { MapExplorer } from './ui/map.js';
@@ -208,6 +218,7 @@ function saveSessionNow() {
       selectedLocation,
       selectedTerms,
       onlyMyGallery,
+      dateFilter,
       userProfile: modals?.userProfile || 'PI',
       updatedAt: Date.now()
     };
@@ -232,6 +243,7 @@ let selectedLocation = lastSession?.selectedLocation || null;
 let selectedGeo = selectedLocation?.label || (typeof lastSession?.selectedGeo === 'string' ? lastSession.selectedGeo : '');
 let onlyMyGallery = Boolean(lastSession?.onlyMyGallery);
 let onlyCollectionsMode = false;
+let dateFilter = normalizeDateFilter(lastSession?.dateFilter || DEFAULT_DATE_FILTER);
 let sharedCpSpec = null;
 let serverConnected = false;
 let ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: 0, nodeUrl: '' };
@@ -758,6 +770,7 @@ function isItemInMyGp(idu) {
 
 function matchesBaseCriteria(idu, activeColIndex = null) {
   if (!activeFilters.matches(idu)) return false;
+  if (!matchesDateFilter(idu, dateFilter)) return false;
   if (onlyMyGallery && !isItemInMyGp(idu)) return false;
   if (onlyCollectionsMode) {
     const colMap = activeColIndex || buildActiveCollectionIndex(loadCommercialCollections());
@@ -856,7 +869,8 @@ function getFilterResult() {
   }
   const activePool = getActiveBasePool();
   const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
-  const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec);
+  const dateActive = isDateFilterActive(dateFilter);
+  const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec || dateActive);
   const localMatched = activePool.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
   let baseMatched = localMatched.length > 0 || strictCollection
     ? localMatched
@@ -880,12 +894,14 @@ function getFilterResult() {
       const diff = getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx);
       return diff !== 0 ? diff : (Number(b.omega) || 0) - (Number(a.omega) || 0);
     });
+  } else if (dateActive && baseMatched.length > 1) {
+    baseMatched = sortItemsByDate(baseMatched, dateFilter.order);
   }
   if (collectionBuilderActive && baseMatched.length > 1) {
     baseMatched = sortPoolForCollectionBuilder(baseMatched, loadCommercialCollections());
   }
   const continuumUniverse = strictCollection ? null : fullUniverse;
-  const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || onlyCollectionsMode || sharedCpSpec || selectedLocation || selectedGeo);
+  const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || onlyCollectionsMode || dateActive || sharedCpSpec || selectedLocation || selectedGeo);
 
   if (selectedLocation) {
     const levels = [
@@ -908,6 +924,9 @@ function getFilterResult() {
       }
     }
 
+    if (dateActive) {
+      return { items: [], matchedCount: 0, broadenedLabel: null };
+    }
     const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
     return { items: buildDeskGridFromPool(fallback, continuumUniverse), matchedCount: 0, broadenedLabel: null };
   }
@@ -922,15 +941,18 @@ function getFilterResult() {
       lastMatchedPool = hits;
       return { items: buildDeskGridFromPool(hits, continuumUniverse), matchedCount: hits.length, broadenedLabel: null };
     }
+    if (dateActive) {
+      return { items: [], matchedCount: 0, broadenedLabel: null };
+    }
     const fallback = (lastMatchedPool && lastMatchedPool.length > 0) ? lastMatchedPool : activePool;
     return { items: buildDeskGridFromPool(fallback, continuumUniverse), matchedCount: 0, broadenedLabel: null };
   }
 
-  if (onlyMyGallery && baseMatched.length === 0) {
+  if (onlyMyGallery && !dateActive && baseMatched.length === 0) {
     onlyMyGallery = false;
     return { items: buildDeskGridFromPool(activePool, fullUniverse), matchedCount: activePool.length, broadenedLabel: null };
   }
-  if (onlyCollectionsMode && baseMatched.length === 0) {
+  if (onlyCollectionsMode && !dateActive && baseMatched.length === 0) {
     onlyCollectionsMode = false;
     return { items: buildDeskGridFromPool(activePool, fullUniverse), matchedCount: activePool.length, broadenedLabel: null };
   }
@@ -940,6 +962,14 @@ function getFilterResult() {
     return {
       items: buildDeskGridFromPool(baseMatched, continuumUniverse),
       matchedCount: baseMatched.length,
+      broadenedLabel: null
+    };
+  }
+
+  if (dateActive) {
+    return {
+      items: [],
+      matchedCount: 0,
       broadenedLabel: null
     };
   }
@@ -1300,6 +1330,7 @@ const modals = new ModalManager({
     selectedLocation = null;
     onlyMyGallery = false;
     onlyCollectionsMode = false;
+    dateFilter = { ...DEFAULT_DATE_FILTER };
     sharedCpSpec = null;
     if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
       window.history.replaceState({}, '', getCleanAppPathname());
@@ -1358,6 +1389,24 @@ const modals = new ModalManager({
     saveSessionNow();
     syncAtlasFabVisibility();
     showToast('Mostrando UFI completo');
+  },
+  onSetDateFilter: (nextFilter) => {
+    dateFilter = normalizeDateFilter(nextFilter);
+    canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+    refreshCanvas();
+    saveSessionNow();
+    syncAtlasFabVisibility();
+    if (!isDateFilterActive(dateFilter)) {
+      showToast('Plazo restablecido: Todo el UFI');
+      return;
+    }
+    const res = getFilterResult();
+    const label = formatDateFilterSummary(dateFilter);
+    if (res.matchedCount === 0) {
+      showToast(`Sin UF en "${label}" · Toca "Ver UFI" para volver`);
+    } else {
+      showToast(`${label} · ${res.matchedCount} UF`);
+    }
   },
   onInspectCenter: () => {
     const center = canvas.getCenterFocalItem();
@@ -2087,18 +2136,19 @@ function syncAtlasFabVisibility() {
     }
   }
   if (mosaicViewPillEl) {
-    const showScopePill = (onlyMyGallery || onlyCollectionsMode) && !baseBlocked && !focusedCollectionId;
+    const dateActive = isDateFilterActive(dateFilter);
+    const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive) && !baseBlocked && !focusedCollectionId;
     mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
     mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery));
-    mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode));
+    mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode) && !onlyMyGallery);
+    mosaicViewPillEl.classList.toggle('is-date', Boolean(dateActive) && !onlyMyGallery && !onlyCollectionsMode);
     if (showScopePill && mvpLabelEl) {
-      if (onlyMyGallery) {
-        const gpTotal = baseCatalog.filter(isItemInMyGp).length;
-        mvpLabelEl.textContent = `Vista: Mi GP · ${gpTotal} UF`;
-      } else {
-        const colTotal = buildActiveCollectionIndex(loadCommercialCollections()).size;
-        mvpLabelEl.textContent = `Vista: Solo CP/CC · ${colTotal} UF`;
-      }
+      const parts = [];
+      if (onlyMyGallery) parts.push('Mi GP');
+      else if (onlyCollectionsMode) parts.push('Solo CP/CC');
+      if (dateActive) parts.push(formatDateFilterSummary(dateFilter));
+      const matchedNow = getFilterResult().matchedCount;
+      mvpLabelEl.textContent = `${parts.join(' · ')} · ${matchedNow} UF`;
     }
   }
   if (ponderFabStackEl) {
@@ -2462,6 +2512,7 @@ function refreshCanvas() {
     activePonderDimensions,
     onlyMyGallery,
     onlyCollectionsMode,
+    dateFilter,
     gpTotalCount,
     collectionsItemsCount: activeColMap.size,
     gpCount: savedCpIds.size,
@@ -2500,6 +2551,7 @@ function resetHomeView() {
   selectedLocation = null;
   onlyMyGallery = false;
   onlyCollectionsMode = false;
+  dateFilter = { ...DEFAULT_DATE_FILTER };
   sharedCpSpec = null;
   if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
     window.history.replaceState({}, '', getCleanAppPathname());
@@ -2624,6 +2676,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   onlyMyGallery = false;
   onlyCollectionsMode = false;
+  dateFilter = { ...DEFAULT_DATE_FILTER };
   canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
   refreshCanvas();
   saveSessionNow();
@@ -2680,7 +2733,18 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     }
     const deterministicId = fileHash ? deriveDeterministicIdu(fileHash) : null;
     const perceptualHash = thumbMeta.perceptualHash || null;
-    const capturedAt = metaInfo.inferredDate || new Date().toISOString().slice(0, 10);
+    const exactForAnalytics = resolvedGeo?._exactForInternalAnalytics || null;
+    const cleanResolvedGeo = resolvedGeo
+      ? { macro: resolvedGeo.macro || {}, es_espacio_publico: resolvedGeo.es_espacio_publico !== false }
+      : { macro: {}, es_espacio_publico: true };
+    const capturedAt = binaryForensics?.exifDate
+      || metaInfo.inferredDate
+      || (file.lastModified ? toLocalDateKey(new Date(file.lastModified)) : toLocalDateKey(new Date()));
+    const finalDateOrigin = binaryForensics?.exifDate
+      ? 'exif_datetime_original'
+      : (metaInfo.dateOrigin && metaInfo.dateOrigin !== 'none' ? metaInfo.dateOrigin : 'file_last_modified');
+    const parsedExifTs = binaryForensics?.exifDateTimeOriginal ? Date.parse(binaryForensics.exifDateTimeOriginal) : NaN;
+    const capturedTimestampMs = Number.isFinite(parsedExifTs) ? parsedExifTs : (file.lastModified || Date.now());
 
     const dupCheck = classifyDuplicateOrBurst(
       { fileHash, perceptualHash, ownerId: 'local', capturedAt },
@@ -2718,7 +2782,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     }
 
     const compactThumbUrl = thumbMeta.dataUrl;
-    const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
+    const geoTerms = extractGeoAtomicTerms(cleanResolvedGeo?.macro);
 
     const rawTags = metaInfo.descriptiveTokens.map((termino) => ({ termino, peso: 0.88 }));
 
@@ -2751,7 +2815,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
 
     const evtGeo = pendingEventParticipation?.macro
       ? { macro: { ciudad: pendingEventParticipation.macro.ciudad, pais: pendingEventParticipation.macro.pais, source: 'mapa_usuario' }, es_espacio_publico: true }
-      : resolvedGeo;
+      : cleanResolvedGeo;
 
     const atomicTagsByDimension = classifyAtomicTagsByDimension(rawTags, geoTerms, thumbMeta.visualTags);
     const computedDims = computeDiscriminativeDimensions({
@@ -2779,8 +2843,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       mediaType: binaryForensics?.forensicOrigin || '',
       eventId: pendingEventParticipation?.id || null,
       capturedOrIngestedDate: capturedAt,
-      capturedTimestampMs: file.lastModified || Date.now(),
-      dateOrigin: metaInfo.dateOrigin,
+      capturedTimestampMs,
+      exifDateTimeOriginal: binaryForensics?.exifDateTimeOriginal || null,
+      dateOrigin: finalDateOrigin,
       fileHash,
       perceptualHash,
       burstGroupId,
@@ -2876,6 +2941,16 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     newItem.burstGroupId = burstGroupId;
 
     await saveVaultItem(newItem);
+    recordInternalAnalyticsTelemetry({
+      iduId: newItem.id,
+      exactGeo: exactForAnalytics,
+      exifDateTimeOriginal: binaryForensics?.exifDateTimeOriginal || null,
+      exifTimeZoneOffset: binaryForensics?.exifTimeZoneOffset || null,
+      dateOrigin: finalDateOrigin,
+      cameraMake: binaryForensics?.cameraMake || '',
+      cameraModel: binaryForensics?.cameraModel || '',
+      fileExt: binaryForensics?.fileExt || ''
+    });
     if (isNativeAndroidApp() && (fromCamera || cfg.directToVault !== false)) {
       await saveFileToNativeVaultFolder(file);
     }
@@ -3196,6 +3271,7 @@ async function bootstrap() {
     selectedGeo = '';
     onlyMyGallery = false;
     onlyCollectionsMode = false;
+    dateFilter = { ...DEFAULT_DATE_FILTER };
     sharedCpSpec = null;
     modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
     refreshCanvas();

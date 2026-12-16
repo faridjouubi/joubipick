@@ -644,6 +644,14 @@ export function parseMediaFilenameMetadata(filename = '') {
   } else if (/^\d{10,}$/.test(baseName)) {
     namingPattern = 'numeric_timestamp';
     dateOrigin = 'none';
+  } else {
+    const anyCompactDate = baseName.match(/(?:^|[_-])((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[_-]|$)/);
+    const anyDashedDate = baseName.match(/(?:^|[_-])((?:19|20)\d{2})[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])(?:[_-]|$)/);
+    const mDate = anyDashedDate || anyCompactDate;
+    if (mDate) {
+      dateOrigin = 'filename_inferred';
+      inferredDate = `${mDate[1]}-${mDate[2]}-${mDate[3]}`;
+    }
   }
 
   const descriptiveTokens = [];

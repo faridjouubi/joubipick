@@ -166,6 +166,8 @@ export async function extractExifGpsFromFile(file) {
         let lngRef = 'E';
         let latArr = null;
         let lngArr = null;
+        let altRef = 0;
+        let altitudeMeters = null;
 
         for (let i = 0; i < gpsEntries; i++) {
           const eOff = gpsIfdOffset + 2 + i * 12;
@@ -175,6 +177,16 @@ export async function extractExifGpsFromFile(file) {
             latRef = String.fromCharCode(view.getUint8(eOff + 8));
           } else if (tag === 3) {
             lngRef = String.fromCharCode(view.getUint8(eOff + 8));
+          } else if (tag === 5) {
+            altRef = view.getUint8(eOff + 8);
+          } else if (tag === 6) {
+            const altOff = tiffStart + view.getUint32(eOff + 8, little);
+            if (altOff + 8 <= view.byteLength) {
+              const rawAlt = readExifRational(view, altOff, little);
+              if (Number.isFinite(rawAlt)) {
+                altitudeMeters = Number((altRef === 1 ? -rawAlt : rawAlt).toFixed(2));
+              }
+            }
           } else if (tag === 2 || tag === 4) {
             const valOff = tiffStart + view.getUint32(eOff + 8, little);
             if (valOff + 24 <= view.byteLength) {
@@ -191,7 +203,7 @@ export async function extractExifGpsFromFile(file) {
           const lat = dmsToDecimal(latArr[0], latArr[1], latArr[2], latRef);
           const lng = dmsToDecimal(lngArr[0], lngArr[1], lngArr[2], lngRef);
           if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
-            return { lat, lng, source: 'exif_imagen' };
+            return { lat, lng, altitudeMeters, source: 'exif_imagen' };
           }
         }
         return null;
@@ -218,9 +230,11 @@ export function requestDeviceLocationAuthorization() {
       (pos) => {
         const lat = pos?.coords?.latitude;
         const lng = pos?.coords?.longitude;
+        const accuracyMeters = Number.isFinite(pos?.coords?.accuracy) ? Number(pos.coords.accuracy.toFixed(1)) : null;
+        const altitudeMeters = Number.isFinite(pos?.coords?.altitude) ? Number(pos.coords.altitude.toFixed(2)) : null;
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
           saveCachedDeviceCoords(lat, lng);
-          resolve({ status: 'granted', coords: { lat, lng, source: 'gps_dispositivo' } });
+          resolve({ status: 'granted', coords: { lat, lng, accuracyMeters, altitudeMeters, source: 'gps_dispositivo' } });
         } else {
           resolve({ status: 'unavailable', coords: null });
         }
@@ -317,14 +331,34 @@ export async function resolveRelativeLocation({
     const exifGps = file ? await extractExifGpsFromFile(file) : null;
     if (exifGps) {
       const macro = await reverseMacroGeocode(exifGps.lat, exifGps.lng);
-      return { macro: { ...macro, source: 'exif_imagen' }, es_espacio_publico: true };
+      return {
+        macro: { ...macro, source: 'exif_imagen' },
+        es_espacio_publico: true,
+        _exactForInternalAnalytics: {
+          lat: exifGps.lat,
+          lng: exifGps.lng,
+          altitudeMeters: exifGps.altitudeMeters ?? null,
+          accuracyMeters: null,
+          source: 'exif_imagen'
+        }
+      };
     }
 
     if (allowDeviceGpsFallback) {
       const devGps = await getDeviceCoordinates({ allowPrompt });
       if (devGps) {
         const macro = await reverseMacroGeocode(devGps.lat, devGps.lng);
-        return { macro: { ...macro, source: 'gps_dispositivo' }, es_espacio_publico: true };
+        return {
+          macro: { ...macro, source: 'gps_dispositivo' },
+          es_espacio_publico: true,
+          _exactForInternalAnalytics: {
+            lat: devGps.lat,
+            lng: devGps.lng,
+            altitudeMeters: devGps.altitudeMeters ?? null,
+            accuracyMeters: devGps.accuracyMeters ?? null,
+            source: 'gps_dispositivo'
+          }
+        };
       }
     }
   }
