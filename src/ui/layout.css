@@ -598,3 +598,57 @@ body {
 .mosaic-view-pill.is-collections .mvp-reset-btn {
   color: #007B83;
 }
+
+/* Píldora superior-central de Observación IA para la UF de Foco Central (Ubicación A · blanco sólido) */
+.focal-obs-pill {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  width: fit-content;
+  max-width: calc(100% - 120px);
+  min-width: 128px;
+  background: #FFFFFF;
+  color: #1F1F1F;
+  border: 1px solid #DADCE0;
+  border-left: 3.5px solid #0B57D0;
+  border-radius: 14px;
+  padding: 7px 11px;
+  box-shadow: var(--md-shadow-md);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 1;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.focal-obs-pill.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(-6px);
+}
+
+.focal-obs-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.32;
+  color: #1F1F1F;
+  word-break: break-word;
+}
+
+.focal-obs-pill.is-expanded {
+  max-height: 42vh;
+  overflow-y: auto;
+  z-index: 62;
+}
+
+.focal-obs-pill.is-expanded .focal-obs-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}

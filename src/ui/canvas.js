@@ -16,11 +16,15 @@ const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
 
 export class Canvas {
-  constructor(container, onItemClick = null, { isInteractionBlocked = null, onCameraChange = null } = {}) {
+  constructor(container, onItemClick = null, { isInteractionBlocked = null, onCameraChange = null, onFocalItemChange = null, onMosaicActivity = null } = {}) {
     this.container = container;
     this.onItemClick = onItemClick;
     this.isInteractionBlocked = isInteractionBlocked;
     this.onCameraChange = onCameraChange;
+    this.onFocalItemChange = onFocalItemChange;
+    this.onMosaicActivity = onMosaicActivity;
+    this._lastFocalKey = '';
+    this._wasMoving = false;
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'canvas-element';
@@ -329,6 +333,7 @@ export class Canvas {
 
     const onStart = (clientX, clientY) => {
       if (blocked()) return;
+      this.onMosaicActivity?.('touch');
       this.isDragging = true;
       this.dragMoved = false;
       const z = Math.max(MIN_ZOOM, this.targetCamera.zoom || 1.0);
@@ -355,6 +360,7 @@ export class Canvas {
 
       this.velocity = { x: (dx / dt) * 16, y: (dy / dt) * 16 };
       this.lastMoveTime = now;
+      this.onMosaicActivity?.('move');
       this.requestRender();
     };
 
@@ -364,6 +370,7 @@ export class Canvas {
         this.handleTap(clientX, clientY);
       }
       this.isDragging = false;
+      this.onMosaicActivity?.('end');
       this.onCameraChange?.(this.targetCamera);
       this.requestRender();
     };
@@ -377,6 +384,7 @@ export class Canvas {
       if (e.touches.length === 1) {
         onStart(e.touches[0].clientX, e.touches[0].clientY);
       } else if (e.touches.length === 2) {
+        this.onMosaicActivity?.('touch');
         this.isDragging = false;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -394,6 +402,7 @@ export class Canvas {
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const scale = Math.hypot(dx, dy) / this.initialPinchDistance;
         this.targetCamera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.initialZoom * scale));
+        this.onMosaicActivity?.('move');
         this.requestRender();
       }
     }, { passive: true });
@@ -412,6 +421,7 @@ export class Canvas {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.08 : 0.92;
       this.targetCamera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.targetCamera.zoom * factor));
+      this.onMosaicActivity?.('move');
       this.onCameraChange?.(this.targetCamera);
       this.requestRender();
     }, { passive: false });
@@ -466,7 +476,9 @@ export class Canvas {
       deltaY > 0.2 ||
       deltaZoom > 0.001;
 
-    if (!moving) {
+    if (moving) {
+      this._wasMoving = true;
+    } else {
       this.camera.x = this.targetCamera.x;
       this.camera.y = this.targetCamera.y;
       this.camera.zoom = this.targetCamera.zoom;
@@ -475,6 +487,11 @@ export class Canvas {
     if (this.dirty || moving) {
       this.dirty = false;
       this.render();
+    }
+
+    if (!moving && this._wasMoving) {
+      this._wasMoving = false;
+      this.onMosaicActivity?.('settled');
     }
 
     if (moving) {
@@ -603,12 +620,22 @@ export class Canvas {
 
     // Garantía de foco único: solo la foto más cercana al centro recibe borde azul de Foco Central
     let focalTileKey = null;
+    let focalItem = null;
     for (let i = visible.length - 1; i >= 0; i--) {
       const candidate = visible[i];
       if (!candidate.item.isCommercialSlot && candidate.normDist < 0.22) {
         focalTileKey = candidate.item.tileKey || candidate.item.id;
+        focalItem = candidate.item;
         break;
       }
+    }
+
+    const nextFocalKey = focalItem
+      ? `${focalItem.id}|${String(focalItem.sourceMetadata?.aiDescription || '').trim()}`
+      : '';
+    if (nextFocalKey !== this._lastFocalKey) {
+      this._lastFocalKey = nextFocalKey;
+      this.onFocalItemChange?.(focalItem);
     }
 
     for (const { item, sx, sy, normDist, w, h } of visible) {

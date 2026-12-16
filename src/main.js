@@ -106,6 +106,12 @@ import {
   getGeolocationStatus,
   requestDeviceLocationAuthorization
 } from './services/geoRelative.js';
+import {
+  FOCAL_OBS_IDLE_MS,
+  FOCAL_OBS_DEBOUNCE_MS,
+  extractFocalAiObservation,
+  shouldShowFocalObsPill
+} from './domain/focalObservation.js';
 import { Canvas } from './ui/canvas.js';
 import { ModalManager } from './ui/modals.js';
 import { MapExplorer } from './ui/map.js';
@@ -139,6 +145,8 @@ const cfExitBtnEl = document.getElementById('cf-exit-btn');
 const mosaicViewPillEl = document.getElementById('mosaic-view-pill');
 const mvpLabelEl = document.getElementById('mvp-label');
 const mvpResetBtnEl = document.getElementById('mvp-reset-btn');
+const focalObsPillEl = document.getElementById('focal-obs-pill');
+const focalObsTextEl = document.getElementById('focal-obs-text');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -233,6 +241,12 @@ let uiComponentsReady = false;
 let collectionBuilderActive = false;
 let collectionSelectedIds = [];
 let focusedCollectionId = null;
+let currentFocalObsText = '';
+let focalObsIdleHidden = false;
+let focalObsExpanded = false;
+let focalObsWasVisible = false;
+let focalObsIdleTimer = null;
+let focalObsDebounceTimer = null;
 
 function base64UrlEncodeUtf8(str) {
   const bytes = new TextEncoder().encode(str);
@@ -1953,6 +1967,90 @@ function syncCameraFabPosition() {
   }
 }
 
+function collapseFocalObsPill() {
+  focalObsExpanded = false;
+  if (focalObsPillEl) {
+    focalObsPillEl.classList.remove('is-expanded');
+    focalObsPillEl.setAttribute('aria-expanded', 'false');
+    focalObsPillEl.scrollTop = 0;
+  }
+}
+
+function scheduleFocalObsAutoHide() {
+  clearTimeout(focalObsIdleTimer);
+  focalObsIdleTimer = setTimeout(() => {
+    focalObsIdleHidden = true;
+    collapseFocalObsPill();
+    syncFocalObsPillVisibility();
+  }, FOCAL_OBS_IDLE_MS);
+}
+
+function syncFocalObsPillVisibility() {
+  if (!focalObsPillEl || !uiComponentsReady) return;
+  const visible = shouldShowFocalObsPill({
+    text: currentFocalObsText,
+    isIdleHidden: focalObsIdleHidden,
+    splashDone: Boolean(splashEl?.classList.contains('is-done')),
+    mapOpen: mapExplorer.isOpen(),
+    modalOpen: modals.isOpen(),
+    collectionBuilderActive,
+    hasFocusedCollection: Boolean(focusedCollectionId)
+  });
+  focalObsPillEl.classList.toggle('is-hidden', !visible);
+  if (!visible) {
+    collapseFocalObsPill();
+  } else if (!focalObsWasVisible) {
+    scheduleFocalObsAutoHide();
+  }
+  focalObsWasVisible = visible;
+}
+
+function wakeFocalObsPill() {
+  focalObsIdleHidden = false;
+  syncFocalObsPillVisibility();
+  if (currentFocalObsText && splashEl?.classList.contains('is-done')) {
+    scheduleFocalObsAutoHide();
+  }
+}
+
+function applyFocalObsText(nextText) {
+  currentFocalObsText = nextText;
+  if (focalObsTextEl) {
+    focalObsTextEl.textContent = nextText;
+  }
+  collapseFocalObsPill();
+  if (nextText) {
+    focalObsIdleHidden = false;
+    syncFocalObsPillVisibility();
+    if (splashEl?.classList.contains('is-done')) {
+      scheduleFocalObsAutoHide();
+    }
+  } else {
+    clearTimeout(focalObsIdleTimer);
+    syncFocalObsPillVisibility();
+  }
+}
+
+function handleFocalItemChange(focalItem) {
+  const nextText = extractFocalAiObservation(focalItem);
+  clearTimeout(focalObsDebounceTimer);
+  if (!nextText) {
+    applyFocalObsText('');
+    return;
+  }
+  if (nextText === currentFocalObsText) {
+    syncFocalObsPillVisibility();
+    return;
+  }
+  if (!currentFocalObsText) {
+    applyFocalObsText(nextText);
+    return;
+  }
+  focalObsDebounceTimer = setTimeout(() => {
+    applyFocalObsText(nextText);
+  }, FOCAL_OBS_DEBOUNCE_MS);
+}
+
 function syncAtlasFabVisibility() {
   if (!atlasFabEl || !uiComponentsReady) return;
   const baseBlocked = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
@@ -2021,6 +2119,7 @@ function syncAtlasFabVisibility() {
     }
   }
   syncCameraFabPosition();
+  syncFocalObsPillVisibility();
 }
 
 function openAtlasMode() {
@@ -2172,9 +2271,34 @@ const canvas = new Canvas(
   },
   {
     isInteractionBlocked: () => modals.isOpen() || mapExplorer.isOpen() || !splashEl?.classList.contains('is-done'),
-    onCameraChange: () => scheduleSaveSession()
+    onCameraChange: () => scheduleSaveSession(),
+    onFocalItemChange: (focalItem) => handleFocalItemChange(focalItem),
+    onMosaicActivity: () => wakeFocalObsPill()
   }
 );
+
+if (focalObsPillEl) {
+  focalObsPillEl.addEventListener('mousedown', (e) => e.stopPropagation());
+  focalObsPillEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  focalObsPillEl.addEventListener('scroll', () => {
+    if (focalObsExpanded) scheduleFocalObsAutoHide();
+  }, { passive: true });
+  const toggleFocalObsExpand = (e) => {
+    e.stopPropagation();
+    if (!currentFocalObsText || focalObsPillEl.classList.contains('is-hidden')) return;
+    focalObsExpanded = !focalObsExpanded;
+    focalObsPillEl.classList.toggle('is-expanded', focalObsExpanded);
+    focalObsPillEl.setAttribute('aria-expanded', focalObsExpanded ? 'true' : 'false');
+    scheduleFocalObsAutoHide();
+  };
+  focalObsPillEl.addEventListener('click', toggleFocalObsExpand);
+  focalObsPillEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleFocalObsExpand(e);
+    }
+  });
+}
 
 function syncCollectionBuilderUi() {
   const activeCols = loadCommercialCollections();
