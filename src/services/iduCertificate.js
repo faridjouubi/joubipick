@@ -379,16 +379,16 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
     ky += 50;
   }
 
-  // Pie institucional sobrio C.I.P.
+  // Pie institucional sobrio C.I.P. en dos líneas centradas sin solapamiento
   ctx.fillStyle = '#DADCE0';
-  ctx.fillRect(76, 1404, W - 152, 2);
+  ctx.fillRect(76, 1384, W - 152, 2);
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#5F6368';
-  ctx.font = '600 20px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('Verificable offline/online mediante JSON firmado ECDSA P-256', 76, 1446);
-  ctx.textAlign = 'right';
+  ctx.font = '600 18px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+  ctx.fillText('Verificable offline/online mediante JSON firmado ECDSA P-256', W / 2, 1420);
   ctx.fillStyle = '#3C4043';
-  ctx.font = '700 20px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText(`Un desarrollo del ${CIP_DEVELOPED_BY}`, W - 76, 1446);
+  ctx.font = '700 19px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+  ctx.fillText(`Un desarrollo del ${CIP_DEVELOPED_BY}`, W / 2, 1454);
   ctx.textAlign = 'left';
 
   return new Promise((resolve) => {
