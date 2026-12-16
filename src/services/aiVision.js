@@ -6,6 +6,7 @@
  */
 import { normalizeAtomicTermLocal, isGenericFillerWord } from './deviceVault.js';
 import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
+import { normalizeMediaType } from '../domain/mediaIntegrity.js';
 
 const AI_CONFIG_KEY = 'joubipick_ai_vision_config_v1';
 const DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -217,7 +218,7 @@ export function parseAiVisionPayload(rawJson) {
   const isSensitiveDocument = Boolean(priv.es_documento_sensible) || byDimRaw.social.some((t) => t === 'cedula' || t === 'pasaporte' || t === 'dni');
 
   return {
-    mediaType: normalizeAtomicTermLocal(data?.tipo_medio || ''),
+    mediaType: normalizeMediaType(data?.tipo_medio || ''),
     description: String(obs.descripcion_literal || '').trim(),
     containsMinor,
     isSensitiveDocument,

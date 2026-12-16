@@ -11,6 +11,7 @@ import {
   computeLatticeCellPosition
 } from '../domain/filters.js';
 import { classifyImageQualityTier } from '../services/deviceVault.js';
+import { isEligibleForGreenFrame } from '../domain/mediaIntegrity.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -567,8 +568,8 @@ export class Canvas {
     if (src.eventId || item?.eventId) {
       return { stroke: '#A855F7', width: 2.0, isColored: true };
     }
-    // 4. Verde: alta valoración / singularidad destacada con Visión IA
-    if (Number(item?.omega ?? 0) >= 0.75 && Boolean(src.aiAnalyzedAt)) {
+    // 4. Verde: alta valoración + análisis IA completado + calidad HD/HD+ en fotografía real
+    if (isEligibleForGreenFrame(item)) {
       return { stroke: '#22C55E', width: 2.0, isColored: true };
     }
     // 5. Cian: representante de conjunto de ráfaga

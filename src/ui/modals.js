@@ -3083,7 +3083,7 @@ export class ModalManager {
           <span><strong style="color:#F5B400;">■</strong> Cámara en vivo + GPS</span>
           <span><strong style="color:#D93025;">■</strong> GPS propio (EXIF)</span>
           <span><strong style="color:#7C3AED;">■</strong> Evento / Misión</span>
-          <span><strong style="color:#137333;">■</strong> Alta valoración IA</span>
+          <span><strong style="color:#137333;">■</strong> Alta valoración IA (HD/HD+)</span>
           <span><strong style="color:#007B83;">■</strong> Conjunto ráfaga</span>
           <span><strong style="color:#0B57D0;">CP</strong> / <strong style="color:#007B83;">CC</strong> En colección</span>
         </div>
@@ -3138,7 +3138,7 @@ export class ModalManager {
             <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada en vivo con la <strong>cámara desde JoubiPick</strong> (post-instalación) con ubicación GPS activa.</div>
             <div><strong style="color:#D93025;">■ Rojo delgado:</strong> imagen que posee su <strong>propia ubicación GPS incrustada (EXIF)</strong> en el archivo original.</div>
             <div><strong style="color:#7C3AED;">■ Púrpura:</strong> fotografía participante en un <strong>Evento, Concurso o Misión</strong> del UFI.</div>
-            <div><strong style="color:#137333;">■ Verde:</strong> pieza de <strong>alta valoración (Ω ≥ 0.75)</strong> con análisis de Visión IA completado.</div>
+            <div><strong style="color:#137333;">■ Verde:</strong> fotografía real <strong>HD / HD+ de alta valoración (Ω ≥ 0.75)</strong> con análisis de Visión IA completado.</div>
             <div><strong style="color:#007B83;">■ Cian:</strong> foto <strong>representante de un conjunto de ráfaga</strong> (agrupa tomas similares vendibles por separado).</div>
             <div><strong style="color:#9AA0A6;">■ Blanco / neutro:</strong> archivo estándar sin GPS EXIF propio (p. ej. capturas, diseños, imágenes IA o descargas).</div>
           </div>

@@ -112,6 +112,10 @@ import {
   extractFocalAiObservation,
   shouldShowFocalObsPill
 } from './domain/focalObservation.js';
+import {
+  applyQualityValuationAlignment,
+  realignStoredUserItem
+} from './domain/mediaIntegrity.js';
 import { Canvas } from './ui/canvas.js';
 import { ModalManager } from './ui/modals.js';
 import { MapExplorer } from './ui/map.js';
@@ -1040,11 +1044,19 @@ const aiQueue = new AiVisionQueue({
       };
     }
 
-    const weightedSum = 0.15 * nextDims.social + 0.25 * nextDims.tecnica + 0.25 * nextDims.artistica + 0.15 * nextDims.comercial + 0.20 * nextDims.cultural;
-    const rawOmega = weightedSum - 2.0 * nextDims.control;
-    const omega = Number(Math.max(0, nextDims.tecnica < 0.35 ? Math.min(rawOmega, 0.5) : rawOmega).toFixed(4));
-    const jpk = Number((25 * Math.pow(omega, 1.5)).toFixed(2));
-    const vfUsd = jpk;
+    const aligned = applyQualityValuationAlignment({
+      dimensions: nextDims,
+      technicalBreakdown: item.technicalBreakdown,
+      technicalCapApplied: Boolean(item.technicalCapApplied),
+      mediaType: aiRes.mediaType || '',
+      tags: mergedTags,
+      sourceMetadata: { ...(item.sourceMetadata || {}), mediaType: aiRes.mediaType || '' },
+      geografia: nextGeo
+    });
+    const finalDims = aligned.dimensions;
+    const omega = aligned.omega;
+    const jpk = aligned.jpk;
+    const vfUsd = aligned.vfUsd;
     const exclusiveLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold);
 
     const updated = new IDU({
@@ -1052,7 +1064,7 @@ const aiQueue = new AiVisionQueue({
       tags: mergedTags,
       atomicTagsByDimension: byDim,
       atomicTagsCount: mergedTags.length,
-      dimensions: nextDims,
+      dimensions: finalDims,
       geografia: nextGeo,
       omega,
       jpk,
@@ -1070,7 +1082,7 @@ const aiQueue = new AiVisionQueue({
         aiModel: aiRes.model,
         aiDescription: aiRes.description || '',
         aiIndustries: Array.isArray(aiRes.industries) ? aiRes.industries : [],
-        mediaType: aiRes.mediaType || '',
+        mediaType: aligned.origin.mediaType || aiRes.mediaType || '',
         containsMinor: Boolean(aiRes.containsMinor),
         isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
         englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : []
@@ -1552,7 +1564,8 @@ const modals = new ModalManager({
       const vaultItems = await getAllVaultItems();
       const nonSeed = baseCatalog.filter((it) => !it.isUserUpload && !SEED_DATA.some((s) => s.id === it.id));
       const mergedUser = vaultItems.map((raw) => {
-        const idu = new IDU(raw);
+        const alignedRaw = realignStoredUserItem({ ...raw, isUserUpload: true });
+        const idu = new IDU(alignedRaw);
         idu.isUserUpload = true;
         idu.sourceSignature = raw.sourceSignature;
         return idu;
@@ -3105,7 +3118,7 @@ async function bootstrap() {
   for (const vItem of vaultItems) {
     const vid = String(vItem.iduId || vItem.id || '');
     if (vid && !existingIds.has(vid)) {
-      mergedRaw.unshift({ ...vItem, isUserUpload: true });
+      mergedRaw.unshift(realignStoredUserItem({ ...vItem, isUserUpload: true }));
       existingIds.add(vid);
     }
   }
