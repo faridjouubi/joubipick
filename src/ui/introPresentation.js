@@ -6,7 +6,7 @@
  */
 
 import { canDownloadIntroSlides } from '../domain/profileAccess.js';
-import { FLAT_ICON_PATHS, renderInlineIcon, renderCircularIcon } from './icons.js';
+import { FLAT_ICON_PATHS, renderInlineIcon, renderCircularIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
 
 const INTRO_SEEN_KEY = 'joubipick_intro_seen_v1';
 
@@ -483,7 +483,10 @@ export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, he
   ctx.fillRect(74, height - 160, width - 148, 2);
   ctx.font = '600 30px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#5F6368';
-  ctx.fillText('JoubiPick · Observatorio Fotográfico Global Descentralizado', 74, height - 96);
+  ctx.fillText('JoubiPick · Observatorio Fotográfico Global Descentralizado', 74, height - 114);
+  ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = '#70757A';
+  ctx.fillText(CIP_ATTRIBUTION_LONG, 74, height - 72);
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
 }
@@ -680,6 +683,9 @@ export class IntroPresentationPlayer {
               <button type="button" id="intro-next-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:none;background:${slide.accent};color:#FFFFFF;font-size:0.78rem;font-weight:700;cursor:pointer;">Siguiente ›</button>
             </div>
           `}
+          <div style="font-size:0.64rem;color:#70757A;text-align:center;margin-top:4px;letter-spacing:0.01em;">
+            ${CIP_ATTRIBUTION_LONG}
+          </div>
         </div>
       </div>
     `;

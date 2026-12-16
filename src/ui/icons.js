@@ -80,6 +80,9 @@ export function renderCircularIcon(name, bgOrIndex = 0, size = 26) {
   return `<span style="width:${size}px;height:${size}px;min-width:${size}px;border-radius:50%;background:${bg};color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;" aria-hidden="true"><svg width="${iconSz}" height="${iconSz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${path}</svg></span>`;
 }
 
+export const CIP_ATTRIBUTION_LONG = 'Un desarrollo del Centro Integrado de Pensamiento · C.I.P.';
+export const CIP_ATTRIBUTION_SHORT = 'Centro Integrado de Pensamiento · C.I.P.';
+
 export function renderDimIcon(dimKey, { size = 14, circular = false, color = null } = {}) {
   const meta = DIMENSION_META[dimKey] || DIMENSION_META.social;
   if (circular) {

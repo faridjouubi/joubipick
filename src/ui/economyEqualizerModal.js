@@ -5,7 +5,7 @@
  */
 
 import { classifyImageQualityTier } from '../services/deviceVault.js';
-import { renderInlineIcon, DIMENSION_META, renderDimIcon } from './icons.js';
+import { renderInlineIcon, DIMENSION_META, renderDimIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
 
 const WEIGHTS = Object.freeze({ social: 0.15, tecnica: 0.25, artistica: 0.25, comercial: 0.15, cultural: 0.20 });
 
@@ -261,6 +261,9 @@ export class EconomyEqualizerModal {
             <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Usuarios activos (U)</span><strong id="jpeq-v-u" style="font-variant-numeric:tabular-nums;">25,000</strong></div>
             <input id="jpeq-s-u" type="range" min="0" max="250000" step="1000" value="25000" style="width:100%;accent-color:#E37400;" />
           </div>
+        </div>
+        <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:10px;padding-top:8px;border-top:1px solid #E8EAED;">
+          ${CIP_ATTRIBUTION_LONG}
         </div>
       </div>
     `;

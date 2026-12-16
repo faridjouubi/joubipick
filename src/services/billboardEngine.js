@@ -105,6 +105,7 @@ export function formatMetricsReport(campaigns = []) {
     const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
     lines.push(`- [${c.kind || 'PATROCINADO'}] ${c.title || id} · Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%`);
   }
+  lines.push('— Un desarrollo del Centro Integrado de Pensamiento · C.I.P.');
   return lines.join('\n');
 }
 
@@ -521,7 +522,10 @@ export async function downloadShareStoryCardPng({
 
   ctx.fillStyle = '#5F6368';
   ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Privacidad por diseño · geoExact: null · Originales HD siempre tuyos', 84, height - 92);
+  ctx.fillText('Privacidad por diseño · geoExact: null · Originales HD siempre tuyos', 84, height - 110);
+  ctx.fillStyle = '#70757A';
+  ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Un desarrollo del Centro Integrado de Pensamiento · C.I.P.', 84, height - 68);
 
   const blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
   if (!blob) return false;

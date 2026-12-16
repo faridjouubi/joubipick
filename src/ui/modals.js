@@ -53,7 +53,7 @@ import {
   resolveDataTransferRequest
 } from '../services/dataTransferControl.js';
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
-import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon } from './icons.js';
+import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
 import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
@@ -3210,6 +3210,9 @@ export class ModalManager {
           <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
           <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
+        <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
+          ${CIP_ATTRIBUTION_LONG}
+        </div>
       </div>
     `;
     this.floatingLayer.appendChild(stack);
@@ -3301,6 +3304,9 @@ export class ModalManager {
         <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
           <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+        <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
+          ${CIP_ATTRIBUTION_LONG}
         </div>
       </div>
     `;

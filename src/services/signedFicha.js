@@ -86,6 +86,7 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
 
   return {
     schema: 'joubipick-ficha-v2',
+    developedBy: 'Centro Integrado de Pensamiento · C.I.P.',
     version: Math.max(1, Number(version) || 1),
     prevFichaHash: prevFichaHash || null,
     issuedAt: new Date().toISOString(),
