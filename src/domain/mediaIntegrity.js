@@ -274,3 +274,72 @@ export function realignStoredUserItem(raw) {
     }
   };
 }
+
+const NON_PHOTO_WARNING_SPECS = Object.freeze({
+  generada_ia: {
+    shortPill: 'IA · No foto',
+    label: 'Generada por IA',
+    pillBg: '#C2410C',
+    pillText: '#FFFFFF',
+    bannerBg: '#FFF7ED',
+    bannerBorder: '#EA580C',
+    bannerText: '#9A3412',
+    message: 'Contenido generado por IA · No corresponde a una fotografía de la realidad ni registro óptico de cámara.'
+  },
+  ilustracion: {
+    shortPill: 'Ilustración',
+    label: 'Ilustración / Animación',
+    pillBg: '#B45309',
+    pillText: '#FFFFFF',
+    bannerBg: '#FEF3C7',
+    bannerBorder: '#D97706',
+    bannerText: '#78350F',
+    message: 'Contenido no fotográfico (ilustración o animación) · No corresponde a una fotografía de la realidad.'
+  },
+  captura: {
+    shortPill: 'Captura',
+    label: 'Captura de pantalla',
+    pillBg: '#B45309',
+    pillText: '#FFFFFF',
+    bannerBg: '#FEF3C7',
+    bannerBorder: '#D97706',
+    bannerText: '#78350F',
+    message: 'Captura de pantalla · No corresponde a una fotografía de la realidad ni captura óptica directa.'
+  },
+  grafico: {
+    shortPill: 'Gráfico',
+    label: 'Gráfico / Diseño',
+    pillBg: '#B45309',
+    pillText: '#FFFFFF',
+    bannerBg: '#FEF3C7',
+    bannerBorder: '#D97706',
+    bannerText: '#78350F',
+    message: 'Archivo gráfico o diseño digital · No corresponde a una fotografía de la realidad.'
+  },
+  documento: {
+    shortPill: 'Documento',
+    label: 'Documento / Esquema',
+    pillBg: '#B45309',
+    pillText: '#FFFFFF',
+    bannerBg: '#FEF3C7',
+    bannerBorder: '#D97706',
+    bannerText: '#78350F',
+    message: 'Documento o esquema digital · No corresponde a una fotografía escénica de la realidad.'
+  }
+});
+
+/**
+ * Metadatos visuales de advertencia para toda UF que no corresponda a fotografía real.
+ * Retorna `null` si el origen es fotografía real.
+ * @param {object|null|undefined} item
+ */
+export function getNonPhotoWarningMeta(item = {}) {
+  if (!item) return null;
+  const origin = detectContentOrigin(item);
+  if (!origin.isSyntheticOrNonPhoto) return null;
+  const spec = NON_PHOTO_WARNING_SPECS[origin.mediaType] || NON_PHOTO_WARNING_SPECS.ilustracion;
+  return {
+    mediaType: origin.mediaType,
+    ...spec
+  };
+}

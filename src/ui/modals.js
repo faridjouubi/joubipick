@@ -11,6 +11,7 @@ import {
 import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
+import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 import {
   EVENTS_CONFIG_KEY,
   getBillboardSettings,
@@ -2889,11 +2890,17 @@ export class ModalManager {
         const parcialPrice = Number(lic.parcial?.priceUsd || (vfVal * 0.09));
         const contempPrice = Number(lic.contemplativa?.priceUsd || (vfVal * 0.005));
         const qTier = classifyImageQualityTier(item);
+        const warnMeta = getNonPhotoWarningMeta(item);
         return `
         <div style="font-size:0.70rem;background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:var(--md-text-primary);">
           <span style="display:inline-block;background:${qTier.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${qTier.tier}</span>
           <strong>Uso sugerido:</strong> ${this.escAttr(qTier.usage)}.
         </div>
+        ${warnMeta ? `
+        <div style="font-size:0.70rem;background:${warnMeta.bannerBg};border:1px solid ${warnMeta.bannerBorder};border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:${warnMeta.bannerText};display:flex;align-items:flex-start;gap:6px;">
+          <span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span>
+          <div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}</div>
+        </div>` : ''}
         <div class="lic-row-pdf">
           ${!exclLocked ? `
           <button type="button" class="lic-btn-pdf" data-type="total">
@@ -3158,6 +3165,7 @@ export class ModalManager {
             <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ≥ 4 MP, Técnica ≥ 0.72 y Nitidez ≥ 65%. <em>Uso sugerido:</em> impresión, editorial profesional, medios y uso comercial.</div>
             <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Calidad Estándar:</strong> ≥ 1 MP y Técnica ≥ 0.50. <em>Uso sugerido:</em> web, redes sociales, prensa digital y disfrute recreativo.</div>
             <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Calidad Regular:</strong> &lt; 1 MP, Técnica &lt; 0.50 o imagen borrosa/recomprimida. <em>Uso sugerido:</em> referencia visual, testimonio o archivo documental (no recomendada para impresión).</div>
+            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Ilustración / Captura</span> <strong>Advertencia de origen no fotográfico:</strong> alerta activa sobre toda UF generada por IA, animación, ilustración, gráfico, documento o captura de pantalla que no representa una fotografía de la realidad.</div>
           </div>
         </div>
 
@@ -4157,11 +4165,15 @@ export class ModalManager {
 
         <div class="ad-section">
           <div class="ad-section-title">1. Origen y archivo (sourceMetadata)</div>
+          ${(() => {
+            const warnMeta = getNonPhotoWarningMeta(item);
+            return `
           <div class="ad-kv-grid">
             <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
             <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.5')}</strong></div>
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
+            <div>Origen del medio: <strong>${this.escAttr(warnMeta ? warnMeta.label : 'Fotografía real')}</strong></div>
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
             ${src.aiAnalyzedAt
               ? `<div>Visión IA: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
@@ -4169,6 +4181,8 @@ export class ModalManager {
             ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
             ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>
+          ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}</div></div>` : ''}`;
+          })()}
           ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
         </div>
 

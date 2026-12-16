@@ -11,7 +11,7 @@ import {
   computeLatticeCellPosition
 } from '../domain/filters.js';
 import { classifyImageQualityTier } from '../services/deviceVault.js';
-import { isEligibleForGreenFrame } from '../domain/mediaIntegrity.js';
+import { isEligibleForGreenFrame, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -807,6 +807,7 @@ export class Canvas {
         ctx.textAlign = 'left';
       }
 
+      let focalLeftRow2Used = false;
       if (isFocal && w > 115) {
         // Insignia de calidad confiable (HD+ / HD / STD / REG) en esquina superior izquierda del Foco Central
         const qInfo = classifyImageQualityTier(item);
@@ -823,12 +824,35 @@ export class Canvas {
         const badgeText = 'Foco Central';
         ctx.font = '600 9px "Plus Jakarta Sans", -apple-system, sans-serif';
         const badgeW = ctx.measureText(badgeText).width + 14;
+        const badgeLeft = halfW - badgeW - 9;
         ctx.fillStyle = '#D3E3FD';
         ctx.beginPath();
-        ctx.roundRect(halfW - badgeW - 9, -halfH + 9, badgeW, 18, 9);
+        ctx.roundRect(badgeLeft, -halfH + 9, badgeW, 18, 9);
         ctx.fill();
         ctx.fillStyle = '#041E49';
         ctx.fillText(badgeText, halfW - badgeW - 2, -halfH + 21);
+
+        // Pastilla de advertencia para contenido no fotográfico (IA, ilustración, captura, gráfico, documento)
+        const warnMeta = getNonPhotoWarningMeta(item);
+        if (warnMeta) {
+          ctx.font = '700 8.5px "Plus Jakarta Sans", -apple-system, sans-serif';
+          const warnW = ctx.measureText(warnMeta.shortPill).width + 12;
+          const inlineX = -halfW + 9 + qW + 5;
+          const fitsInline = (inlineX + warnW) <= (badgeLeft - 4);
+          const warnX = fitsInline ? inlineX : (-halfW + 9);
+          const warnY = fitsInline ? (-halfH + 9) : (-halfH + 31);
+          const warnH = fitsInline ? 18 : 16;
+          if (!fitsInline) focalLeftRow2Used = true;
+          ctx.fillStyle = warnMeta.pillBg;
+          ctx.beginPath();
+          ctx.roundRect(warnX, warnY, warnW, warnH, warnH / 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = warnMeta.pillText;
+          ctx.fillText(warnMeta.shortPill, warnX + 6, warnY + (fitsInline ? 12 : 11));
+        }
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 11px "Plus Jakarta Sans", -apple-system, sans-serif';
@@ -844,7 +868,7 @@ export class Canvas {
         ctx.font = '700 8.5px "Plus Jakarta Sans", -apple-system, sans-serif';
         const pillW = Math.min(w - 10, ctx.measureText(colLabel).width + 11);
         const pillX = isFocal ? (-halfW + 9) : (-halfW + 5);
-        const pillY = isFocal ? (-halfH + 31) : (halfH - 19);
+        const pillY = isFocal ? (focalLeftRow2Used ? (-halfH + 51) : (-halfH + 31)) : (halfH - 19);
         ctx.fillStyle = badgeBg;
         ctx.beginPath();
         ctx.roundRect(pillX, pillY, pillW, 15, 7.5);

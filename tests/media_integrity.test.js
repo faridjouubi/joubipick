@@ -7,7 +7,8 @@ import {
   detectContentOrigin,
   isEligibleForGreenFrame,
   applyQualityValuationAlignment,
-  realignStoredUserItem
+  realignStoredUserItem,
+  getNonPhotoWarningMeta
 } from '../src/domain/mediaIntegrity.js';
 
 test('normalizeMediaType y parseAiVisionPayload preservan generada_ia con guion bajo', () => {
@@ -98,4 +99,29 @@ test('Marco Verde estricto: acepta fotografía real HD/HD+ con IA y rechaza STD,
     sourceMetadata: { aiAnalyzedAt: '2026-12-16T12:00:00Z', mediaType: 'generada_ia' }
   };
   assert.equal(isEligibleForGreenFrame(hdPlusAiImage), false);
+});
+
+test('getNonPhotoWarningMeta genera pastilla de alerta para todo contenido no fotografico y null para foto real', () => {
+  assert.equal(getNonPhotoWarningMeta({ sourceMetadata: { mediaType: 'fotografia' } }), null);
+
+  const aiWarn = getNonPhotoWarningMeta({
+    tags: [{ termino: 'anime', peso: 0.9 }, { termino: 'generada', peso: 0.8 }, { termino: 'ia', peso: 0.8 }]
+  });
+  assert.equal(aiWarn?.mediaType, 'generada_ia');
+  assert.equal(aiWarn?.shortPill, 'IA · No foto');
+  assert.equal(aiWarn?.pillBg, '#C2410C');
+
+  const expectedTypes = [
+    ['ilustracion', 'Ilustración'],
+    ['captura', 'Captura'],
+    ['grafico', 'Gráfico'],
+    ['documento', 'Documento']
+  ];
+  for (const [mediaType, shortPill] of expectedTypes) {
+    const warn = getNonPhotoWarningMeta({ sourceMetadata: { mediaType } });
+    assert.equal(warn?.mediaType, mediaType);
+    assert.equal(warn?.shortPill, shortPill);
+    assert.equal(warn?.pillBg, '#B45309');
+    assert.ok(warn?.message.length > 20);
+  }
 });
