@@ -1668,25 +1668,10 @@ export class ModalManager {
         profiles: ['PI', 'PE', 'PP'],
         functions: [
           { label: `Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
-          { label: 'Resumen de cuenta y almacenamiento', act: 'openAccount' },
           { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
           { label: `Mi Galería Personal (GP) y CP (${this.state.gpCount})`, act: 'filterMyGallery', minProfile: 'PI' },
-          { label: 'Exportar respaldo offline (.json)', act: 'exportVault', minProfile: 'PE', featureId: 'exportVault' },
           { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
-          ...(this.state.userUploadCount > 0 ? [{ label: 'Limpiar mis fotos de prueba (volver a demo)', act: 'clearBatch' }] : []),
           { label: 'Colecciones y conjuntos (CP / CC)', act: 'openCollections' }
-        ]
-      },
-      {
-        id: 'atlas',
-        label: 'Administrar selección (UFI / GFU)',
-        icon: 'globe',
-        theme: 'theme-cyan',
-        profiles: ['PI', 'PE', 'PP'],
-        functions: [
-          { label: 'Explorar UFI / GFU completo', act: 'reset' },
-          { label: 'Subir UF / AD desde dispositivo', act: 'upload' },
-          { label: 'Filtrar por ubicación macro', act: 'openEntradaGeo' }
         ]
       },
       {
@@ -1838,6 +1823,20 @@ export class ModalManager {
             this.render();
           });
           body.appendChild(testToggle);
+
+          if ((this.state.userUploadCount || 0) > 0) {
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'sub-fn-btn';
+            clearBtn.style.marginTop = '6px';
+            clearBtn.innerHTML = '<span>Limpiar mis fotos de prueba (volver a demo)</span><span style="color:var(--md-primary);font-weight:700;">›</span>';
+            clearBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              this.onClearUserBatch?.();
+              this.close();
+            });
+            body.appendChild(clearBtn);
+          }
 
           const stats = document.createElement('div');
           stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
@@ -3014,10 +3013,6 @@ export class ModalManager {
     stack.className = 'floating-stack align-bottom-left';
     const canManageContests = evaluateFeatureAccess(this.userProfile, 'manageContests').allowed;
     const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
-    const centerItem = (this.state.orderedPool || this.state.activeItems || [])[0] || null;
-    const canInspectCenterAd = evaluateFeatureAccess(this.userProfile, 'anyAdDetail', {
-      isOwnItem: Boolean(centerItem?.isUserUpload)
-    }).allowed;
 
     const card = document.createElement('div');
     card.className = 'auth-card';
@@ -3035,18 +3030,6 @@ export class ModalManager {
         <button type="button" class="sub-fn-btn" id="bm-open-events">
           <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla' : 'Crear / Patrocinar Concursos y Misiones'}</span></span>
           <span>${canManageContests ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
-        </button>
-        <button type="button" class="sub-fn-btn" id="bm-open-atlas">
-          <span class="menu-flat-label">${this.renderFlatIcon('globe', 2)}<span>Abrir Atlas Fotográfico y Novedades</span></span>
-          <span>›</span>
-        </button>
-        <button type="button" class="sub-fn-btn" id="bm-inspect-6d">
-          <span class="menu-flat-label">${this.renderFlatIcon('search', 3)}<span>Ficha 6D del foco central</span></span>
-          <span>›</span>
-        </button>
-        <button type="button" class="sub-fn-btn" id="bm-inspect-ad">
-          <span class="menu-flat-label">${this.renderFlatIcon('chart', 4)}<span>Análisis completo AD del foco</span></span>
-          <span>${canInspectCenterAd ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-guide">
           <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía, Leyenda, Glosario y FAQ</span></span>
@@ -3083,6 +3066,7 @@ export class ModalManager {
           <span><strong style="color:#7C3AED;">■</strong> Evento / Misión</span>
           <span><strong style="color:#137333;">■</strong> Alta valoración IA</span>
           <span><strong style="color:#007B83;">■</strong> Conjunto ráfaga</span>
+          <span><strong style="color:#0B57D0;">CP</strong> / <strong style="color:#007B83;">CC</strong> En colección</span>
         </div>
       </details>
     `;
@@ -3105,23 +3089,6 @@ export class ModalManager {
     document.getElementById('bm-upgrade-pe')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openProfileUpgrade('PE', 'Verifica tu perfil para retirar ganancias, exportar respaldo y patrocinar concursos');
-    });
-    document.getElementById('bm-open-atlas')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.close();
-      this.onOpenMap?.();
-    });
-    document.getElementById('bm-inspect-6d')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.onInspectCenter?.();
-    });
-    document.getElementById('bm-inspect-ad')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!canInspectCenterAd) {
-        this.openProfileUpgrade('PE', 'Análisis completo AD de fotografías de otros autores');
-        return;
-      }
-      this.onInspectCenterAd?.();
     });
     document.getElementById('bm-open-guide')?.addEventListener('click', (e) => {
       e.stopPropagation();
