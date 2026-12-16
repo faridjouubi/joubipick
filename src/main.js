@@ -136,6 +136,9 @@ const collectionFocusBarEl = document.getElementById('collection-focus-bar');
 const cfSummaryTextEl = document.getElementById('cf-summary-text');
 const cfOfferBtnEl = document.getElementById('cf-offer-btn');
 const cfExitBtnEl = document.getElementById('cf-exit-btn');
+const mosaicViewPillEl = document.getElementById('mosaic-view-pill');
+const mvpLabelEl = document.getElementById('mvp-label');
+const mvpResetBtnEl = document.getElementById('mvp-reset-btn');
 const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
@@ -215,6 +218,7 @@ let textQuery = typeof lastSession?.textQuery === 'string' ? lastSession.textQue
 let selectedLocation = lastSession?.selectedLocation || null;
 let selectedGeo = selectedLocation?.label || (typeof lastSession?.selectedGeo === 'string' ? lastSession.selectedGeo : '');
 let onlyMyGallery = Boolean(lastSession?.onlyMyGallery);
+let onlyCollectionsMode = false;
 let sharedCpSpec = null;
 let serverConnected = false;
 let ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: 0, nodeUrl: '' };
@@ -727,9 +731,19 @@ function getTextMatchScore(idu, queryTokens, idfCtx = null) {
   return Number((totalScore + (matchedQueryCount - 1) * 0.65).toFixed(4));
 }
 
-function matchesBaseCriteria(idu) {
+function isItemInMyGp(idu) {
+  if (!idu) return false;
+  if (idu.isUserUpload && !isSvgPlaceholderThumbnail(idu)) return true;
+  return savedCpIds.has(idu.id);
+}
+
+function matchesBaseCriteria(idu, activeColIndex = null) {
   if (!activeFilters.matches(idu)) return false;
-  if (onlyMyGallery && !savedCpIds.has(idu.id)) return false;
+  if (onlyMyGallery && !isItemInMyGp(idu)) return false;
+  if (onlyCollectionsMode) {
+    const colMap = activeColIndex || buildActiveCollectionIndex(loadCommercialCollections());
+    if (!colMap.has(idu.id)) return false;
+  }
   if (sharedCpSpec) {
     const idMatch = sharedCpSpec.ids.has(String(idu.id).toLowerCase());
     const colMatch = sharedCpSpec.key && (
@@ -822,11 +836,12 @@ function getFilterResult() {
     focusedCollectionId = null;
   }
   const activePool = getActiveBasePool();
-  const strictCollection = Boolean(onlyMyGallery || sharedCpSpec);
-  const localMatched = activePool.filter(matchesBaseCriteria);
+  const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
+  const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec);
+  const localMatched = activePool.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
   let baseMatched = localMatched.length > 0 || strictCollection
     ? localMatched
-    : fullUniverse.filter(matchesBaseCriteria);
+    : fullUniverse.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
 
   const allRankingTokens = Array.from(new Set([
     ...getSearchTokens(textQuery),
@@ -851,7 +866,7 @@ function getFilterResult() {
     baseMatched = sortPoolForCollectionBuilder(baseMatched, loadCommercialCollections());
   }
   const continuumUniverse = strictCollection ? null : fullUniverse;
-  const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
+  const hasSearchOrFilter = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || onlyCollectionsMode || sharedCpSpec || selectedLocation || selectedGeo);
 
   if (selectedLocation) {
     const levels = [
@@ -894,6 +909,10 @@ function getFilterResult() {
 
   if (onlyMyGallery && baseMatched.length === 0) {
     onlyMyGallery = false;
+    return { items: buildDeskGridFromPool(activePool, fullUniverse), matchedCount: activePool.length, broadenedLabel: null };
+  }
+  if (onlyCollectionsMode && baseMatched.length === 0) {
+    onlyCollectionsMode = false;
     return { items: buildDeskGridFromPool(activePool, fullUniverse), matchedCount: activePool.length, broadenedLabel: null };
   }
 
@@ -1251,6 +1270,7 @@ const modals = new ModalManager({
     selectedGeo = '';
     selectedLocation = null;
     onlyMyGallery = false;
+    onlyCollectionsMode = false;
     sharedCpSpec = null;
     if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
       window.history.replaceState({}, '', getCleanAppPathname());
@@ -1259,14 +1279,56 @@ const modals = new ModalManager({
     canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
     refreshCanvas();
     saveSessionNow();
+    syncAtlasFabVisibility();
     showToast('UFI completo restablecido');
   },
   onFilterMyGallery: () => {
     sharedCpSpec = null;
-    onlyMyGallery = !onlyMyGallery;
+    if (!onlyMyGallery) {
+      const gpCountNow = getFullVisualUniverse().filter(isItemInMyGp).length;
+      if (gpCountNow === 0) {
+        showToast('Tu GP está vacía · Sube fotos en Carpeta/Cámara o guarda favoritas con ☆');
+        return;
+      }
+      onlyMyGallery = true;
+      onlyCollectionsMode = false;
+      focusedCollectionId = null;
+      canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+      refreshCanvas();
+      saveSessionNow();
+      syncAtlasFabVisibility();
+      showToast(`Vista: Mi Galería Personal (GP) · ${gpCountNow} UF`);
+      return;
+    }
+    onlyMyGallery = false;
     refreshCanvas();
     saveSessionNow();
-    if (onlyMyGallery) showToast(`Mostrando tu GP / CP (${savedCpIds.size} guardadas)`);
+    syncAtlasFabVisibility();
+    showToast('Mostrando UFI completo');
+  },
+  onFilterCollectionsMode: () => {
+    sharedCpSpec = null;
+    if (!onlyCollectionsMode) {
+      const colMap = buildActiveCollectionIndex(loadCommercialCollections());
+      if (colMap.size === 0) {
+        showToast('Aún no hay colecciones CP o CC activas en el UFI');
+        return;
+      }
+      onlyCollectionsMode = true;
+      onlyMyGallery = false;
+      focusedCollectionId = null;
+      canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+      refreshCanvas();
+      saveSessionNow();
+      syncAtlasFabVisibility();
+      showToast(`Vista: Solo Colecciones CP / CC · ${colMap.size} UF`);
+      return;
+    }
+    onlyCollectionsMode = false;
+    refreshCanvas();
+    saveSessionNow();
+    syncAtlasFabVisibility();
+    showToast('Mostrando UFI completo');
   },
   onInspectCenter: () => {
     const center = canvas.getCenterFocalItem();
@@ -1618,6 +1680,8 @@ const modals = new ModalManager({
   },
   onStartCollectionBuilder: () => {
     focusedCollectionId = null;
+    onlyMyGallery = false;
+    onlyCollectionsMode = false;
     collectionBuilderActive = true;
     collectionSelectedIds = [];
     refreshCanvas();
@@ -1629,6 +1693,8 @@ const modals = new ModalManager({
     if (!colId) return;
     collectionBuilderActive = false;
     collectionSelectedIds = [];
+    onlyMyGallery = false;
+    onlyCollectionsMode = false;
     focusedCollectionId = colId;
     modals.close();
     canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
@@ -1713,6 +1779,7 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     selectedGeo = '';
     textQuery = '';
     onlyMyGallery = false;
+    onlyCollectionsMode = false;
     modals.setState({ selectedTerms: new Set(selectedTerms), textQuery: '', selectedGeo: '' });
     refreshCanvas();
     const first = [...getFilteredItems()].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
@@ -1902,6 +1969,21 @@ function syncAtlasFabVisibility() {
         collectionsFabBadgeEl.style.display = 'inline-block';
       } else {
         collectionsFabBadgeEl.style.display = 'none';
+      }
+    }
+  }
+  if (mosaicViewPillEl) {
+    const showScopePill = (onlyMyGallery || onlyCollectionsMode) && !baseBlocked && !focusedCollectionId;
+    mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
+    mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery));
+    mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode));
+    if (showScopePill && mvpLabelEl) {
+      if (onlyMyGallery) {
+        const gpTotal = baseCatalog.filter(isItemInMyGp).length;
+        mvpLabelEl.textContent = `Vista: Mi GP · ${gpTotal} UF`;
+      } else {
+        const colTotal = buildActiveCollectionIndex(loadCommercialCollections()).size;
+        mvpLabelEl.textContent = `Vista: Solo CP/CC · ${colTotal} UF`;
       }
     }
   }
@@ -2210,7 +2292,8 @@ function refreshCanvas() {
   pruneSavedCpIds();
   refreshStorageStats();
   const activeCols = loadCommercialCollections();
-  canvas.setActiveCollectionMap(buildActiveCollectionIndex(activeCols));
+  const activeColMap = buildActiveCollectionIndex(activeCols);
+  canvas.setActiveCollectionMap(activeColMap);
   if (collectionFocusBarEl) {
     const focusedCol = focusedCollectionId ? activeCols.find((c) => c?.id === focusedCollectionId) : null;
     collectionFocusBarEl.classList.toggle('is-hidden', !focusedCol || collectionBuilderActive);
@@ -2225,6 +2308,7 @@ function refreshCanvas() {
   const userUploadCount = baseCatalog.filter(
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   ).length;
+  const gpTotalCount = baseCatalog.filter(isItemInMyGp).length;
   canvas.setItems(filtered);
   modals.setState({
     allItems: baseCatalog,
@@ -2236,6 +2320,10 @@ function refreshCanvas() {
     textQuery,
     selectedGeo,
     activePonderDimensions,
+    onlyMyGallery,
+    onlyCollectionsMode,
+    gpTotalCount,
+    collectionsItemsCount: activeColMap.size,
     gpCount: savedCpIds.size,
     gpOwnCount: baseCatalog.filter((it) => it.isUserUpload && savedCpIds.has(it.id)).length,
     gpDemoCount: baseCatalog.filter((it) => !it.isUserUpload && savedCpIds.has(it.id)).length,
@@ -2271,6 +2359,7 @@ function resetHomeView() {
   selectedGeo = '';
   selectedLocation = null;
   onlyMyGallery = false;
+  onlyCollectionsMode = false;
   sharedCpSpec = null;
   if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
     window.history.replaceState({}, '', getCleanAppPathname());
@@ -2390,6 +2479,16 @@ cfExitBtnEl?.addEventListener('click', (e) => {
   focusedCollectionId = null;
   refreshCanvas();
   syncAtlasFabVisibility();
+});
+mvpResetBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  onlyMyGallery = false;
+  onlyCollectionsMode = false;
+  canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+  refreshCanvas();
+  saveSessionNow();
+  syncAtlasFabVisibility();
+  showToast('Mostrando UFI completo');
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   mapExplorer.close();
@@ -2925,6 +3024,7 @@ async function bootstrap() {
     textQuery = '';
     selectedGeo = '';
     onlyMyGallery = false;
+    onlyCollectionsMode = false;
     sharedCpSpec = null;
     modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
     refreshCanvas();
@@ -2943,6 +3043,7 @@ async function bootstrap() {
     textQuery = '';
     selectedGeo = '';
     onlyMyGallery = false;
+    onlyCollectionsMode = false;
     refreshCanvas();
     const filtered = getFilteredItems();
     const firstTile = [...filtered].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];

@@ -544,3 +544,57 @@ body {
   background: var(--md-surface-variant);
   color: var(--md-text-primary);
 }
+
+.mosaic-view-pill {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  max-width: calc(100% - 116px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 999px;
+  border: 2px solid #FFFFFF;
+  color: #FFFFFF;
+  font-size: 0.72rem;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  white-space: nowrap;
+}
+
+.mosaic-view-pill.is-hidden {
+  display: none;
+}
+
+.mosaic-view-pill.is-gp {
+  background: #0B57D0;
+}
+
+.mosaic-view-pill.is-collections {
+  background: #007B83;
+}
+
+.mvp-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mvp-reset-btn {
+  border: none;
+  background: #FFFFFF;
+  color: #0B57D0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mosaic-view-pill.is-collections .mvp-reset-btn {
+  color: #007B83;
+}

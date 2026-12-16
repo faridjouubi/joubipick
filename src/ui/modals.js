@@ -86,6 +86,7 @@ export class ModalManager {
     onResetPonderDimensions,
     onResetFilters,
     onFilterMyGallery,
+    onFilterCollectionsMode,
     onSelectLicense,
     onInspectCenter,
     onInspectCenterAd,
@@ -145,6 +146,7 @@ export class ModalManager {
     this.onResetPonderDimensions = onResetPonderDimensions;
     this.onResetFilters = onResetFilters;
     this.onFilterMyGallery = onFilterMyGallery;
+    this.onFilterCollectionsMode = onFilterCollectionsMode;
     this.onSelectLicense = onSelectLicense;
     this.onInspectCenter = onInspectCenter;
     this.onInspectCenterAd = onInspectCenterAd;
@@ -1669,9 +1671,20 @@ export class ModalManager {
         functions: [
           { label: `Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
           { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
-          { label: `Mi Galería Personal (GP) y CP (${this.state.gpCount})`, act: 'filterMyGallery', minProfile: 'PI' },
-          { label: 'Compartir enlace de mi GP / CP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
-          { label: 'Colecciones y conjuntos (CP / CC)', act: 'openCollections' }
+          {
+            label: `Mosaico: Mi Galería Personal (GP) (${this.state.gpTotalCount ?? this.state.gpCount ?? 0})`,
+            act: 'filterMyGallery',
+            minProfile: 'PI',
+            isActive: Boolean(this.state.onlyMyGallery)
+          },
+          {
+            label: `Mosaico: Solo Colecciones CP / CC (${this.state.collectionsItemsCount || 0})`,
+            act: 'filterCollectionsMode',
+            minProfile: 'PI',
+            isActive: Boolean(this.state.onlyCollectionsMode)
+          },
+          { label: 'Compartir enlace de mi GP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
+          { label: 'Catálogo de colecciones (CP / CC)', act: 'openCollections' }
         ]
       },
       {
@@ -1851,7 +1864,10 @@ export class ModalManager {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'sub-fn-btn';
-            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? '<span style="color:var(--md-primary);font-weight:700;">›</span>' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>${fn.minProfile}</span></span>`}`;
+            if (fn.isActive) {
+              btn.style.cssText = 'background:#E8F0FE;border:1px solid #0B57D0;color:#0B57D0;font-weight:700;';
+            }
+            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? (fn.isActive ? '<span style="font-size:0.68rem;font-weight:800;color:#0B57D0;">Activo</span>' : '<span style="color:var(--md-primary);font-weight:700;">›</span>') : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>${fn.minProfile}</span></span>`}`;
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (!fnAllowed) {
@@ -1891,6 +1907,9 @@ export class ModalManager {
                 this.open('guide');
               } else if (fn.act === 'filterMyGallery') {
                 this.onFilterMyGallery?.();
+                this.close();
+              } else if (fn.act === 'filterCollectionsMode') {
+                this.onFilterCollectionsMode?.();
                 this.close();
               } else if (fn.act === 'shareCp') {
                 this.onShareCp?.();
@@ -2771,7 +2790,7 @@ export class ModalManager {
         </div>
         <div class="float-box-body" style="flex-direction:row;gap:6px;padding:8px 12px;">
           <button type="button" class="sub-fn-btn ${saved ? 'tonal-md' : 'primary-md'}" id="btn-save-cp" style="flex:1;justify-content:center;">
-            ${saved ? '★ En tu GP / CP' : '☆ Guardar en GP / CP'}
+            ${saved ? '★ En tu GP' : '☆ Guardar en GP'}
           </button>
           <button type="button" class="sub-fn-btn" id="btn-share-idu" style="width:auto;padding:9px 14px;justify-content:center;">
             Compartir UF
