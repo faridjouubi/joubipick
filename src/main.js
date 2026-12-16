@@ -1390,6 +1390,14 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
     showToast('Mostrando UFI completo');
   },
+  onOpenCertificate: () => {
+    const target = modals.currentCardItem || lastSelectedMosaicItem || canvas.getCenterFocalItem() || baseCatalog[0] || null;
+    if (!target) {
+      showToast('No hay ninguna UF disponible para certificar');
+      return;
+    }
+    modals.openCertificateModal(target);
+  },
   onSetDateFilter: (nextFilter) => {
     dateFilter = normalizeDateFilter(nextFilter);
     canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };

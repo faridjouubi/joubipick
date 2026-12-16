@@ -9,6 +9,13 @@ import {
   isHashOrGarbageToken
 } from '../services/speechSearch.js';
 import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from '../services/signedFicha.js';
+import {
+  CIP_DEVELOPED_BY,
+  issueSignedIduCertificate,
+  verifySignedCertificateBundle,
+  downloadSignedCertificateJson,
+  downloadSignedCertificatePng
+} from '../services/iduCertificate.js';
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
@@ -98,6 +105,7 @@ export class ModalManager {
     onFilterMyGallery,
     onFilterCollectionsMode,
     onSetDateFilter,
+    onOpenCertificate,
     onSelectLicense,
     onInspectCenter,
     onInspectCenterAd,
@@ -159,6 +167,7 @@ export class ModalManager {
     this.onFilterMyGallery = onFilterMyGallery;
     this.onFilterCollectionsMode = onFilterCollectionsMode;
     this.onSetDateFilter = onSetDateFilter;
+    this.onOpenCertificate = onOpenCertificate;
     this.onSelectLicense = onSelectLicense;
     this.onInspectCenter = onInspectCenter;
     this.onInspectCenterAd = onInspectCenterAd;
@@ -455,6 +464,14 @@ export class ModalManager {
     this.render();
   }
 
+  openCertificateModal(item = null) {
+    if (item) this.currentCardItem = item;
+    this.activeOverlay = 'certificate';
+    this.floatingLayer.classList.add('is-active');
+    this.syncBarStates();
+    this.render();
+  }
+
   render() {
     this.floatingLayer.innerHTML = '';
     if (this.activeOverlay === 'menu') this.renderMenuOverlay();
@@ -482,6 +499,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'collectionCreate') this.renderCollectionCreateOverlay();
     else if (this.activeOverlay === 'collectionDetail') this.renderCollectionDetailOverlay();
     else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
+    else if (this.activeOverlay === 'certificate') this.renderCertificateOverlay();
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {
@@ -1723,7 +1741,7 @@ export class ModalManager {
         functions: [
           { label: 'Cotizar UF central desde servidor', act: 'inspectCenter' },
           { label: 'Crear / patrocinar CP o CC', act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
-          { label: 'Certificados de autenticidad UF / IDU', act: 'toast', msg: 'IDU verificado por servidor soberano', minProfile: 'PP' }
+          { label: 'Certificados de autenticidad UF / IDU', act: 'openCertificate', minProfile: 'PP', featureId: 'iduCertificates' }
         ]
       },
       {
@@ -1922,6 +1940,8 @@ export class ModalManager {
               } else if (fn.act === 'openCollectionBuilder') {
                 this.close();
                 this.onStartCollectionBuilder?.();
+              } else if (fn.act === 'openCertificate') {
+                this.onOpenCertificate?.();
               } else if (fn.act === 'openGuide') {
                 this.open('guide');
               } else if (fn.act === 'filterMyGallery') {
@@ -5062,5 +5082,187 @@ export class ModalManager {
     };
 
     paint();
+  }
+
+  renderCertificateOverlay() {
+    const access = evaluateFeatureAccess(this.userProfile, 'iduCertificates');
+    if (!access.allowed) {
+      this.openProfileUpgrade('PP', access.label || 'Certificados criptográficos de autenticidad IDU');
+      return;
+    }
+
+    const catalog = (Array.isArray(this.state.allItems) ? this.state.allItems : [])
+      .filter((it) => it && (it.id || it.iduId) && !String(it.thumbnailUrl || '').startsWith('data:image/svg+xml'));
+    let selectedItem = this.currentCardItem || catalog[0] || null;
+    let activeCert = null;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    const card = document.createElement('div');
+    card.className = 'ad-detail-card';
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
+
+    const renderBody = async () => {
+      if (!selectedItem) {
+        card.innerHTML = `
+          <div class="auth-badge">Certificado de Autenticidad UF / IDU (PP)</div>
+          <div class="auth-title" style="font-size:0.95rem;">Sin UF disponible para certificar</div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+            <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          </div>
+        `;
+        stack.querySelector('#cert-close-btn')?.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
+        return;
+      }
+
+      card.innerHTML = `
+        <div class="auth-badge">Certificado Criptográfico UF / IDU · Perfil PP</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(selectedItem.title || selectedItem.id)}</div>
+        <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px 0;">Firmando con ECDSA P-256 + SHA-256…</div>
+      `;
+
+      activeCert = await issueSignedIduCertificate(selectedItem, {
+        issuerProfile: this.userProfile,
+        issuerName: this.getProfileDisplayName()
+      });
+      const sf = activeCert.signedFicha;
+      const q = activeCert.qualityTier;
+      const warn = activeCert.warningMeta;
+      const thumb = selectedItem.thumbnailUrl || selectedItem.mediaUrl || '';
+      const selectableList = catalog.slice(0, 60);
+
+      card.innerHTML = `
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">
+          ${this.ic('shield', { size: 13 })}<span>Certificado de Autenticidad UF / IDU (ECDSA P-256)</span>
+        </div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(sf.title || sf.idu)}</div>
+
+        <div style="margin:6px 0;">
+          <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Seleccionar UF del catálogo</label>
+          <select id="cert-item-select" class="entry-input" style="width:100%;">
+            ${selectableList.map((it) => `<option value="${this.escAttr(it.id)}" ${it.id === selectedItem.id ? 'selected' : ''}>${this.escAttr((it.title || it.id).slice(0, 42))} · ${this.escAttr(it.id.slice(0, 18))}</option>`).join('')}
+          </select>
+        </div>
+
+        <div style="background:${activeCert.verified ? '#E6F4EA' : '#FCE8E6'};border:1px solid ${activeCert.verified ? '#137333' : '#C5221F'};color:${activeCert.verified ? '#137333' : '#C5221F'};border-radius:10px;padding:7px 9px;font-size:0.73rem;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span>${activeCert.verified ? 'Firma ECDSA P-256 verificada · Integridad confirmada' : `Firma inválida (${this.escAttr(activeCert.verificationReason)})`}</span>
+          <span>${this.escAttr(activeCert.certificateId)}</span>
+        </div>
+
+        <div class="ad-section" style="margin-top:6px;">
+          <div style="display:flex;gap:10px;align-items:center;">
+            ${thumb ? `<img src="${this.escAttr(thumb)}" alt="" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid var(--md-outline);flex-shrink:0;" />` : ''}
+            <div style="font-size:0.71rem;line-height:1.4;min-width:0;">
+              <div><strong>IDU:</strong> <code>${this.escAttr(sf.idu)}</code></div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:3px;">
+                <span style="background:${q.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${q.tier}</span>
+                ${warn
+                  ? `<span style="background:${warn.pillBg};color:${warn.pillText};font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(warn.shortPill)}</span>`
+                  : `<span style="background:#E6F4EA;color:#137333;font-weight:700;padding:1px 7px;border-radius:999px;">Fotografía real</span>`}
+                <span><strong>${this.escAttr(activeCert.dimensionsLine)}</strong></span>
+              </div>
+              <div style="margin-top:3px;"><strong>Ω:</strong> ${Number(sf.omega || 0).toFixed(4)} · <strong>VF:</strong> $${Number(sf.vfUsd || 0).toFixed(2)} USD · <strong>geoExact:</strong> <code>null</code></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Prueba criptográfica portable</div>
+          <div class="ad-kv-grid">
+            <div>Nodo emisor: <strong>${this.escAttr(sf.nodeId)}</strong></div>
+            <div>Emitido (UTC): <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
+            <div>Huella H_orig: <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>
+            <div>Hash Ficha: <code>${this.escAttr(String(sf.fichaHash || '').slice(0, 16))}…</code></div>
+          </div>
+          <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:4px;word-break:break-all;">
+            <strong>Firma ECDSA:</strong> <code>${this.escAttr(String(sf.signature || '').slice(0, 56))}…</code>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;">
+          <button type="button" class="sub-fn-btn primary-md" id="cert-dl-png" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Descargar PNG</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="cert-dl-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">JSON firmado</button>
+          <button type="button" class="sub-fn-btn" id="cert-copy-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Copiar JSON</button>
+        </div>
+
+        <details style="margin-top:7px;background:var(--md-surface-variant);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;font-size:0.71rem;">
+          <summary style="cursor:pointer;font-weight:700;">Verificar certificado JSON externo</summary>
+          <textarea id="cert-verify-input" class="entry-input" rows="3" placeholder="Pega aquí el JSON firmado de un certificado o ficha portable…" style="width:100%;margin-top:6px;font-size:0.68rem;font-family:Consolas,monospace;"></textarea>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;">
+            <button type="button" class="vault-mini-btn" id="cert-verify-btn">Verificar firma ECDSA</button>
+            <span id="cert-verify-result" style="font-size:0.70rem;font-weight:700;"></span>
+          </div>
+        </details>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
+          <span style="font-size:0.65rem;color:var(--md-text-secondary);">Un desarrollo del ${this.escAttr(CIP_DEVELOPED_BY)}</span>
+          <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:7px 14px;">Cerrar</button>
+        </div>
+      `;
+
+      stack.querySelector('#cert-item-select')?.addEventListener('change', (e) => {
+        const nextId = e.target.value;
+        const found = catalog.find((it) => it.id === nextId);
+        if (found) {
+          selectedItem = found;
+          this.currentCardItem = found;
+          renderBody();
+        }
+      });
+
+      stack.querySelector('#cert-dl-png')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await downloadSignedCertificatePng(activeCert, thumb);
+        this.onShowToast?.(`Certificado PNG descargado (${activeCert.certificateId})`);
+      });
+
+      stack.querySelector('#cert-dl-json')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        downloadSignedCertificateJson(activeCert);
+        this.onShowToast?.(`JSON firmado descargado (${activeCert.certificateId})`);
+      });
+
+      stack.querySelector('#cert-copy-json')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const jsonTxt = JSON.stringify({
+          certificateId: activeCert.certificateId,
+          developedBy: activeCert.developedBy,
+          issuerProfile: activeCert.issuerProfile,
+          signedFicha: activeCert.signedFicha
+        }, null, 2);
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(jsonTxt);
+            this.onShowToast?.('JSON del certificado copiado al portapapeles');
+            return;
+          }
+        } catch {}
+        this.onShowToast?.('Usa "JSON firmado" para descargar el certificado');
+      });
+
+      stack.querySelector('#cert-verify-btn')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const rawText = stack.querySelector('#cert-verify-input')?.value || '';
+        const resEl = stack.querySelector('#cert-verify-result');
+        const check = await verifySignedCertificateBundle(rawText);
+        if (!resEl) return;
+        if (check.valid) {
+          resEl.style.color = '#137333';
+          resEl.textContent = `Válida · IDU ${String(check.idu || '').slice(0, 18)}… (${check.nodeId || 'nodo'})`;
+        } else {
+          resEl.style.color = '#C5221F';
+          resEl.textContent = `Inválida / alterada (${check.reason})`;
+        }
+      });
+
+      stack.querySelector('#cert-close-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close();
+      });
+    };
+
+    renderBody();
   }
 }
