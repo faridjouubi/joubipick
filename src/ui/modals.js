@@ -3165,7 +3165,7 @@ export class ModalManager {
             <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ≥ 4 MP, Técnica ≥ 0.72 y Nitidez ≥ 65%. <em>Uso sugerido:</em> impresión, editorial profesional, medios y uso comercial.</div>
             <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Calidad Estándar:</strong> ≥ 1 MP y Técnica ≥ 0.50. <em>Uso sugerido:</em> web, redes sociales, prensa digital y disfrute recreativo.</div>
             <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Calidad Regular:</strong> &lt; 1 MP, Técnica &lt; 0.50 o imagen borrosa/recomprimida. <em>Uso sugerido:</em> referencia visual, testimonio o archivo documental (no recomendada para impresión).</div>
-            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Ilustración / Captura</span> <strong>Advertencia de origen no fotográfico:</strong> alerta activa sobre toda UF generada por IA, animación, ilustración, gráfico, documento o captura de pantalla que no representa una fotografía de la realidad.</div>
+            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Render · 3D / Ilustración / Captura</span> <strong>Advertencia de origen no fotográfico:</strong> alerta automática (por análisis binario C2PA/EXIF, patrón de archivo o Visión IA) sobre toda UF generada o retocada con IA, render 3D, animación, ilustración, gráfico, documento o captura de pantalla que no representa una fotografía de la realidad.</div>
           </div>
         </div>
 
@@ -4167,6 +4167,10 @@ export class ModalManager {
           <div class="ad-section-title">1. Origen y archivo (sourceMetadata)</div>
           ${(() => {
             const warnMeta = getNonPhotoWarningMeta(item);
+            const camName = [src.cameraMake, src.cameraModel].filter(Boolean).join(' ').trim();
+            const evidenceList = Array.isArray(warnMeta?.forensicSignals) && warnMeta.forensicSignals.length > 0
+              ? warnMeta.forensicSignals.join(' · ')
+              : '';
             return `
           <div class="ad-kv-grid">
             <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
@@ -4174,6 +4178,7 @@ export class ModalManager {
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
             <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
             <div>Origen del medio: <strong>${this.escAttr(warnMeta ? warnMeta.label : 'Fotografía real')}</strong></div>
+            ${camName ? `<div>Cámara EXIF: <strong>${this.escAttr(camName)}</strong></div>` : ''}
             <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
             ${src.aiAnalyzedAt
               ? `<div>Visión IA: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
@@ -4181,7 +4186,7 @@ export class ModalManager {
             ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
             ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
           </div>
-          ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}</div></div>` : ''}`;
+          ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}${evidenceList ? `<div style="margin-top:2px;font-size:0.65rem;opacity:0.88;">Evidencia: <code>${this.escAttr(evidenceList)}</code></div>` : ''}</div></div>` : ''}`;
           })()}
           ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
         </div>

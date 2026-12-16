@@ -53,17 +53,18 @@ async function discoverGeminiVisionModels(apiKey) {
   }
 }
 
-export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.1).
-Examina la imagen (fotografía, ilustración, gráfico, documento, captura o imagen generada por IA) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
+export const JOUBIPICK_VISION_SYSTEM_PROMPT = `Actúa como el motor de análisis e ingesta taxonómica de JoubiPick (v2.2).
+Examina la imagen (fotografía real, render 3D arquitectónico, ilustración, gráfico, documento, captura o imagen generada/retocada con IA) y devuelve ÚNICA Y EXCLUSIVAMENTE un objeto JSON válido (sin texto adicional ni bloques markdown).
 
-Objetivo principal: generar etiquetas atómicas de MÁXIMA UTILIDAD PARA BÚSQUEDA HUMANA. Piensa en todas las palabras concretas que cualquier persona escribiría para encontrar esta imagen.
+Objetivo principal: clasificar con rigor forense si corresponde o no a una fotografía real de cámara, y generar etiquetas atómicas de MÁXIMA UTILIDAD PARA BÚSQUEDA HUMANA.
 
 Directrices mandatorias:
 1. Todo el contenido debe estar en idioma español.
 2. Términos atómicos simples: cada "termino" debe ser una ÚNICA palabra en minúsculas, sin tildes, sin espacios, sin guiones ni guiones bajos. Sustantivos en singular; acciones en infinitivo o participio común (ej. sonreir, saludar, sentado, caminar).
 3. PROHIBIDO usar palabras genéricas de relleno o vacías: nunca devuelvas "escena", "entorno", "superficie", "forma", "objeto", "objetos", "atencion", "protagonista", "presencia", "frescura", "pureza", "amplitud", "riqueza", "uniforme", "estabilidad", "bonito", "hermoso", "increible", "elemento", "ambiente", "espacio".
-4. Clasificación directa y precisa:
-   - "tipo_medio": fotografia | ilustracion | grafico | documento | captura | generada_ia (distingue claramente una foto real de una ilustración, captura de pantalla o imagen generada por IA).
+4. Clasificación forense obligatoria en "tipo_medio":
+   - Valores permitidos: fotografia | render_3d | ilustracion | grafico | documento | captura | generada_ia.
+   - Audita activamente signos de render arquitectónico/CAD (SketchUp, Lumion, V-Ray, Enscape, Blender: aristas demasiado perfectas, iluminación global artificial, materiales repetitivos o sin imperfecciones) y signos de generación o retoque con IA (texturas excesivamente limpias o plásticas, reflejos/sombras inconsistentes, tipografía deformada o estética de Copilot/Midjourney/DALL-E). Ante evidencia o sospecha fundada de render o IA, NO devuelvas "fotografia": usa "render_3d" o "generada_ia".
    - "social": realiza un INVENTARIO VISUAL EXHAUSTIVO orientado a búsqueda (18 a 38 palabras únicas) cubriendo OBLIGATORIAMENTE estas 6 capas:
      (1) Sujetos, partes visibles y rasgos físicos/vestimenta sin identificar a nadie (ej. hombre, mujer, nino, nina, mayor, mano, barba, cana, lentes, camisa, sueter).
      (2) Cada objeto, alimento, vehículo o elemento en primer plano, plano medio y fondo o detrás de ventanas/reflejos (ej. mesa, taza, plato, pan, cafe, ventana, camioneta, auto, reflejo, arbol, poste, casa, perro).
@@ -84,7 +85,7 @@ Directrices mandatorias:
 
 Esquema JSON exacto:
 {
-  "tipo_medio": "fotografia | ilustracion | grafico | documento | captura | generada_ia",
+  "tipo_medio": "fotografia | render_3d | ilustracion | grafico | documento | captura | generada_ia",
   "privacidad": {
     "contiene_menor": false,
     "es_documento_sensible": false
@@ -281,6 +282,15 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
   let rateLimitErr = null;
   let saw404 = false;
 
+  const tb = item?.technicalBreakdown || {};
+  const srcMeta = item?.sourceMetadata || {};
+  const contextParts = [];
+  if (tb.width && tb.height) contextParts.push(`${Math.round(tb.width)}x${Math.round(tb.height)} px`);
+  if (srcMeta.fileExt) contextParts.push(`formato .${srcMeta.fileExt}`);
+  contextParts.push(srcMeta.hasCameraExif || srcMeta.fromCamera ? 'con registro EXIF de cámara' : 'sin EXIF de cámara física');
+  if (srcMeta.softwareTag) contextParts.push(`software: ${srcMeta.softwareTag}`);
+  const userAuditPrompt = `Examina esta imagen con rigor forense (${contextParts.join(', ')}): determina primero su tipo_medio real (fotografia real de cámara vs. render_3d, generada_ia, ilustracion, grafico, documento o captura) y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.`;
+
   const tryModels = async (modelList) => {
     for (const model of modelList) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -293,7 +303,7 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
             {
               role: 'user',
               parts: [
-                { text: 'Analiza esta fotografía y devuelve exclusivamente el JSON taxonómico con la mayor cantidad de etiquetas atómicas simples posibles.' },
+                { text: userAuditPrompt },
                 { inline_data: { mime_type: mimeType, data } }
               ]
             }

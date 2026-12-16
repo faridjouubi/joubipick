@@ -114,7 +114,8 @@ import {
 } from './domain/focalObservation.js';
 import {
   applyQualityValuationAlignment,
-  realignStoredUserItem
+  realignStoredUserItem,
+  inspectFileBinaryForensics
 } from './domain/mediaIntegrity.js';
 import { Canvas } from './ui/canvas.js';
 import { ModalManager } from './ui/modals.js';
@@ -1051,7 +1052,8 @@ const aiQueue = new AiVisionQueue({
       mediaType: aiRes.mediaType || '',
       tags: mergedTags,
       sourceMetadata: { ...(item.sourceMetadata || {}), mediaType: aiRes.mediaType || '' },
-      geografia: nextGeo
+      geografia: nextGeo,
+      title: item.title || ''
     });
     const finalDims = aligned.dimensions;
     const omega = aligned.omega;
@@ -1083,6 +1085,7 @@ const aiQueue = new AiVisionQueue({
         aiDescription: aiRes.description || '',
         aiIndustries: Array.isArray(aiRes.industries) ? aiRes.industries : [],
         mediaType: aligned.origin.mediaType || aiRes.mediaType || '',
+        forensicSignals: aligned.origin.forensicSignals,
         containsMinor: Boolean(aiRes.containsMinor),
         isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
         englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : []
@@ -2659,7 +2662,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     existingSigs.add(sourceSignature);
     const metaInfo = parseMediaFilenameMetadata(file.name);
     const title = metaInfo.title || (fromCamera ? 'Captura Cámara' : 'UF Local');
-    const [fileHash, thumbMeta, resolvedGeo] = await Promise.all([
+    const [fileHash, thumbMeta, resolvedGeo, binaryForensics] = await Promise.all([
       computeFileHash(file).catch(() => null),
       createCompactThumbnailDataUrl(file, title),
       resolveRelativeLocation({
@@ -2668,7 +2671,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         locationAuthorized: currentConsent?.locationGeo !== false,
         allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext),
         allowDeviceGpsFallback: fromCamera
-      })
+      }),
+      inspectFileBinaryForensics(file)
     ]);
     if (!thumbMeta?.decodedOk) {
       skippedUnreadableCount++;
@@ -2764,6 +2768,15 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       namingPattern: metaInfo.namingPattern,
       sourceChannel: fromCamera ? 'camera' : metaInfo.sourceChannel,
       fromCamera: Boolean(fromCamera),
+      fileExt: binaryForensics?.fileExt || '',
+      hasCameraExif: Boolean(binaryForensics?.hasCameraExif),
+      cameraMake: binaryForensics?.cameraMake || '',
+      cameraModel: binaryForensics?.cameraModel || '',
+      softwareTag: binaryForensics?.softwareTag || '',
+      hasC2pa: Boolean(binaryForensics?.hasC2pa),
+      forensicOrigin: binaryForensics?.forensicOrigin || '',
+      forensicSignals: Array.isArray(binaryForensics?.forensicSignals) ? binaryForensics.forensicSignals : [],
+      mediaType: binaryForensics?.forensicOrigin || '',
       eventId: pendingEventParticipation?.id || null,
       capturedOrIngestedDate: capturedAt,
       capturedTimestampMs: file.lastModified || Date.now(),
@@ -2773,6 +2786,19 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       burstGroupId,
       sourceLocations: [file.name]
     };
+
+    const ingestAligned = applyQualityValuationAlignment({
+      dimensions: computedDims,
+      technicalBreakdown: thumbMeta.technicalBreakdown,
+      technicalCapApplied: Boolean(thumbMeta.technicalBreakdown?.antiCheatCapped),
+      mediaType: sourceMetadata.mediaType,
+      tags: rawTags,
+      sourceMetadata,
+      geografia: evtGeo,
+      title
+    });
+    sourceMetadata.mediaType = ingestAligned.origin.mediaType;
+    sourceMetadata.forensicSignals = ingestAligned.origin.forensicSignals;
 
     let newItem;
     if (serverConnected) {
@@ -2788,7 +2814,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         authorRole: modals.userProfile,
         geografia: evtGeo,
         atomicTagsByDimension,
-        dimensions: { ...computedDims, opond: 0.0 },
+        dimensions: { ...ingestAligned.dimensions, opond: 0.0 },
         tags: rawTags
       });
       if (res.success && res.item) {
@@ -2816,7 +2842,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         aspect: thumbMeta.aspect,
         baseW: thumbMeta.baseW,
         baseH: thumbMeta.baseH,
-        dimensions: computedDims,
+        dimensions: ingestAligned.dimensions,
         technicalBreakdown: thumbMeta.technicalBreakdown,
         compositionMetrics: thumbMeta.compositionMetrics,
         atomicTagsByDimension,
@@ -2825,6 +2851,14 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         authorRole: modals.userProfile,
         tags: rawTags
       });
+      offlineEval.omega = ingestAligned.omega;
+      offlineEval.jpk = ingestAligned.jpk;
+      offlineEval.vfUsd = ingestAligned.vfUsd;
+      offlineEval.licenses = {
+        total: { priceUsd: ingestAligned.vfUsd, available: true },
+        parcial: { priceUsd: Number((ingestAligned.vfUsd * 0.09).toFixed(4)), available: true },
+        contemplativa: { priceUsd: Number((ingestAligned.vfUsd * 0.005).toFixed(4)), available: true }
+      };
       offlineEval.sourceSignature = sourceSignature;
       if (deterministicId) {
         offlineEval.id = deterministicId;
