@@ -1,0 +1,210 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  NATIVE_CONTINUITY_ROOT,
+  ensureLocalFolderStructure,
+  writeOriginalToLocalFolder,
+  writeIndexToLocalFolder,
+  readIndexFromLocalFolder,
+  writeOriginalToNativeContinuity,
+  writeIndexToNativeContinuity,
+  readIndexFromNativeContinuity,
+  parseContinuityIndexFile,
+  getLocalContinuityStatus
+} from '../src/services/localContinuityFolder.js';
+import { buildCloudIndexPayload } from '../src/services/cloudDriveSync.js';
+
+function createMemoryDirHandle(name = 'JoubiPick') {
+  const dirs = new Map();
+  const files = new Map();
+
+  const makeFileHandle = (fileName) => ({
+    kind: 'file',
+    name: fileName,
+    async createWritable() {
+      const chunks = [];
+      return {
+        async write(data) {
+          chunks.push(typeof data === 'string' ? data : new Uint8Array(data));
+        },
+        async close() {
+          if (chunks.length === 1 && typeof chunks[0] === 'string') {
+            files.set(fileName, chunks[0]);
+          } else {
+            const total = chunks.reduce((acc, c) => acc + c.length, 0);
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+              merged.set(c, offset);
+              offset += c.length;
+            }
+            files.set(fileName, merged);
+          }
+        }
+      };
+    },
+    async getFile() {
+      const raw = files.get(fileName);
+      return {
+        name: fileName,
+        async text() {
+          return typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
+        }
+      };
+    }
+  });
+
+  return {
+    kind: 'directory',
+    name,
+    _files: files,
+    _dirs: dirs,
+    async getDirectoryHandle(subName, { create = false } = {}) {
+      if (dirs.has(subName)) return dirs.get(subName);
+      if (!create) throw new Error(`NotFoundError: ${subName}`);
+      const sub = createMemoryDirHandle(subName);
+      dirs.set(subName, sub);
+      return sub;
+    },
+    async getFileHandle(fileName, { create = false } = {}) {
+      if (!files.has(fileName) && !create) {
+        throw new Error(`NotFoundError: ${fileName}`);
+      }
+      return makeFileHandle(fileName);
+    }
+  };
+}
+
+describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OAuth)', () => {
+  it('ensureLocalFolderStructure y writeOriginalToLocalFolder respaldan HD y omiten duplicados', async () => {
+    const rootDir = createMemoryDirHandle('MiDrive_JoubiPick');
+    const struct = await ensureLocalFolderStructure(rootDir);
+    assert.equal(struct.ok, true);
+    assert.ok(rootDir._dirs.has('originales'));
+
+    const fakeBlob = new Blob([new Uint8Array([10, 20, 30, 40])], { type: 'image/jpeg' });
+    const fakeFile = Object.assign(fakeBlob, { name: 'puente sur.jpg' });
+
+    const first = await writeOriginalToLocalFolder({
+      dirHandle: rootDir,
+      item: { id: 'IDU-LOC-1' },
+      file: fakeFile
+    });
+    assert.equal(first.ok, true);
+    assert.equal(first.skippedExisting, false);
+    assert.equal(first.name, 'IDU-LOC-1__puente_sur.jpg');
+    const storedBytes = rootDir._dirs.get('originales')._files.get('IDU-LOC-1__puente_sur.jpg');
+    assert.deepEqual(Array.from(storedBytes), [10, 20, 30, 40]);
+
+    const second = await writeOriginalToLocalFolder({
+      dirHandle: rootDir,
+      item: { id: 'IDU-LOC-1' },
+      file: fakeFile
+    });
+    assert.equal(second.ok, true);
+    assert.equal(second.skippedExisting, true);
+  });
+
+  it('writeIndexToLocalFolder y readIndexFromLocalFolder mantienen geoExact: null y reportan notFound', async () => {
+    const rootDir = createMemoryDirHandle('Syncthing_JoubiPick');
+    const missing = await readIndexFromLocalFolder({ dirHandle: rootDir });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.notFound, true);
+
+    const payload = buildCloudIndexPayload({
+      nodeId: 'NODE-LOCAL-1',
+      gpIds: ['IDU-10', 'IDU-20'],
+      collections: [{ id: 'COL-LOCAL', title: 'Avance Obra' }],
+      items: [
+        {
+          id: 'IDU-10',
+          isUserUpload: true,
+          thumbnailUrl: 'data:image/webp;base64,AAAA',
+          geografia: { macro: { pais: 'VE' }, geoExact: { lat: 10.5, lng: -66.9 } },
+          reservedData: { geoExact: { lat: 10.5, lng: -66.9 } }
+        }
+      ]
+    });
+
+    const wRes = await writeIndexToLocalFolder({ dirHandle: rootDir, payload });
+    assert.equal(wRes.ok, true);
+    assert.equal(wRes.count, 1);
+
+    const rRes = await readIndexFromLocalFolder({ dirHandle: rootDir });
+    assert.equal(rRes.ok, true);
+    assert.equal(rRes.payload.count, 1);
+    assert.deepEqual(rRes.payload.gpIds, ['IDU-10', 'IDU-20']);
+    assert.equal(rRes.payload.items[0].geografia.geoExact, null);
+    assert.equal(rRes.payload.items[0].reservedData.geoExact, null);
+  });
+
+  it('Operaciones nativas APK Android (Capacitor Filesystem) escriben y restauran /Pictures/Galeria JoubiPick', async () => {
+    const storage = new Map();
+    const mockNativeFs = {
+      async stat({ path }) {
+        if (!storage.has(path)) throw new Error('not found');
+        return { uri: path };
+      },
+      async writeFile({ path, data }) {
+        storage.set(path, data);
+        return { uri: path };
+      },
+      async readFile({ path }) {
+        if (!storage.has(path)) throw new Error('not found');
+        return { data: storage.get(path) };
+      }
+    };
+
+    const fakeFile = Object.assign(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }), {
+      name: 'camara.jpg'
+    });
+    const w1 = await writeOriginalToNativeContinuity({
+      nativeFs: mockNativeFs,
+      item: { id: 'IDU-APK-1' },
+      file: fakeFile
+    });
+    assert.equal(w1.skippedExisting, false);
+    assert.ok(storage.has(`${NATIVE_CONTINUITY_ROOT}/originales/IDU-APK-1__camara.jpg`));
+
+    const w2 = await writeOriginalToNativeContinuity({
+      nativeFs: mockNativeFs,
+      item: { id: 'IDU-APK-1' },
+      file: fakeFile
+    });
+    assert.equal(w2.skippedExisting, true);
+
+    const payload = buildCloudIndexPayload({
+      items: [{ id: 'IDU-APK-1', isUserUpload: true, thumbnailUrl: 'data:image/webp;base64,AA==' }]
+    });
+    const idxW = await writeIndexToNativeContinuity({ nativeFs: mockNativeFs, payload });
+    assert.equal(idxW.ok, true);
+
+    const idxR = await readIndexFromNativeContinuity({ nativeFs: mockNativeFs });
+    assert.equal(idxR.ok, true);
+    assert.equal(idxR.payload.items[0].id, 'IDU-APK-1');
+    assert.equal(idxR.payload.items[0].geografia.geoExact, null);
+  });
+
+  it('parseContinuityIndexFile y getLocalContinuityStatus validan JSON móvil y modos por entorno', async () => {
+    const parsed = await parseContinuityIndexFile(JSON.stringify({
+      gpIds: ['IDU-M1'],
+      collections: [{ id: 'CP-1' }],
+      items: [{ id: 'IDU-M1', geografia: { geoExact: { lat: 1, lng: 2 } } }]
+    }));
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.payload.items[0].geografia.geoExact, null);
+    assert.equal(parsed.payload.items[0].reservedData.geoExact, null);
+
+    const stAndroid = getLocalContinuityStatus({ isNativeApp: true });
+    assert.equal(stAndroid.mode, 'capacitor-android');
+    assert.equal(stAndroid.ready, true);
+
+    const stFsa = getLocalContinuityStatus({
+      fsaSupported: true,
+      linkedHandle: { name: 'MiCarpeta' },
+      permissionState: 'prompt'
+    });
+    assert.equal(stFsa.mode, 'fsa-folder');
+    assert.equal(stFsa.needsPermission, true);
+  });
+});

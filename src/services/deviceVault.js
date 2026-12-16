@@ -29,6 +29,7 @@ const STORE_META = 'meta';
 const CONSENT_KEY = 'joubipick_consent_v1';
 const CAMERA_CFG_KEY = 'joubipick_camera_cfg_v1';
 const LINKED_DIR_KEY = 'joubipick_linked_dir_handle_v1';
+const CONTINUITY_DIR_KEY = 'joubipick_continuity_dir_handle_v1';
 
 function openVaultDb() {
   return new Promise((resolve, reject) => {
@@ -206,6 +207,24 @@ export function isNativeFolderPickerSupported() {
 
 export function isDirectoryPickerSupported() {
   return isNativeFolderPickerSupported() || (typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function');
+}
+
+export function isWritableDirectoryPickerSupported() {
+  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+}
+
+export async function saveContinuityDirectoryHandle(handle) {
+  await idbSetMeta(CONTINUITY_DIR_KEY, handle || null);
+  return handle || null;
+}
+
+export async function getContinuityDirectoryHandle() {
+  return (await idbGetMeta(CONTINUITY_DIR_KEY)) || null;
+}
+
+export async function clearContinuityDirectoryHandle() {
+  await idbSetMeta(CONTINUITY_DIR_KEY, null);
+  return true;
 }
 
 function base64ToFile(base64Data, filename, mimeType = 'image/jpeg') {

@@ -85,6 +85,22 @@ import {
   restoreIndexFromDrive,
   runCloudToUfiBridge
 } from './services/cloudDriveSync.js';
+import {
+  getLocalContinuityConfig,
+  saveLocalContinuityConfig,
+  setLocalContinuityBusy,
+  getLocalContinuityStatus,
+  ensureLocalFolderPermission,
+  ensureLocalFolderStructure,
+  writeOriginalToLocalFolder,
+  writeIndexToLocalFolder,
+  readIndexFromLocalFolder,
+  writeOriginalToNativeContinuity,
+  writeIndexToNativeContinuity,
+  readIndexFromNativeContinuity,
+  downloadContinuityIndexFile,
+  parseContinuityIndexFile
+} from './services/localContinuityFolder.js';
 import { DIMENSION_META } from './ui/icons.js';
 import { ApiService } from './services/api.js';
 import {
@@ -108,6 +124,10 @@ import {
   normalizeAtomicTermLocal,
   isGenericFillerWord,
   isDirectoryPickerSupported,
+  isWritableDirectoryPickerSupported,
+  saveContinuityDirectoryHandle,
+  getContinuityDirectoryHandle,
+  clearContinuityDirectoryHandle,
   isNativeAndroidApp,
   isNativeFolderPickerSupported,
   pickNativeFolderAndReadImages,
@@ -269,6 +289,8 @@ let currentVaultInfo = null;
 let currentCameraConfig = null;
 let currentGeoStatus = null;
 let currentLinkedDirStatus = null;
+let currentContinuityDirHandle = null;
+let currentContinuityPermission = 'none';
 let lastMatchedPool = null;
 let lastSelectedMosaicItem = null;
 let uiComponentsReady = false;
@@ -1142,9 +1164,7 @@ const aiQueue = new AiVisionQueue({
     updated.sourceSignature = item.sourceSignature;
     baseCatalog[idx] = updated;
     await saveVaultItem(updated);
-    if (isDriveSessionActive()) {
-      scheduleCloudAndUfiSync();
-    }
+    scheduleContinuitySync();
 
     if (modals.currentCardItem?.id === updated.id) {
       modals.currentCardItem = updated;
@@ -1655,6 +1675,24 @@ const modals = new ModalManager({
   },
   onRestoreFromGoogleDrive: async () => {
     await restoreFromGoogleDrive();
+  },
+  onSaveLocalContinuityConfig: (cfg) => {
+    const saved = saveLocalContinuityConfig(cfg);
+    pushLocalContinuityStateToUi();
+    showToast('Configuración de carpeta de continuidad guardada');
+    return saved;
+  },
+  onLinkLocalContinuityFolder: async () => {
+    await linkLocalContinuityFolder();
+  },
+  onUnlinkLocalContinuityFolder: async () => {
+    await unlinkLocalContinuityFolder();
+  },
+  onSyncLocalContinuityNow: async () => {
+    await syncLocalContinuityNow({ silent: false, interactive: true, includeUfiBridge: true });
+  },
+  onRestoreLocalContinuity: async (file = null) => {
+    await restoreFromLocalContinuity({ file });
   },
   onSyncUfiNode: async ({ nodeUrl, autoPublish } = {}) => {
     saveUfiNodeConfig({ nodeUrl, autoPublish });
@@ -2615,7 +2653,10 @@ function refreshCanvas() {
     ufiGlobalStats,
     atlasEvents,
     driveConfig: getDriveConfig(),
-    driveSyncStatus: getDriveSyncStatus()
+    driveSyncStatus: getDriveSyncStatus(),
+    localContinuityConfig: getLocalContinuityConfig(),
+    localContinuityStatus: getLocalContinuityStatusSnapshot(),
+    writableDirSupported: isWritableDirectoryPickerSupported()
   });
   syncAtlasFabVisibility();
 }
@@ -3024,6 +3065,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
 
     await saveVaultItem(newItem);
     backupOriginalFileToDriveInBackground(newItem, file).catch(() => {});
+    backupOriginalToLocalContinuityInBackground(newItem, file).catch(() => {});
     recordInternalAnalyticsTelemetry({
       iduId: newItem.id,
       exactGeo: exactForAnalytics,
@@ -3046,8 +3088,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
   enqueuePendingAiGallery();
-  if (addedCount > 0 && isDriveSessionActive()) {
-    scheduleCloudAndUfiSync();
+  if (addedCount > 0) {
+    scheduleContinuitySync();
   }
   const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
   if (focusTarget) canvas.focusOn(focusTarget);
@@ -3280,12 +3322,13 @@ async function reevaluateLegacyItems() {
 async function bootstrap() {
   runOpeningSequence();
 
-  const [consentData, vaultInfo, camCfg, geoSt, linkedDirStatus, vaultItems, serverItems, atlasData] = await Promise.all([
+  const [consentData, vaultInfo, camCfg, geoSt, linkedDirStatus, continuityHandle, vaultItems, serverItems, atlasData] = await Promise.all([
     getConsent(),
     ensureVaultFolder(),
     getCameraConfig(),
     getGeolocationStatus(),
     getLinkedDirectoryStatus(),
+    getContinuityDirectoryHandle(),
     getAllVaultItems(),
     api.getFeed(),
     api.getAtlas()
@@ -3295,6 +3338,13 @@ async function bootstrap() {
   currentCameraConfig = camCfg;
   currentGeoStatus = geoSt;
   currentLinkedDirStatus = linkedDirStatus;
+  currentContinuityDirHandle = continuityHandle || null;
+  if (currentContinuityDirHandle) {
+    const permRes = await ensureLocalFolderPermission(currentContinuityDirHandle, { interactive: false });
+    currentContinuityPermission = permRes.state || 'prompt';
+  } else {
+    currentContinuityPermission = 'none';
+  }
 
   let mergedRaw = [];
   if (Array.isArray(serverItems) && serverItems.length > 0) {
@@ -3474,6 +3524,355 @@ function syncBillboardSlides() {
     maxVisibleBillboards: settings.maxVisible,
     onImpression: (slide) => recordBillboardImpression(slide?.id || slide?.title)
   });
+}
+
+let localContinuityDebounceTimer = null;
+
+function getLocalContinuityStatusSnapshot() {
+  return getLocalContinuityStatus({
+    linkedHandle: currentContinuityDirHandle,
+    permissionState: currentContinuityPermission,
+    isNativeApp: isNativeAndroidApp(),
+    fsaSupported: isWritableDirectoryPickerSupported()
+  });
+}
+
+function pushLocalContinuityStateToUi() {
+  if (!modals) return;
+  modals.setState({
+    localContinuityConfig: getLocalContinuityConfig(),
+    localContinuityStatus: getLocalContinuityStatusSnapshot(),
+    writableDirSupported: isWritableDirectoryPickerSupported()
+  });
+  if (modals.activeOverlay === 'vault' && document.activeElement?.id !== 'gdrive-client-id-input') {
+    const prevScroll = document.querySelector('.auth-card, .floating-stack')?.scrollTop || 0;
+    modals.render();
+    const cardEl = document.querySelector('.auth-card, .floating-stack');
+    if (cardEl && prevScroll > 0) cardEl.scrollTop = prevScroll;
+  }
+}
+
+async function applyRestoredContinuityPayload(payload) {
+  let mergeStats = { addedCount: 0, updatedCount: 0, totalAfter: 0 };
+  if (Array.isArray(payload?.items) && payload.items.length > 0) {
+    mergeStats = await importVaultBackup(payload);
+  }
+
+  if (Array.isArray(payload?.gpIds)) {
+    let gpAdded = 0;
+    for (const id of payload.gpIds) {
+      if (id && !savedCpIds.has(id)) {
+        savedCpIds.add(id);
+        gpAdded++;
+      }
+    }
+    if (gpAdded > 0) persistSavedCpIds(savedCpIds);
+  }
+
+  if (Array.isArray(payload?.collections) && payload.collections.length > 0) {
+    const existingCols = loadCommercialCollections();
+    const byColId = new Map(existingCols.filter((c) => c?.id).map((c) => [c.id, c]));
+    let colChanged = false;
+    for (const col of payload.collections) {
+      if (col?.id && !byColId.has(col.id)) {
+        byColId.set(col.id, col);
+        colChanged = true;
+      }
+    }
+    if (colChanged) {
+      try {
+        localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(Array.from(byColId.values())));
+      } catch {}
+    }
+  }
+
+  const vaultItems = await getAllVaultItems();
+  const nonSeed = baseCatalog.filter((it) => !it.isUserUpload && !SEED_DATA.some((s) => s.id === it.id));
+  const mergedUser = vaultItems.map((raw) => {
+    const alignedRaw = realignStoredUserItem({ ...raw, isUserUpload: true });
+    const idu = new IDU(alignedRaw);
+    idu.isUserUpload = true;
+    idu.sourceSignature = raw.sourceSignature;
+    return idu;
+  });
+  const existingIds = new Set(mergedUser.map((x) => x.id));
+  baseCatalog = [
+    ...mergedUser,
+    ...nonSeed.filter((x) => !existingIds.has(x.id))
+  ];
+  if (baseCatalog.length === 0) baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+  tiledDeskItems = buildDeskGrid(baseCatalog);
+
+  canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
+  refreshCanvas();
+  saveSessionNow();
+  enqueuePendingAiGallery();
+  if (getUfiNodeConfig().nodeUrl || serverConnected) {
+    syncGlobalUfiIndex({ silent: true }).catch(() => {});
+  }
+  return mergeStats;
+}
+
+async function linkLocalContinuityFolder() {
+  if (!isWritableDirectoryPickerSupported()) {
+    showToast('Tu navegador móvil no permite carpetas fijas; usa "Guardar indice_ad_idu.json" o el APK Android');
+    return { ok: false };
+  }
+  try {
+    const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    if (!handle) return { ok: false };
+    const perm = await ensureLocalFolderPermission(handle, { interactive: true });
+    if (!perm.granted) {
+      showToast('Se requiere permiso de escritura sobre la carpeta elegida para respaldar /JoubiPick/');
+      return { ok: false };
+    }
+    await ensureLocalFolderStructure(handle);
+    await saveContinuityDirectoryHandle(handle);
+    currentContinuityDirHandle = handle;
+    currentContinuityPermission = 'granted';
+    saveLocalContinuityConfig({ folderName: handle.name || 'JoubiPick', lastError: '' });
+    pushLocalContinuityStateToUi();
+    await syncLocalContinuityNow({ silent: false, interactive: true, includeUfiBridge: true });
+    return { ok: true };
+  } catch (err) {
+    if (err?.name === 'AbortError') return { ok: false };
+    const msg = err?.message || 'No se pudo vincular la carpeta local';
+    saveLocalContinuityConfig({ lastError: msg });
+    pushLocalContinuityStateToUi();
+    showToast(msg);
+    return { ok: false };
+  }
+}
+
+async function unlinkLocalContinuityFolder() {
+  await clearContinuityDirectoryHandle();
+  currentContinuityDirHandle = null;
+  currentContinuityPermission = 'none';
+  saveLocalContinuityConfig({ folderName: '', lastError: '' });
+  pushLocalContinuityStateToUi();
+  showToast('Carpeta local desvinculada (tus archivos permanecen intactos)');
+}
+
+async function backupOriginalToLocalContinuityInBackground(item, file) {
+  if (!item?.id || !file) return;
+  const cfg = getLocalContinuityConfig();
+  if (cfg.autoBackupOriginals === false) return;
+
+  try {
+    const nativeFs = isNativeAndroidApp() ? window.Capacitor?.Plugins?.Filesystem : null;
+    if (nativeFs?.writeFile) {
+      const natRes = await writeOriginalToNativeContinuity({ nativeFs, item, file });
+      if (natRes.ok && !natRes.skippedExisting) {
+        saveLocalContinuityConfig({
+          syncedOriginalsCount: (Number(getLocalContinuityConfig().syncedOriginalsCount) || 0) + 1,
+          lastError: ''
+        });
+        pushLocalContinuityStateToUi();
+      }
+      return;
+    }
+
+    if (!currentContinuityDirHandle) return;
+    const perm = await ensureLocalFolderPermission(currentContinuityDirHandle, { interactive: false });
+    currentContinuityPermission = perm.state;
+    if (!perm.granted) return;
+
+    const res = await writeOriginalToLocalFolder({
+      dirHandle: currentContinuityDirHandle,
+      item,
+      file
+    });
+    if (res.ok && !res.skippedExisting) {
+      saveLocalContinuityConfig({
+        syncedOriginalsCount: (Number(getLocalContinuityConfig().syncedOriginalsCount) || 0) + 1,
+        lastError: ''
+      });
+      pushLocalContinuityStateToUi();
+    }
+  } catch (err) {
+    saveLocalContinuityConfig({ lastError: err?.message || 'Error respaldando original en carpeta local' });
+    pushLocalContinuityStateToUi();
+  }
+}
+
+async function syncLocalContinuityNow({ silent = false, interactive = false, includeUfiBridge = true } = {}) {
+  const cfg = getLocalContinuityConfig();
+  const isNative = isNativeAndroidApp();
+  const nativeFs = isNative ? window.Capacitor?.Plugins?.Filesystem : null;
+
+  if (!isNative && !currentContinuityDirHandle) {
+    if (silent) return { ok: false, skipped: true };
+    const nodeIdentity = await getOrCreateLocalNodeIdentity();
+    const payload = buildCloudIndexPayload({
+      items: baseCatalog,
+      gpIds: Array.from(savedCpIds),
+      collections: loadCommercialCollections(),
+      nodeId: nodeIdentity.nodeId,
+      consent: currentConsent
+    });
+    const dl = downloadContinuityIndexFile(payload);
+    saveLocalContinuityConfig({
+      lastSyncAt: dl.updatedAt,
+      lastIndexCount: dl.count,
+      lastError: ''
+    });
+    if (includeUfiBridge && cfg.autoBridgeUfi !== false && (getUfiNodeConfig().nodeUrl || serverConnected)) {
+      await runCloudToUfiBridge({
+        items: baseCatalog,
+        ufiConfig: getUfiNodeConfig(),
+        allowRelativeEndpoint: serverConnected,
+        getNodeIdentity: getOrCreateLocalNodeIdentity,
+        buildFicha: buildPortableFicha,
+        signFicha: signPortableFicha,
+        publishFicha: publishSignedFichaToUfi,
+        saveItem: saveVaultItem
+      });
+      await syncGlobalUfiIndex({ silent: true });
+    }
+    pushLocalContinuityStateToUi();
+    showToast(`indice_ad_idu.json generado (${dl.count} UF) · Guárdalo en tu carpeta /JoubiPick/`);
+    return { ok: true, count: dl.count };
+  }
+
+  if (!isNative && currentContinuityDirHandle) {
+    const perm = await ensureLocalFolderPermission(currentContinuityDirHandle, { interactive });
+    currentContinuityPermission = perm.state;
+    if (!perm.granted) {
+      if (!silent) showToast('Autoriza el acceso a tu carpeta /JoubiPick/ para sincronizar');
+      pushLocalContinuityStateToUi();
+      return { ok: false, needsPermission: true };
+    }
+  }
+
+  setLocalContinuityBusy(true, 'Sincronizando carpeta /JoubiPick/…');
+  pushLocalContinuityStateToUi();
+  try {
+    const nodeIdentity = await getOrCreateLocalNodeIdentity();
+    const payload = buildCloudIndexPayload({
+      items: baseCatalog,
+      gpIds: Array.from(savedCpIds),
+      collections: loadCommercialCollections(),
+      nodeId: nodeIdentity.nodeId,
+      consent: currentConsent
+    });
+    const writeRes = isNative && nativeFs?.writeFile
+      ? await writeIndexToNativeContinuity({ nativeFs, payload })
+      : await writeIndexToLocalFolder({ dirHandle: currentContinuityDirHandle, payload });
+
+    saveLocalContinuityConfig({
+      folderName: isNative ? '/Pictures/Galeria JoubiPick' : (currentContinuityDirHandle?.name || cfg.folderName),
+      lastSyncAt: writeRes.updatedAt,
+      lastIndexCount: writeRes.count,
+      lastError: ''
+    });
+
+    let ufiPublished = 0;
+    const ufiCfg = getUfiNodeConfig();
+    if (includeUfiBridge && cfg.autoBridgeUfi !== false && (ufiCfg.nodeUrl || serverConnected)) {
+      const bridgeRes = await runCloudToUfiBridge({
+        items: baseCatalog,
+        ufiConfig: ufiCfg,
+        allowRelativeEndpoint: serverConnected,
+        getNodeIdentity: getOrCreateLocalNodeIdentity,
+        buildFicha: buildPortableFicha,
+        signFicha: signPortableFicha,
+        publishFicha: publishSignedFichaToUfi,
+        saveItem: saveVaultItem
+      });
+      ufiPublished = bridgeRes.published || 0;
+      await syncGlobalUfiIndex({ silent: true });
+    }
+
+    setLocalContinuityBusy(false);
+    pushLocalContinuityStateToUi();
+    if (!silent) {
+      const ufiPart = ufiPublished > 0 ? ` · +${ufiPublished} a UFI` : '';
+      showToast(`Carpeta /JoubiPick/ sincronizada (${writeRes.count} UF)${ufiPart}`);
+    }
+    return { ok: true, count: writeRes.count, ufiPublished };
+  } catch (err) {
+    const msg = err?.message || 'Error al escribir en la carpeta /JoubiPick/';
+    saveLocalContinuityConfig({ lastError: msg });
+    setLocalContinuityBusy(false);
+    pushLocalContinuityStateToUi();
+    if (!silent) showToast(msg);
+    return { ok: false, error: msg };
+  }
+}
+
+async function restoreFromLocalContinuity({ file = null } = {}) {
+  const isNative = isNativeAndroidApp();
+  const nativeFs = isNative ? window.Capacitor?.Plugins?.Filesystem : null;
+
+  setLocalContinuityBusy(true, 'Restaurando desde /JoubiPick/indice_ad_idu.json…');
+  pushLocalContinuityStateToUi();
+  try {
+    let readRes;
+    if (file) {
+      readRes = await parseContinuityIndexFile(file);
+    } else if (isNative && nativeFs?.readFile) {
+      readRes = await readIndexFromNativeContinuity({ nativeFs });
+    } else if (currentContinuityDirHandle) {
+      const perm = await ensureLocalFolderPermission(currentContinuityDirHandle, { interactive: true });
+      currentContinuityPermission = perm.state;
+      if (!perm.granted) {
+        setLocalContinuityBusy(false);
+        pushLocalContinuityStateToUi();
+        showToast('Se requiere permiso sobre la carpeta /JoubiPick/ para restaurar');
+        return { ok: false };
+      }
+      readRes = await readIndexFromLocalFolder({ dirHandle: currentContinuityDirHandle });
+    } else {
+      setLocalContinuityBusy(false);
+      pushLocalContinuityStateToUi();
+      showToast('Selecciona primero el archivo indice_ad_idu.json o vincula la carpeta');
+      return { ok: false };
+    }
+
+    if (!readRes?.ok) {
+      saveLocalContinuityConfig({ lastError: readRes?.notFound ? '' : (readRes?.error || '') });
+      setLocalContinuityBusy(false);
+      pushLocalContinuityStateToUi();
+      showToast(readRes?.error || 'No se encontró indice_ad_idu.json');
+      return { ok: false };
+    }
+
+    const mergeStats = await applyRestoredContinuityPayload(readRes.payload);
+    saveLocalContinuityConfig({
+      lastRestoreAt: new Date().toISOString(),
+      lastIndexCount: readRes.payload.items?.length || 0,
+      lastError: ''
+    });
+    setLocalContinuityBusy(false);
+    pushLocalContinuityStateToUi();
+    showToast(`Catálogo restaurado desde carpeta: +${mergeStats.addedCount} nuevas · ${mergeStats.updatedCount} actualizadas`);
+    return { ok: true, ...mergeStats };
+  } catch (err) {
+    const msg = err?.message || 'Error al restaurar indice_ad_idu.json';
+    saveLocalContinuityConfig({ lastError: msg });
+    setLocalContinuityBusy(false);
+    pushLocalContinuityStateToUi();
+    showToast(msg);
+    return { ok: false, error: msg };
+  }
+}
+
+function scheduleContinuitySync() {
+  if (isDriveSessionActive()) {
+    scheduleCloudAndUfiSync();
+  }
+  const localCfg = getLocalContinuityConfig();
+  if (localCfg.autoSyncIndex !== false && (isNativeAndroidApp() || currentContinuityDirHandle)) {
+    if (localContinuityDebounceTimer) clearTimeout(localContinuityDebounceTimer);
+    localContinuityDebounceTimer = setTimeout(() => {
+      localContinuityDebounceTimer = null;
+      syncLocalContinuityNow({
+        silent: true,
+        interactive: false,
+        includeUfiBridge: localCfg.autoBridgeUfi !== false
+      }).catch(() => {});
+    }, 4000);
+  }
 }
 
 let cloudSyncDebounceTimer = null;
@@ -3660,75 +4059,19 @@ async function restoreFromGoogleDrive() {
       return { ok: false };
     }
 
-    const payload = restRes.payload;
-    let mergeStats = { addedCount: 0, updatedCount: 0, totalAfter: 0 };
-    if (Array.isArray(payload.items) && payload.items.length > 0) {
-      mergeStats = await importVaultBackup(payload);
-    }
-
-    if (Array.isArray(payload.gpIds)) {
-      let gpAdded = 0;
-      for (const id of payload.gpIds) {
-        if (id && !savedCpIds.has(id)) {
-          savedCpIds.add(id);
-          gpAdded++;
-        }
-      }
-      if (gpAdded > 0) persistSavedCpIds(savedCpIds);
-    }
-
-    if (Array.isArray(payload.collections) && payload.collections.length > 0) {
-      const existingCols = loadCommercialCollections();
-      const byColId = new Map(existingCols.filter((c) => c?.id).map((c) => [c.id, c]));
-      let colChanged = false;
-      for (const col of payload.collections) {
-        if (col?.id && !byColId.has(col.id)) {
-          byColId.set(col.id, col);
-          colChanged = true;
-        }
-      }
-      if (colChanged) {
-        try {
-          localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(Array.from(byColId.values())));
-        } catch {}
-      }
-    }
-
-    const vaultItems = await getAllVaultItems();
-    const nonSeed = baseCatalog.filter((it) => !it.isUserUpload && !SEED_DATA.some((s) => s.id === it.id));
-    const mergedUser = vaultItems.map((raw) => {
-      const alignedRaw = realignStoredUserItem({ ...raw, isUserUpload: true });
-      const idu = new IDU(alignedRaw);
-      idu.isUserUpload = true;
-      idu.sourceSignature = raw.sourceSignature;
-      return idu;
-    });
-    const existingIds = new Set(mergedUser.map((x) => x.id));
-    baseCatalog = [
-      ...mergedUser,
-      ...nonSeed.filter((x) => !existingIds.has(x.id))
-    ];
-    if (baseCatalog.length === 0) baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
-    tiledDeskItems = buildDeskGrid(baseCatalog);
+    const mergeStats = await applyRestoredContinuityPayload(restRes.payload);
 
     saveDriveConfig({
       rootFolderId: struct.rootFolderId,
       originalsFolderId: struct.originalsFolderId,
       indexFileId: restRes.fileId,
       lastRestoreAt: new Date().toISOString(),
-      lastIndexCount: payload.items?.length || 0,
+      lastIndexCount: restRes.payload.items?.length || 0,
       lastError: ''
     });
 
     setDriveBusyState(false);
-    canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
-    refreshCanvas();
-    saveSessionNow();
     pushDriveStateToUi();
-    enqueuePendingAiGallery();
-    if (getUfiNodeConfig().nodeUrl || serverConnected) {
-      syncGlobalUfiIndex({ silent: true }).catch(() => {});
-    }
     showToast(`Restaurado desde Google Drive: +${mergeStats.addedCount} nuevas · ${mergeStats.updatedCount} actualizadas`);
     return { ok: true, ...mergeStats };
   } catch (err) {
