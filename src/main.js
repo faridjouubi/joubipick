@@ -134,6 +134,7 @@ import {
   readNewFilesFromNativeVaultFolder,
   saveFileToNativeVaultFolder,
   linkDeviceDirectory,
+  clearLinkedDirectory,
   getLinkedDirectoryStatus,
   readNewFilesFromLinkedDirectory
 } from './services/deviceVault.js';
@@ -1781,16 +1782,22 @@ const modals = new ModalManager({
   onClearUserBatch: async () => {
     aiQueue.clear();
     await clearVaultItems();
+    await clearLinkedDirectory();
+    currentLinkedDirStatus = { linked: false, name: null, permission: 'none', handle: null };
     if (serverConnected) await api.clearUserGallery();
     baseCatalog = baseCatalog.filter((it) => !it.isUserUpload);
     if (baseCatalog.length === 0) {
       baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
     }
+    lastMatchedPool = null;
+    onlyMyGallery = false;
+    onlyCollectionsMode = false;
     tiledDeskItems = buildDeskGrid(baseCatalog);
     canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
+    modals.setState({ linkedDirStatus: currentLinkedDirStatus });
     refreshCanvas();
     saveSessionNow();
-    showToast('Lote de prueba limpiado · fotos de demostración restauradas');
+    showToast('Lote limpiado · carpeta origen desvinculada (puedes subir fotos nuevas o restaurar)');
   },
   onToggleSavedCp: (iduId) => {
     if (savedCpIds.has(iduId)) {

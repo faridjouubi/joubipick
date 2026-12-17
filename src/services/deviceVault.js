@@ -362,6 +362,11 @@ export async function linkDeviceDirectory() {
   }
 }
 
+export async function clearLinkedDirectory() {
+  await idbSetMeta(LINKED_DIR_KEY, null);
+  return true;
+}
+
 export async function getLinkedDirectoryStatus() {
   const handle = await idbGetMeta(LINKED_DIR_KEY);
   if (!handle) return { linked: false, name: null, permission: 'none', handle: null };
