@@ -2552,6 +2552,10 @@ function syncCollectionBuilderUi() {
     }
   }
   syncAtlasFabVisibility();
+  modals.setState({
+    collectionBuilderActive,
+    collectionSelectedCount: collectionSelectedIds.length
+  });
 }
 
 cbCancelBtnEl?.addEventListener('click', (e) => {
@@ -2686,7 +2690,9 @@ function refreshCanvas() {
     driveSyncStatus: getDriveSyncStatus(),
     localContinuityConfig: getLocalContinuityConfig(),
     localContinuityStatus: getLocalContinuityStatusSnapshot(),
-    writableDirSupported: isWritableDirectoryPickerSupported()
+    writableDirSupported: isWritableDirectoryPickerSupported(),
+    collectionBuilderActive,
+    collectionSelectedCount: collectionSelectedIds.length
   });
   syncAtlasFabVisibility();
 }
@@ -3595,7 +3601,9 @@ function pushLocalContinuityStateToUi() {
   modals.setState({
     localContinuityConfig: getLocalContinuityConfig(),
     localContinuityStatus: getLocalContinuityStatusSnapshot(),
-    writableDirSupported: isWritableDirectoryPickerSupported()
+    writableDirSupported: isWritableDirectoryPickerSupported(),
+    collectionBuilderActive,
+    collectionSelectedCount: collectionSelectedIds.length
   });
   if (modals.activeOverlay === 'vault' && document.activeElement?.id !== 'gdrive-client-id-input') {
     const prevScroll = document.querySelector('.auth-card, .floating-stack')?.scrollTop || 0;

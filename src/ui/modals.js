@@ -72,6 +72,11 @@ import {
 import { downloadAllIntroSlidesPng } from './introPresentation.js';
 import { renderInlineIcon, renderCircularIcon, DIMENSION_META, DIMENSION_ORDER, renderDimIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
 import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../services/notificationsFeed.js';
+import {
+  isVisualGuideEnabled,
+  setVisualGuideEnabled,
+  computeActiveGuideCue
+} from '../domain/setupGuide.js';
 import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
   COLLECTION_LICENSE_LABELS,
@@ -399,6 +404,9 @@ export class ModalManager {
 
   setState(patch) {
     this.state = { ...this.state, ...patch };
+    if (typeof document !== 'undefined' && !this.activeOverlay) {
+      this.applyVisualGuideCue();
+    }
   }
 
   syncBarStates() {
@@ -434,6 +442,7 @@ export class ModalManager {
     this.floatingLayer.classList.remove('is-active');
     this.floatingLayer.innerHTML = '';
     this.syncBarStates();
+    this.applyVisualGuideCue();
   }
 
   /** Configura dinámicamente en qué partes de la app se muestra el acceso al análisis AD completo. */
@@ -524,6 +533,63 @@ export class ModalManager {
     else if (this.activeOverlay === 'collectionDetail') this.renderCollectionDetailOverlay();
     else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
     else if (this.activeOverlay === 'certificate') this.renderCertificateOverlay();
+    this.applyVisualGuideCue();
+  }
+
+  applyVisualGuideCue() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('.jp-guide-next, .jp-guide-final').forEach((el) => {
+      el.classList.remove('jp-guide-next', 'jp-guide-final');
+      delete el.dataset.guideLabel;
+    });
+
+    const aiCfg = this.state.aiConfig || {};
+    const aiSt = this.state.aiStatus || {};
+    const keyTrimmed = String(aiCfg.apiKey || '').trim();
+    const isAiReady = Boolean(aiCfg.enabled && aiCfg.approvedOnce && keyTrimmed.length >= 10);
+    const userItems = (this.state.allItems || []).filter(
+      (it) => Boolean(it?.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
+    );
+    const pendingAiCount = userItems.filter((it) => !it.sourceMetadata?.aiAnalyzedAt).length;
+
+    const cue = computeActiveGuideCue({
+      enabled: isVisualGuideEnabled(),
+      overlay: this.activeOverlay,
+      expandedBoxId: this.expandedBoxId,
+      consentAccepted: Boolean(this.state.consent?.accepted),
+      legalChecked: document.getElementById('chk-auth-legal')?.checked !== false,
+      userUploadCount: Number(this.state.userUploadCount || userItems.length || 0),
+      vaultBackupOpen: this.vaultBackupOpen,
+      vaultOAuthDriveOpen: this.vaultOAuthDriveOpen,
+      vaultCloudOpen: this.vaultCloudOpen,
+      isNativeApp: Boolean(this.state.isNativeApp),
+      writableDirSupported: Boolean(this.state.writableDirSupported),
+      localContinuityStatus: this.state.localContinuityStatus,
+      driveConfig: this.state.driveConfig,
+      driveSyncStatus: this.state.driveSyncStatus,
+      driveClientIdInput: document.getElementById('gdrive-client-id-input')?.value,
+      aiHubTab: this.aiHubTab,
+      aiConfig: aiCfg,
+      aiKeyInput: document.getElementById('aihub-key-input')?.value,
+      isAiReady,
+      pendingAiCount,
+      aiRunning: Boolean(aiSt.running),
+      upDisplayName: document.getElementById('up-display-name')?.value,
+      upContact: document.getElementById('up-contact')?.value,
+      upTermsChecked: document.getElementById('up-terms-chk')?.checked !== false,
+      hasUfiSection: Boolean(document.getElementById('ufi-node-url-inp')),
+      ufiNodeUrlInput: document.getElementById('ufi-node-url-inp')?.value,
+      ufiConnected: Boolean(this.state.ufiGlobalStats?.connected),
+      ccTitleInput: document.getElementById('cc-title-input')?.value,
+      collectionBuilderActive: Boolean(this.state.collectionBuilderActive),
+      collectionSelectedCount: Number(this.state.collectionSelectedCount || 0)
+    });
+
+    if (!cue?.targetSelector) return;
+    const targetEl = document.querySelector(cue.targetSelector);
+    if (!targetEl) return;
+    targetEl.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
+    if (cue.label) targetEl.dataset.guideLabel = cue.label;
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {
@@ -791,7 +857,7 @@ export class ModalManager {
               <div style="font-size:11px;color:#334155;">
                 ${localBusy ? `<strong>${this.escAttr(localSt.busyMessage || 'Sincronizando…')}</strong>` : `${localSyncText} · ${localOrigCount} original(es) · ${localIdxCount} UF en índice`}
               </div>
-              ${userItems.length === 0 && localIdxCount > 0 ? `<div style="font-size:11px;color:#1E3A8A;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;padding:6px 8px;line-height:1.4;">Galería local en 0 UF · Tu carpeta aún conserva <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (pulsa <strong>Restaurar desde carpeta</strong> para recuperarlas, o sube fotos nuevas y pulsa <strong>Sincronizar ahora</strong> para reemplazar el índice).</div>` : ''}
+              ${userItems.length === 0 && localIdxCount > 0 ? `<div style="font-size:11px;color:#1E3A8A;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;padding:6px 8px;line-height:1.4;">${isNative || fsaSupported ? `Galería local en 0 UF · Tu carpeta aún conserva <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (pulsa <strong>Restaurar desde carpeta</strong> para recuperarlas, o sube fotos nuevas y pulsa <strong>Sincronizar ahora</strong> para reemplazar el índice).` : `Galería local en 0 UF · Último archivo usado: <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (toca <strong>Restaurar indice_ad_idu.json</strong> para elegirlo desde Drive, o sube fotos nuevas y pulsa <strong>Guardar</strong>).`}</div>` : ''}
               ${localSt.lastError ? `<div style="font-size:11px;color:#B91C1C;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:5px 8px;">${this.escAttr(localSt.lastError)}</div>` : ''}
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${localActionButtons}
@@ -1015,6 +1081,8 @@ export class ModalManager {
       this.vaultCloudOpen = !this.vaultCloudOpen;
       this.render();
     });
+    const clientIdInp = document.getElementById('gdrive-client-id-input');
+    clientIdInp?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('btn-save-gdrive-cfg')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const clientId = String(document.getElementById('gdrive-client-id-input')?.value || '').trim();
@@ -1317,6 +1385,7 @@ export class ModalManager {
     });
 
     const keyInputEl = document.getElementById('aihub-key-input');
+    keyInputEl?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('aihub-key-eye')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!keyInputEl) return;
@@ -1333,6 +1402,7 @@ export class ModalManager {
           return;
         }
         if (keyInputEl) keyInputEl.value = cleaned;
+        this.applyVisualGuideCue();
         this.onShowToast?.(cleaned.startsWith('AIza') ? 'Clave pegada. Pulsa «Guardar y activar IA».' : 'Texto pegado. Verifica que empiece por AIza.');
       } catch {
         keyInputEl?.focus();
@@ -1570,6 +1640,7 @@ export class ModalManager {
     };
 
     keyInput?.addEventListener('input', syncKeyStatus);
+    document.getElementById('chk-auth-legal')?.addEventListener('change', () => this.applyVisualGuideCue());
 
     document.getElementById('btn-auth-toggle-key')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2107,6 +2178,7 @@ export class ModalManager {
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 'float-box-head';
+      head.dataset.menuGroup = group.id;
       head.innerHTML = `
         ${this.renderFlatIcon(group.icon || 'globe', groupIdx)}
         <span class="float-box-label">${group.label}</span>
@@ -2192,6 +2264,18 @@ export class ModalManager {
             body.appendChild(govRow);
           }
 
+          const guideOn = isVisualGuideEnabled();
+          const guideToggle = document.createElement('label');
+          guideToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-primary);margin-top:6px;cursor:pointer;';
+          guideToggle.innerHTML = `<input type="checkbox" ${guideOn ? 'checked' : ''} /><span>Guía visual paso a paso (marcos rojo / verde)</span>`;
+          guideToggle.querySelector('input')?.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            const next = setVisualGuideEnabled(Boolean(ev.target.checked));
+            this.onShowToast?.(next ? 'Guía visual paso a paso activada' : 'Guía visual paso a paso desactivada');
+            this.applyVisualGuideCue();
+          });
+          body.appendChild(guideToggle);
+
           const testToggle = document.createElement('label');
           testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:6px;cursor:pointer;';
           testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
@@ -2229,6 +2313,7 @@ export class ModalManager {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'sub-fn-btn';
+            if (fn.act) btn.dataset.menuAct = fn.act;
             if (fn.isActive) {
               btn.style.cssText = 'background:#E8F0FE;border:1px solid #0B57D0;color:#0B57D0;font-weight:700;';
             }
@@ -2351,6 +2436,7 @@ export class ModalManager {
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 'float-box-head';
+      head.dataset.menuGroup = group.id;
       head.innerHTML = `
         <span class="md-head-dot"></span>
         <span class="float-box-label">${grp.label}</span>
@@ -3870,6 +3956,7 @@ export class ModalManager {
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
 
+    document.getElementById('ufi-node-url-inp')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('ufi-sync-now-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       const nodeUrl = String(document.getElementById('ufi-node-url-inp')?.value || '').trim();
@@ -4256,6 +4343,9 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    document.getElementById('up-display-name')?.addEventListener('input', () => this.applyVisualGuideCue());
+    document.getElementById('up-contact')?.addEventListener('input', () => this.applyVisualGuideCue());
+    document.getElementById('up-terms-chk')?.addEventListener('change', () => this.applyVisualGuideCue());
     document.getElementById('up-cancel-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -4974,6 +5064,7 @@ export class ModalManager {
 
       stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+      stack.querySelector('#cc-title-input')?.addEventListener('input', () => this.applyVisualGuideCue());
       stack.querySelector('#cc-lic-select')?.addEventListener('change', (e) => {
         licenseType = e.target.value;
         const nextEcon = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });

@@ -2081,3 +2081,73 @@
   border-color: #0B57D0;
   background: #F4F8FF;
 }
+
+/* Guía visual paso a paso (Opción A · Marcos Rojo siguiente / Verde último botón) */
+@keyframes jpGuidePulseRed {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 48, 37, 0.32); }
+  50% { box-shadow: 0 0 0 5px rgba(217, 48, 37, 0.10); }
+}
+
+@keyframes jpGuidePulseGreen {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(19, 115, 51, 0.32); }
+  50% { box-shadow: 0 0 0 5px rgba(19, 115, 51, 0.10); }
+}
+
+.jp-guide-next:not(.atlas-fab):not(.md-icon-btn),
+.jp-guide-final:not(.atlas-fab):not(.md-icon-btn) {
+  position: relative;
+}
+
+.jp-guide-next {
+  border: 2.5px solid #D93025 !important;
+  overflow: visible !important;
+  animation: jpGuidePulseRed 2s ease-in-out infinite;
+}
+
+.jp-guide-final {
+  border: 2.5px solid #137333 !important;
+  overflow: visible !important;
+  animation: jpGuidePulseGreen 2s ease-in-out infinite;
+}
+
+.jp-guide-next[data-guide-label]::after,
+.jp-guide-final[data-guide-label]::after {
+  content: attr(data-guide-label);
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #FFFFFF;
+  font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.jp-guide-next[data-guide-label]::after {
+  background: #D93025;
+}
+
+.jp-guide-final[data-guide-label]::after {
+  background: #137333;
+}
+
+.atlas-fab.jp-guide-next[data-guide-label]::after,
+.md-icon-btn.jp-guide-next[data-guide-label]::after {
+  top: 50%;
+  left: calc(100% + 6px);
+  right: auto;
+  transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jp-guide-next,
+  .jp-guide-final {
+    animation: none;
+  }
+}

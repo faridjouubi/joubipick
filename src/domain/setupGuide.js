@@ -1,0 +1,218 @@
+/**
+ * Motor de Guía Visual Paso a Paso (Opción A · Automática inteligente con micro-etiquetas).
+ * - Rojo sólido (#D93025): siguiente paso intermedio o de arranque.
+ * - Verde sólido (#137333): último botón que completa el flujo actual.
+ * - Foco único: a lo sumo 1 elemento resaltado por pantalla según estado real.
+ */
+
+export const VISUAL_GUIDE_STORAGE_KEY = 'joubipick_visual_guide_enabled_v1';
+
+export function isVisualGuideEnabled() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(VISUAL_GUIDE_STORAGE_KEY);
+      if (raw === '0' || raw === 'false') return false;
+    }
+  } catch {}
+  return true;
+}
+
+export function setVisualGuideEnabled(enabled) {
+  const val = Boolean(enabled);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(VISUAL_GUIDE_STORAGE_KEY, val ? '1' : '0');
+    }
+  } catch {}
+  return val;
+}
+
+/**
+ * Calcula qué único botón/campo debe enmarcarse según el overlay activo y el estado real.
+ * Devuelve `{ targetSelector, tone: 'next' | 'final', label, flow } | null`.
+ */
+export function computeActiveGuideCue(ctx = {}) {
+  if (ctx.enabled === false) return null;
+
+  const overlay = ctx.overlay || null;
+  const userUploadCount = Number(ctx.userUploadCount || 0);
+  const consentAccepted = Boolean(ctx.consentAccepted);
+
+  // 1. Autorizaciones iniciales
+  if (overlay === 'auth') {
+    if (!consentAccepted) {
+      if (ctx.legalChecked === false) {
+        return { targetSelector: '#chk-auth-legal', tone: 'next', label: 'Paso 1/2', flow: 'auth' };
+      }
+      return { targetSelector: '#btn-auth-approve', tone: 'final', label: 'Finalizar', flow: 'auth' };
+    }
+    if (userUploadCount === 0) {
+      return { targetSelector: '#btn-auth-upload', tone: 'final', label: 'Subir foto', flow: 'auth' };
+    }
+    return null;
+  }
+
+  // 2. Mi Galería JoubiPick, Cámara y Respaldo en nube / cambio de equipo
+  if (overlay === 'vault') {
+    const localSt = ctx.localContinuityStatus || {};
+    const localSyncAt = localSt.lastSyncAt || null;
+    const driveSt = ctx.driveSyncStatus || {};
+    const driveCfg = ctx.driveConfig || {};
+    const driveConnected = Boolean(driveSt.connected);
+    const driveSyncAt = driveSt.lastSyncAt || null;
+
+    if (ctx.vaultBackupOpen) {
+      if (ctx.vaultOAuthDriveOpen) {
+        const clientId = String(ctx.driveClientIdInput ?? driveCfg.clientId ?? driveSt.clientId ?? '').trim();
+        if (!driveConnected) {
+          if (!ctx.vaultCloudOpen && !clientId) {
+            return { targetSelector: '#vault-toggle-gdrive-cfg', tone: 'next', label: 'Paso 1/3', flow: 'gdrive' };
+          }
+          if (!clientId) {
+            return { targetSelector: '#gdrive-client-id-input', tone: 'next', label: 'Paso 2/3', flow: 'gdrive' };
+          }
+          if (ctx.vaultCloudOpen && clientId !== String(driveCfg.clientId || '').trim()) {
+            return { targetSelector: '#btn-save-gdrive-cfg', tone: 'next', label: 'Paso 3/3', flow: 'gdrive' };
+          }
+          return { targetSelector: '#vault-gdrive-connect-btn', tone: 'final', label: 'Conectar', flow: 'gdrive' };
+        }
+        if (!driveSyncAt) {
+          return { targetSelector: '#vault-gdrive-sync-btn', tone: 'final', label: 'Finalizar', flow: 'gdrive' };
+        }
+        return null;
+      }
+
+      const mode = localSt.mode || (ctx.isNativeApp ? 'capacitor-android' : (ctx.writableDirSupported ? 'fsa-folder' : 'mobile-file'));
+      const lastIdxCount = Number(localSt.lastIndexCount || 0);
+
+      if (mode === 'capacitor-android') {
+        if (!localSyncAt || (userUploadCount > 0 && lastIdxCount !== userUploadCount)) {
+          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+        }
+        return null;
+      }
+
+      if (mode === 'fsa-folder') {
+        if (!localSt.ready) {
+          return { targetSelector: '#vault-local-link-btn', tone: 'next', label: 'Paso 1/2', flow: 'continuity' };
+        }
+        if (userUploadCount === 0 && lastIdxCount > 0) {
+          return { targetSelector: '#vault-local-restore-btn', tone: 'final', label: 'Restaurar', flow: 'continuity' };
+        }
+        if (localSt.needsPermission || !localSyncAt || (userUploadCount > 0 && lastIdxCount !== userUploadCount)) {
+          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+        }
+        return null;
+      }
+
+      // Navegador móvil web / Brave (modo archivo portátil)
+      if (userUploadCount === 0) {
+        if (!localSt.lastRestoreAt) {
+          return { targetSelector: '#vault-local-mobile-restore-btn', tone: 'final', label: 'Restaurar', flow: 'continuity' };
+        }
+        return null;
+      }
+      if (!localSyncAt || lastIdxCount !== userUploadCount) {
+        return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+      }
+      return null;
+    }
+
+    if (userUploadCount === 0) {
+      return { targetSelector: '#vault-add-files-btn', tone: 'final', label: 'Subir foto', flow: 'vault' };
+    }
+    if (!localSyncAt && !driveSyncAt && !localSt.lastRestoreAt) {
+      return { targetSelector: '#vault-toggle-backup-panel', tone: 'next', label: 'Paso 1/2', flow: 'continuity' };
+    }
+    return null;
+  }
+
+  // 3. Centro Joubi AI (Gemini Vision gratuita)
+  if (overlay === 'aiHub') {
+    const isAiReady = Boolean(ctx.isAiReady);
+    const pendingAiCount = Number(ctx.pendingAiCount || 0);
+    if (!isAiReady) {
+      if (ctx.aiHubTab !== 'engine') {
+        return { targetSelector: '[data-aihub-tab="engine"]', tone: 'next', label: 'Paso 1/3', flow: 'ai' };
+      }
+      const keyVal = String(ctx.aiKeyInput ?? ctx.aiConfig?.apiKey ?? '').trim();
+      if (!keyVal.startsWith('AIza') || keyVal.length < 20) {
+        return { targetSelector: '#aihub-key-input', tone: 'next', label: 'Paso 2/3', flow: 'ai' };
+      }
+      return { targetSelector: '#aihub-key-save', tone: 'final', label: 'Finalizar', flow: 'ai' };
+    }
+    if (pendingAiCount > 0 && !ctx.aiRunning) {
+      return { targetSelector: '#aihub-queue-action-btn', tone: 'final', label: 'Analizar', flow: 'ai' };
+    }
+    return null;
+  }
+
+  // 4. Verificación / Cambio de Perfil PI -> PE -> PP
+  if (overlay === 'profileUpgrade') {
+    const nameLen = String(ctx.upDisplayName || '').trim().length;
+    const contactLen = String(ctx.upContact || '').trim().length;
+    if (nameLen < 2) {
+      return { targetSelector: '#up-display-name', tone: 'next', label: 'Paso 1/3', flow: 'profile' };
+    }
+    if (contactLen < 4) {
+      return { targetSelector: '#up-contact', tone: 'next', label: 'Paso 2/3', flow: 'profile' };
+    }
+    if (ctx.upTermsChecked === false) {
+      return { targetSelector: '#up-terms-chk', tone: 'next', label: 'Paso 3/3', flow: 'profile' };
+    }
+    return { targetSelector: '#up-confirm-btn', tone: 'final', label: 'Finalizar', flow: 'profile' };
+  }
+
+  // 5. Conexión al Nodo Global UFI (Módulo Comercial · solo PP)
+  if (overlay === 'commercial') {
+    if (ctx.hasUfiSection && !ctx.ufiConnected) {
+      const urlVal = String(ctx.ufiNodeUrlInput || '').trim();
+      if (!/^https?:\/\/.+/i.test(urlVal)) {
+        return { targetSelector: '#ufi-node-url-inp', tone: 'next', label: 'Paso 1/2', flow: 'ufi' };
+      }
+      return { targetSelector: '#ufi-sync-now-btn', tone: 'final', label: 'Finalizar', flow: 'ufi' };
+    }
+    return null;
+  }
+
+  // 6. Creación de Colección Comercial CP / CC (PP)
+  if (overlay === 'collectionCreate') {
+    const titleLen = String(ctx.ccTitleInput || '').trim().length;
+    if (titleLen < 3) {
+      return { targetSelector: '#cc-title-input', tone: 'next', label: 'Paso 1/2', flow: 'collection' };
+    }
+    return { targetSelector: '#cc-publish-submit', tone: 'final', label: 'Finalizar', flow: 'collection' };
+  }
+
+  // 7. Menú principal superior izquierdo
+  if (overlay === 'menu') {
+    if (!consentAccepted) {
+      if (ctx.expandedBoxId !== 'principal') {
+        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: 'Paso 1/2', flow: 'auth' };
+      }
+      return { targetSelector: '[data-menu-act="openAuth"]', tone: 'next', label: 'Paso 2/2', flow: 'auth' };
+    }
+    if (userUploadCount === 0) {
+      if (ctx.expandedBoxId !== 'principal') {
+        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: 'Paso 1/2', flow: 'vault' };
+      }
+      return { targetSelector: '[data-menu-act="openVault"]', tone: 'next', label: 'Paso 2/2', flow: 'vault' };
+    }
+    return null;
+  }
+
+  // 8. Lienzo / Mosaico principal
+  if (!overlay) {
+    if (ctx.collectionBuilderActive && Number(ctx.collectionSelectedCount || 0) >= 2) {
+      return { targetSelector: '#cb-publish-btn', tone: 'next', label: 'Siguiente', flow: 'collection' };
+    }
+    if (!consentAccepted) {
+      return { targetSelector: '#btn-top-back', tone: 'next', label: 'Paso 1', flow: 'auth' };
+    }
+    if (userUploadCount === 0) {
+      return { targetSelector: '#camera-fab', tone: 'next', label: 'Subir', flow: 'vault' };
+    }
+  }
+
+  return null;
+}
