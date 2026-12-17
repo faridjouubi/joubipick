@@ -278,5 +278,36 @@ test('Colecciones guía con 6/8 imágenes semilla, limpieza automática de huér
 
   // filterExportableUserCollections excluye las guías semilla del respaldo del usuario
   assert.deepEqual(filterExportableUserCollections(synced, ['UF-USER-1']), []);
+
+  // Colección histórica "carros (Vendida)" creada sobre semillas también se limpia al reconciliar con seedIds
+  const legacyCarrosId = 'CC-PP-CARROS99';
+  const prevCols = JSON.parse(globalThis.localStorage.getItem('joubipick_commercial_collections_v1'));
+  prevCols.push({
+    id: legacyCarrosId,
+    kind: 'CC',
+    title: 'carros',
+    status: 'sold',
+    iduIds: [SEED_DATA[0].id, SEED_DATA[2].id]
+  });
+  globalThis.localStorage.setItem('joubipick_commercial_collections_v1', JSON.stringify(prevCols));
+
+  const pruneSoldSeed = pruneOrphanCommercialCollections(seedIds, { seedIds });
+  assert.deepEqual(pruneSoldSeed.removedCollectionIds, [legacyCarrosId]);
+
+  // clearAllNonGuide: true elimina incluso colecciones activas del usuario conservando las 2 guías
+  const activeCol2 = createCommercialCollection({
+    title: 'Lote activo a limpiar',
+    items: [
+      { id: 'UF-USER-3', isUserUpload: true, vfUsd: 8, singularity: 0.5 },
+      { id: 'UF-USER-4', isUserUpload: true, vfUsd: 9, singularity: 0.5 }
+    ]
+  });
+  assert.equal(activeCol2.ok, true);
+  const clearAllRes = pruneOrphanCommercialCollections(new Set([...seedIds, 'UF-USER-3', 'UF-USER-4']), { clearAllNonGuide: true });
+  assert.deepEqual(clearAllRes.removedCollectionIds, [activeCol2.collection.id]);
+  const finalCols = loadCommercialCollections();
+  assert.equal(finalCols.length, 2);
+  assert.ok(finalCols.every((c) => c.isSeedGuide === true));
+
   delete globalThis.localStorage;
 });

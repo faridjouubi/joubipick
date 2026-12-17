@@ -1804,13 +1804,20 @@ const modals = new ModalManager({
     if (baseCatalog.length === 0) {
       baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
     }
-    reconcileCollectionsAndGuides();
-    lastMatchedPool = null;
+    textQuery = '';
+    selectedTerms = [];
+    selectedGeo = '';
+    selectedLocation = null;
+    dateFilter = { ...DEFAULT_DATE_FILTER };
     onlyMyGallery = false;
     onlyCollectionsMode = false;
+    sharedCpSpec = null;
+    focusedCollectionId = null;
+    lastMatchedPool = null;
+    reconcileCollectionsAndGuides({ clearAllNonGuide: true });
     tiledDeskItems = buildDeskGrid(baseCatalog);
     canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
-    modals.setState({ linkedDirStatus: currentLinkedDirStatus });
+    modals.setState({ linkedDirStatus: currentLinkedDirStatus, selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
     refreshCanvas();
     saveSessionNow();
     showToast('Lote limpiado · carpeta origen desvinculada (puedes subir fotos nuevas o restaurar)');
@@ -3538,7 +3545,7 @@ function syncBillboardSlides() {
     ...getSearchTokens(textQuery),
     ...selectedTerms
   ];
-  const sampleItems = (lastMatchedPool.length > 0 ? lastMatchedPool : baseCatalog).slice(0, 6);
+  const sampleItems = (Array.isArray(lastMatchedPool) && lastMatchedPool.length > 0 ? lastMatchedPool : baseCatalog).slice(0, 6);
   for (const it of sampleItems) {
     for (const t of (it.tags || []).slice(0, 5)) {
       const w = typeof t === 'string' ? t : t?.termino;
@@ -3560,11 +3567,14 @@ function syncBillboardSlides() {
   });
 }
 
-function reconcileCollectionsAndGuides() {
+function reconcileCollectionsAndGuides({ clearAllNonGuide = false } = {}) {
   const validIds = new Set(baseCatalog.map((it) => it?.id).filter(Boolean));
-  pruneOrphanCommercialCollections(validIds);
+  pruneOrphanCommercialCollections(validIds, {
+    clearAllNonGuide,
+    seedIds: SEED_DATA.map((s) => s.id)
+  });
   syncSeedGuideCollections(baseCatalog);
-  if (uiComponentsReady) {
+  if (uiComponentsReady && typeof canvas !== 'undefined') {
     syncBillboardSlides();
   }
 }

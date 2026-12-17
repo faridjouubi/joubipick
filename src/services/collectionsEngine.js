@@ -1088,8 +1088,9 @@ export function syncSeedGuideCollections(catalogItems = [], nowMs = Date.now()) 
  * Elimina automáticamente colecciones no-guía cuyas UF fueron borradas (huérfanas),
  * junto con sus slides en la Valla y sus notificaciones asociadas.
  */
-export function pruneOrphanCommercialCollections(validIduIds = []) {
+export function pruneOrphanCommercialCollections(validIduIds = [], { clearAllNonGuide = false, seedIds = [] } = {}) {
   const validSet = validIduIds instanceof Set ? validIduIds : new Set(Array.from(validIduIds || []).filter(Boolean));
+  const seedSet = seedIds instanceof Set ? seedIds : new Set(Array.from(seedIds || []).filter(Boolean));
   const current = readJsonStorage(COLLECTIONS_STORAGE_KEY, []);
   const list = Array.isArray(current) ? current : [];
   const kept = [];
@@ -1101,9 +1102,18 @@ export function pruneOrphanCommercialCollections(validIduIds = []) {
       kept.push(col);
       continue;
     }
+    if (clearAllNonGuide) {
+      removedIds.add(col.id);
+      continue;
+    }
     const colIds = Array.isArray(col.iduIds) ? col.iduIds : [];
     const stillHasAnyUf = colIds.some((id) => validSet.has(id));
-    if (stillHasAnyUf) {
+    const isSoldOrExpiredSeedDemo =
+      col.status !== 'active' &&
+      seedSet.size > 0 &&
+      colIds.length > 0 &&
+      colIds.every((id) => seedSet.has(id));
+    if (stillHasAnyUf && !isSoldOrExpiredSeedDemo) {
       kept.push(col);
     } else {
       removedIds.add(col.id);
