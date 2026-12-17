@@ -901,3 +901,237 @@ export function completeCollectionSale(
 
   return { ok: true, collection: col, settlement: col.settlement };
 }
+
+export const SEED_GUIDE_COLLECTION_IDS = Object.freeze(['CC-GUIA-CLASICOS', 'CC-GUIA-LOGISTICA']);
+
+const SEED_GUIDE_SPECS = Object.freeze([
+  {
+    id: 'CC-GUIA-CLASICOS',
+    title: 'Clásicos sobre Ruedas · Guía CC',
+    description: 'Ejemplo guía de Colección Colectiva (CC) multiautor con piso protegido gradiente y regateo ±10%.',
+    iduIds: ['idu-c10-1976', 'idu-charger-marron', 'idu-sedan-verde'],
+    promoteInBillboard: true
+  },
+  {
+    id: 'CC-GUIA-LOGISTICA',
+    title: 'Infraestructura y Logística · Guía CC',
+    description: 'Ejemplo guía de conjunto comercial en Valla UFI con negociación libre oferta y demanda.',
+    iduIds: ['idu-camion-blanco', 'idu-grua-puerto', 'idu-remolque-azul'],
+    promoteInBillboard: true
+  }
+]);
+
+/**
+ * Construye las 2 colecciones guía CC usando 6 de las 8 UF semilla (dejando 2 libres para práctica y eventos).
+ */
+export function buildSeedGuideCollections(catalogItems = [], nowMs = Date.now()) {
+  const byId = new Map();
+  for (const it of Array.isArray(catalogItems) ? catalogItems : []) {
+    if (it?.id && !byId.has(it.id)) byId.set(it.id, it);
+  }
+
+  const built = [];
+  for (const spec of SEED_GUIDE_SPECS) {
+    const groupItems = spec.iduIds.map((id) => byId.get(id)).filter(Boolean);
+    if (groupItems.length < spec.iduIds.length) continue;
+
+    const econ = computeCollectionEconomics(groupItems, {
+      licenseType: 'exclusiva',
+      sponsorOwnerKey: 'self:guide',
+      curatorFeePct: 0
+    });
+    const kwCounts = new Map();
+    for (const it of groupItems) {
+      for (const raw of Array.isArray(it.tags) ? it.tags : []) {
+        const t = (typeof raw === 'string' ? raw : raw?.termino || raw?.term || '').trim().toLowerCase();
+        if (t) kwCounts.set(t, (kwCounts.get(t) || 0) + 1);
+      }
+    }
+    const topKeywords = Array.from(kwCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([t]) => t);
+
+    built.push({
+      id: spec.id,
+      isSeedGuide: true,
+      kind: econ.kind,
+      isOwnGalleryOnly: false,
+      hasThirdPartyItems: econ.hasThirdPartyItems,
+      sponsorId: 'GUIDE',
+      sponsorName: 'Guía JoubiPick · C.I.P.',
+      sponsorOwnerKey: 'self:guide',
+      title: spec.title,
+      description: spec.description,
+      licenseType: 'exclusiva',
+      iduIds: groupItems.map((it) => it.id),
+      itemSnapshots: groupItems.map((it) => ({
+        id: it.id,
+        title: it.title || it.id,
+        ownerKey: resolveItemOwnerKey(it),
+        vfUsd: resolveItemVfUsd(it),
+        singularity: resolveItemSingularity(it),
+        thumbnailUrl: it.thumbnailUrl || it.mediaUrl || ''
+      })),
+      authorKeys: econ.ownerKeys,
+      topKeywords,
+      durationDays: 30,
+      createdAtMs: nowMs,
+      createdAtIso: new Date(nowMs).toISOString(),
+      expiresAtMs: nowMs + 30 * 86400000,
+      expiresAtIso: new Date(nowMs + 30 * 86400000).toISOString(),
+      status: 'active',
+      referenceTotalUsd: econ.referenceTotalUsd,
+      currentPriceUsd: econ.referenceTotalUsd,
+      avgSingularity: econ.avgSingularity,
+      floorPct: econ.floorPct,
+      protectedFloorUsd: econ.protectedFloorUsd,
+      curatorFeePct: 0,
+      promoteInBillboard: Boolean(spec.promoteInBillboard),
+      negotiation: {
+        pendingOffer: null,
+        rounds: [
+          {
+            actor: 'Guía JoubiPick · C.I.P.',
+            role: 'GUÍA',
+            action: 'publicacion_guia',
+            amountUsd: econ.referenceTotalUsd,
+            atIso: new Date(nowMs).toISOString()
+          }
+        ]
+      },
+      settlement: null
+    });
+  }
+  return built;
+}
+
+function removeBillboardSlidesForCollectionIds(colIdSet) {
+  if (!colIdSet || colIdSet.size === 0 || typeof localStorage === 'undefined') return 0;
+  try {
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+    if (!Array.isArray(raw) || raw.length === 0) return 0;
+    const next = raw.filter((c) => {
+      if (!c) return false;
+      if (c.collectionId && colIdSet.has(c.collectionId)) return false;
+      const slideId = String(c.id || '');
+      if (slideId.startsWith('valla_') && colIdSet.has(slideId.slice(6))) return false;
+      return true;
+    });
+    const removed = raw.length - next.length;
+    if (removed > 0) {
+      localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(next));
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+function removeNotificationsForCollectionIds(colIdSet) {
+  if (!colIdSet || colIdSet.size === 0) return 0;
+  const raw = readJsonStorage(COLLECTION_NOTIFS_KEY, []);
+  if (!Array.isArray(raw) || raw.length === 0) return 0;
+  const next = raw.filter((n) => !n || !colIdSet.has(n.collectionId));
+  const removed = raw.length - next.length;
+  if (removed > 0) {
+    writeJsonStorage(COLLECTION_NOTIFS_KEY, next);
+  }
+  return removed;
+}
+
+/**
+ * Sincroniza las colecciones guía (con las imágenes semilla disponibles en el catálogo)
+ * preservando las colecciones propias del usuario y retirando guías cuyas UF no estén cargadas.
+ */
+export function syncSeedGuideCollections(catalogItems = [], nowMs = Date.now()) {
+  const validIds = new Set((Array.isArray(catalogItems) ? catalogItems : []).map((it) => it?.id).filter(Boolean));
+  const current = loadCommercialCollections(nowMs);
+  const generated = buildSeedGuideCollections(catalogItems, nowMs);
+  const generatedById = new Map(generated.map((g) => [g.id, g]));
+
+  let changed = false;
+  const next = [];
+  const removedGuideIds = new Set();
+
+  for (const col of current) {
+    if (!col?.id) continue;
+    if (col.isSeedGuide) {
+      const hasAllSeedUfs = Array.isArray(col.iduIds) && col.iduIds.every((id) => validIds.has(id));
+      if (!hasAllSeedUfs || !generatedById.has(col.id)) {
+        removedGuideIds.add(col.id);
+        changed = true;
+        continue;
+      }
+    }
+    next.push(col);
+  }
+
+  for (const guide of generated) {
+    if (!next.some((c) => c.id === guide.id)) {
+      next.push(guide);
+      changed = true;
+    }
+  }
+
+  if (removedGuideIds.size > 0) {
+    removeBillboardSlidesForCollectionIds(removedGuideIds);
+    removeNotificationsForCollectionIds(removedGuideIds);
+  }
+  if (changed) {
+    saveAllCollections(next);
+  }
+  return next;
+}
+
+/**
+ * Elimina automáticamente colecciones no-guía cuyas UF fueron borradas (huérfanas),
+ * junto con sus slides en la Valla y sus notificaciones asociadas.
+ */
+export function pruneOrphanCommercialCollections(validIduIds = []) {
+  const validSet = validIduIds instanceof Set ? validIduIds : new Set(Array.from(validIduIds || []).filter(Boolean));
+  const current = readJsonStorage(COLLECTIONS_STORAGE_KEY, []);
+  const list = Array.isArray(current) ? current : [];
+  const kept = [];
+  const removedIds = new Set();
+
+  for (const col of list) {
+    if (!col?.id) continue;
+    if (col.isSeedGuide) {
+      kept.push(col);
+      continue;
+    }
+    const colIds = Array.isArray(col.iduIds) ? col.iduIds : [];
+    const stillHasAnyUf = colIds.some((id) => validSet.has(id));
+    if (stillHasAnyUf) {
+      kept.push(col);
+    } else {
+      removedIds.add(col.id);
+    }
+  }
+
+  if (removedIds.size > 0) {
+    saveAllCollections(kept);
+  }
+  const removedSlidesCount = removeBillboardSlidesForCollectionIds(removedIds);
+  const removedNotifsCount = removeNotificationsForCollectionIds(removedIds);
+
+  return {
+    removedCollectionIds: Array.from(removedIds),
+    removedSlidesCount,
+    removedNotifsCount,
+    remainingCount: kept.length
+  };
+}
+
+/**
+ * Filtra colecciones exportables al respaldo de usuario (excluye guías semilla y huérfanas).
+ */
+export function filterExportableUserCollections(collections = [], validUserIduIds = []) {
+  const userSet = validUserIduIds instanceof Set ? validUserIduIds : new Set(Array.from(validUserIduIds || []).filter(Boolean));
+  return (Array.isArray(collections) ? collections : []).filter((col) => {
+    if (!col?.id || col.isSeedGuide) return false;
+    const ids = Array.isArray(col.iduIds) ? col.iduIds : [];
+    return ids.some((id) => userSet.has(id));
+  });
+}

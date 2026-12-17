@@ -39,6 +39,8 @@ test('Notificaciones y Novedades diferencian por perfil y el contador baja a 0 a
     assert.ok(piFeed.notifications.some((n) => n.id === 'notif-pi-upgrade-hint'));
 
     // Al marcar todo leído, totalUnread llega a 0 (oculta #notif-fab)
+    assert.ok(piFeed.notifications.every((n) => n.isExample === true));
+    assert.ok(piFeed.catalogEvents.filter((e) => e.id.startsWith('evt-')).every((e) => e.isExample === true));
     markNotificationsRead([...piFeed.notifications.map((x) => x.id), ...piFeed.news.map((x) => x.id)]);
     const afterRead = buildNotificationsAndNewsFeed({ profile: 'PI', governanceRole: GOVERNANCE_ROLES.USER });
     assert.equal(afterRead.totalUnread, 0);

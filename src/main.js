@@ -67,7 +67,10 @@ import {
   evaluateCollectionEligibility,
   sortPoolForCollectionBuilder,
   computeCollectionEconomics,
-  buildActiveCollectionIndex
+  buildActiveCollectionIndex,
+  syncSeedGuideCollections,
+  pruneOrphanCommercialCollections,
+  filterExportableUserCollections
 } from './services/collectionsEngine.js';
 import {
   getDriveConfig,
@@ -1801,6 +1804,7 @@ const modals = new ModalManager({
     if (baseCatalog.length === 0) {
       baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
     }
+    reconcileCollectionsAndGuides();
     lastMatchedPool = null;
     onlyMyGallery = false;
     onlyCollectionsMode = false;
@@ -3108,6 +3112,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   }
 
   if (vaultClearEpoch !== myEpoch) return;
+  if (addedCount > 0) reconcileCollectionsAndGuides();
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
   enqueuePendingAiGallery();
@@ -3402,6 +3407,7 @@ async function bootstrap() {
 
   baseCatalog = mergedRaw.map((raw) => new IDU(raw));
   pruneSavedCpIds();
+  reconcileCollectionsAndGuides();
 
   // Todo archivo en Galeria JoubiPick integra automáticamente la GP (y GFU/UFI según visibilidad)
   let gpUpdated = false;
@@ -3554,6 +3560,15 @@ function syncBillboardSlides() {
   });
 }
 
+function reconcileCollectionsAndGuides() {
+  const validIds = new Set(baseCatalog.map((it) => it?.id).filter(Boolean));
+  pruneOrphanCommercialCollections(validIds);
+  syncSeedGuideCollections(baseCatalog);
+  if (uiComponentsReady) {
+    syncBillboardSlides();
+  }
+}
+
 let localContinuityDebounceTimer = null;
 
 function getLocalContinuityStatusSnapshot() {
@@ -3629,6 +3644,7 @@ async function applyRestoredContinuityPayload(payload) {
     ...nonSeed.filter((x) => !existingIds.has(x.id))
   ];
   if (baseCatalog.length === 0) baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+  reconcileCollectionsAndGuides();
   tiledDeskItems = buildDeskGrid(baseCatalog);
 
   canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
@@ -3734,7 +3750,10 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     const payload = buildCloudIndexPayload({
       items: baseCatalog,
       gpIds: Array.from(savedCpIds),
-      collections: loadCommercialCollections(),
+      collections: filterExportableUserCollections(
+        loadCommercialCollections(),
+        baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
+      ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent
     });
@@ -3779,7 +3798,10 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     const payload = buildCloudIndexPayload({
       items: baseCatalog,
       gpIds: Array.from(savedCpIds),
-      collections: loadCommercialCollections(),
+      collections: filterExportableUserCollections(
+        loadCommercialCollections(),
+        baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
+      ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent
     });
@@ -4005,7 +4027,10 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
     const payload = buildCloudIndexPayload({
       items: baseCatalog,
       gpIds: Array.from(savedCpIds),
-      collections: loadCommercialCollections(),
+      collections: filterExportableUserCollections(
+        loadCommercialCollections(),
+        baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
+      ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent
     });

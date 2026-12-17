@@ -245,6 +245,7 @@ export class ModalManager {
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
+    this.vaultBackupOpen = false;
     this.vaultCloudOpen = false;
     this.vaultLocalCloudCfgOpen = false;
     this.vaultOAuthDriveOpen = false;
@@ -615,23 +616,26 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="auth-card">
         <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · ${userItems.length} UF propia(s)</span></span></div>
-        <div class="auth-title">Carpeta Galeria JoubiPick y Cámara</div>
+        <div class="auth-title">Mi Galería JoubiPick y Cámara</div>
         <div class="auth-lead">
-          Selecciona una carpeta del dispositivo o captura con tu cámara. Todas las imágenes (AD) pasan automáticamente
-          al análisis ponderado dimensional (<strong>IDU</strong> y ficha <strong>6D</strong>) en <strong>Galeria JoubiPick</strong>.
+          Elige fotos de tu dispositivo o toma una captura directa. Todas las imágenes pasan automáticamente al análisis <strong>IDU</strong> y ficha <strong>6D</strong>.
         </div>
 
         <div class="vault-grid-actions">
-          <button type="button" class="sub-fn-btn primary-md" id="vault-add-folder-btn"><span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta</span></span></button>
-          <button type="button" class="sub-fn-btn tonal-md" id="vault-add-files-btn"><span class="jp-btn-ic">${this.ic('image')}<span>Elegir foto(s)</span></span></button>
+          <button type="button" class="sub-fn-btn primary-md" id="vault-add-files-btn"><span class="jp-btn-ic">${this.ic('image')}<span>Elegir foto(s)</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn"><span class="jp-btn-ic">${this.ic('camera')}<span>Usar cámara</span></span></button>
         </div>
 
-        <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn" style="justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>Usar cámara</span></span></button>
-
-        <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
-          <span class="jp-btn-ic">${this.ic(this.state.isNativeApp || this.state.linkedDirStatus?.linked || !this.state.dirPickerSupported ? 'sync' : 'link')}<span>${this.state.isNativeApp ? 'Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? 'Vincular carpeta fija (auto al entrar)' : 'Sincronizar lote (omite duplicados)'))}</span></span>
+        <button type="button" class="sub-fn-btn" id="vault-add-folder-btn">
+          <span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta de fotos</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
+
+        <div style="font-size:11px;color:#5F6368;line-height:1.35;padding:0 2px;">
+          ${this.state.isNativeApp
+            ? 'Automático en Android: JoubiPick crea y gestiona /Pictures/Galeria JoubiPick/ por ti.'
+            : 'Sin configuración previa: tus fotos se resguardan automáticamente en la bóveda del navegador.'}
+        </div>
 
         <button type="button" class="sub-fn-btn" id="vault-geo-btn">
           <span class="jp-btn-ic">${this.ic('pin')}<span>${this.state.geoStatus?.status === 'granted' ? 'Ubicación GPS relativa activa' : (this.state.geoStatus?.status === 'insecure_http' ? 'GPS requiere HTTPS/APK · Fijar ubicación en mapa' : 'Activar ubicación GPS / mapa')}</span></span>
@@ -666,6 +670,30 @@ export class ModalManager {
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
+        ${(() => {
+          const localStPeek = this.state.localContinuityStatus || {};
+          const backupPill = this.state.isNativeApp
+            ? 'APK auto'
+            : (localStPeek.ready && localStPeek.folderName
+              ? `Vinculada: ${localStPeek.folderName}`
+              : (this.state.driveSyncStatus?.connected ? 'Drive conectado' : 'Opcional'));
+          return `
+            <button type="button" class="sub-fn-btn" id="vault-toggle-backup-panel">
+              <span class="jp-btn-ic">${this.ic('cloud')}<span>Respaldo en nube y cambio de equipo</span></span>
+              <span style="display:flex;align-items:center;gap:6px;">
+                <span style="background:#F1F3F4;color:#475569;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;">${this.escAttr(backupPill)}</span>
+                <span style="color:var(--md-primary);font-weight:700;">${this.vaultBackupOpen ? '▴' : '▾'}</span>
+              </span>
+            </button>
+          `;
+        })()}
+
+        ${this.vaultBackupOpen ? `
+          <div style="display:flex;flex-direction:column;gap:8px;padding-top:2px;">
+            <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
+              <span class="jp-btn-ic">${this.ic(this.state.isNativeApp || this.state.linkedDirStatus?.linked || !this.state.dirPickerSupported ? 'sync' : 'link')}<span>${this.state.isNativeApp ? 'Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? 'Vincular carpeta origen fija' : 'Sincronizar lote (omite duplicados)'))}</span></span>
+              <span style="color:var(--md-primary);font-weight:700;">›</span>
+            </button>
         ${(() => {
           const localCfg = this.state.localContinuityConfig || {};
           const localSt = this.state.localContinuityStatus || {};
@@ -846,6 +874,8 @@ export class ModalManager {
             </div>
           `;
         })()}
+          </div>
+        ` : ''}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           ${(() => {
@@ -922,6 +952,11 @@ export class ModalManager {
     document.getElementById('vault-open-aihub-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openAiHub('ad');
+    });
+    document.getElementById('vault-toggle-backup-panel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.vaultBackupOpen = !this.vaultBackupOpen;
+      this.render();
     });
     document.getElementById('vault-toggle-local-cloud-cfg')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2928,7 +2963,10 @@ export class ModalManager {
             <div style="flex:1;min-width:0;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                 <span style="font-size:0.64rem;font-weight:700;color:${r.accent || '#0B57D0'};">${this.escAttr(r.category)}</span>
-                ${r.unread ? `<span style="width:7px;height:7px;border-radius:50%;background:#D93025;flex-shrink:0;" title="Sin leer"></span>` : ''}
+                <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
+                  ${r.isExample ? `<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:1px 6px;font-size:0.58rem;font-weight:700;">Ejemplo UFI</span>` : ''}
+                  ${r.unread ? `<span style="width:7px;height:7px;border-radius:50%;background:#D93025;flex-shrink:0;" title="Sin leer"></span>` : ''}
+                </span>
               </div>
               <div style="font-size:0.76rem;font-weight:700;color:var(--md-text-primary);line-height:1.25;margin-top:2px;">${this.escAttr(r.title)}</div>
               ${r.scope ? `<div style="font-size:0.64rem;color:var(--md-text-secondary);margin-top:2px;">${this.escAttr(r.scope)}</div>` : ''}
@@ -4721,6 +4759,7 @@ export class ModalManager {
             <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
               <span class="col-pill ${kindBadge}">${col.kind} · ${col.iduIds?.length || 0} UF</span>
               <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">${statusText}</span>
+              ${col.isSeedGuide ? '<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">Ejemplo UFI</span>' : ''}
               <strong style="font-size:0.70rem;color:#0B57D0;">$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong>
               ${hasOffer ? '<span class="col-pill is-expired">Oferta activa</span>' : ''}
             </div>
@@ -5058,8 +5097,11 @@ export class ModalManager {
       <div class="auth-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
           <span class="col-pill ${col.kind === 'CC' ? 'is-cc' : 'is-cp'}">${col.kind === 'CC' ? 'CC Colectiva' : (col.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero')} · ${this.escAttr(col.id)}</span>
-          <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">
-            ${col.status === 'sold' ? 'Vendida' : (col.status === 'expired' ? 'Vencida' : `${daysLeft} días restantes`)}
+          <span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">
+            ${col.isSeedGuide ? '<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">Ejemplo UFI</span>' : ''}
+            <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">
+              ${col.status === 'sold' ? 'Vendida' : (col.status === 'expired' ? 'Vencida' : `${daysLeft} días restantes`)}
+            </span>
           </span>
         </div>
 

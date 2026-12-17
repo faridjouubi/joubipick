@@ -50,6 +50,7 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     {
       id: 'evt-concurso-arquitectura',
       kind: 'Concurso',
+      isExample: true,
       title: 'Concurso Arquitectura y Luz Natural 2026',
       region: 'Global · Latinoamérica y Europa',
       keywords: 'arquitectura, edificio, luz, ventana, calle',
@@ -60,6 +61,7 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     {
       id: 'evt-mision-agua',
       kind: 'Misión',
+      isExample: true,
       title: 'Misión Fotográfica: Fuentes de Agua y Humedales',
       region: 'América · Cuencas y Costas',
       keywords: 'agua, rio, lago, laguna, mar, playa, costa',
@@ -70,6 +72,7 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     {
       id: 'evt-investigacion-clima',
       kind: 'Investigación',
+      isExample: true,
       title: 'Investigación Ciudadana: Biodiversidad y Clima Urbano',
       region: 'Global · Universidades aliadas',
       keywords: 'arbol, bosque, planta, cielo, nube, ciudad, naturaleza',
@@ -80,6 +83,7 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     {
       id: 'evt-evento-patrimonio',
       kind: 'Evento',
+      isExample: true,
       title: 'Encuentro Global de Patrimonio y Vida Cotidiana',
       region: 'Global · Ciudades históricas',
       keywords: 'cultura, plaza, tradicion, familia, cafe, reunion',
@@ -163,6 +167,7 @@ export function buildNotificationsAndNewsFeed({
   // 1. NOTIFICACIONES PERSONALES (filtradas según perfil PI / PE / PP / ADMIN / AUDITOR)
   notifications.push({
     id: 'notif-mission-invite-agua',
+    isExample: true,
     category: 'Invitación directa · Misión',
     title: 'Invitación a Misión con recompensa (150 JPK)',
     body: 'Te invitaron a aportar fotografías con GPS propio a la misión "Fuentes de Agua y Humedales".',
@@ -175,6 +180,7 @@ export function buildNotificationsAndNewsFeed({
 
   notifications.push({
     id: 'notif-collab-cc-invite',
+    isExample: true,
     category: 'Agrupación colaborativa (CC)',
     title: 'Invitación a colección colaborativa regional',
     body: 'Únete a la agrupación colaborativa de documentación urbana y patrimonio en el Atlas.',
@@ -187,6 +193,7 @@ export function buildNotificationsAndNewsFeed({
 
   notifications.push({
     id: 'notif-contest-closing-arq',
+    isExample: true,
     category: 'Cierre próximo de concurso',
     title: 'Quedan 5 días · Concurso Arquitectura y Luz',
     body: 'Tu participación puede sumar en / Técnica y + Artística antes del cierre de evaluación.',
@@ -200,6 +207,7 @@ export function buildNotificationsAndNewsFeed({
   if (normProfile === 'PE' || normProfile === 'PP') {
     notifications.push({
       id: 'notif-ad-purchase-req',
+      isExample: true,
       category: 'Compra / Venta UF · AD',
       title: 'Solicitud de licencia comercial disponible',
       body: 'Tienes habilitada la recepción de pagos directos USDT/USDC y seguimiento de licencias en el Módulo Comercial.',
@@ -211,6 +219,7 @@ export function buildNotificationsAndNewsFeed({
 
     notifications.push({
       id: 'notif-payment-status',
+      isExample: true,
       category: 'Aviso de pagos (JPK / USDT)',
       title: 'Liquidación directa sin reparto fijo activa',
       body: 'Revisa tu saldo, operaciones en curso e histórico de pagos en 1 JPK = 1 USDT = 1 USDC.',
@@ -222,6 +231,7 @@ export function buildNotificationsAndNewsFeed({
   } else {
     notifications.push({
       id: 'notif-pi-upgrade-hint',
+      isExample: true,
       category: 'Compra / Venta UF',
       title: 'Compra JPK o verifica tu perfil a PE para cobrar',
       body: 'Como PI puedes adquirir licencias en el UFI. Verifica tu perfil a PE para recibir pagos y crear convocatorias.',
@@ -292,6 +302,7 @@ export function buildNotificationsAndNewsFeed({
       : 'Libre oferta';
     news.push({
       id: `news-col-${col.id}`,
+      isExample: Boolean(col.isSeedGuide),
       category: `Novedad · ${col.kind === 'CC' ? 'Colección Colectiva' : 'Colección Personal'}`,
       scope: `${col.iduIds?.length || 0} UF · ${floorNote}`,
       title: col.title,
@@ -311,6 +322,7 @@ export function buildNotificationsAndNewsFeed({
       : (ev.region || 'Pública global');
     news.push({
       id: `news-${ev.id}`,
+      isExample: Boolean(ev.isExample),
       category: `Novedad · ${ev.kind}`,
       scope: `${ev.region || 'Global'} · ${scopeLabel}`,
       title: ev.title,

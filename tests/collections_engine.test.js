@@ -12,8 +12,15 @@ import {
   loadCommercialCollections,
   buildActiveCollectionIndex,
   getCollectionNotifications,
-  clearCollectionNotifications
+  clearCollectionNotifications,
+  SEED_GUIDE_COLLECTION_IDS,
+  buildSeedGuideCollections,
+  syncSeedGuideCollections,
+  pruneOrphanCommercialCollections,
+  filterExportableUserCollections
 } from '../src/services/collectionsEngine.js';
+import { SEED_DATA } from '../src/domain/seed.js';
+import { EVENTS_CONFIG_KEY } from '../src/services/billboardEngine.js';
 import { buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
 import { evaluateFeatureAccess } from '../src/domain/profileAccess.js';
 
@@ -227,4 +234,49 @@ test('buildActiveCollectionIndex indexa UFs de colecciones activas y omite vendi
   assert.equal(idx.get('UF-2').currentPriceUsd, 45);
   assert.equal(idx.has('UF-3'), false);
   assert.equal(idx.has('UF-4'), false);
+});
+
+test('Colecciones guía con 6/8 imágenes semilla, limpieza automática de huérfanos y exclusión en exportación', () => {
+  globalThis.localStorage = createMemoryStorage();
+  const guides = buildSeedGuideCollections(SEED_DATA);
+  assert.equal(guides.length, 2);
+  assert.deepEqual(guides.map((g) => g.id), [...SEED_GUIDE_COLLECTION_IDS]);
+  assert.ok(guides.every((g) => g.isSeedGuide === true && g.kind === 'CC' && g.iduIds.length === 3));
+
+  // Crea una colección real del usuario con valla y notificación, luego borra sus UFs
+  const userColRes = createCommercialCollection({
+    title: 'Lote temporal de prueba',
+    items: [
+      { id: 'UF-USER-1', isUserUpload: true, vfUsd: 10, singularity: 0.4 },
+      { id: 'UF-USER-2', isUserUpload: true, vfUsd: 12, singularity: 0.6 }
+    ],
+    promoteInBillboard: true
+  });
+  assert.equal(userColRes.ok, true);
+  const colId = userColRes.collection.id;
+
+  // Evento ajeno a colecciones debe conservarse tras la poda
+  const slidesBefore = JSON.parse(globalThis.localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+  slidesBefore.push({ id: 'evt-manual-keep', kind: 'Evento', title: 'Evento vigente' });
+  globalThis.localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(slidesBefore));
+
+  // Poda pasando solo las 8 semillas (las UF del usuario fueron borradas)
+  const seedIds = new Set(SEED_DATA.map((s) => s.id));
+  const pruneRes = pruneOrphanCommercialCollections(seedIds);
+  assert.deepEqual(pruneRes.removedCollectionIds, [colId]);
+  assert.equal(pruneRes.removedSlidesCount, 1);
+  assert.ok(pruneRes.removedNotifsCount >= 1);
+
+  const synced = syncSeedGuideCollections(SEED_DATA);
+  assert.equal(synced.length, 2);
+  assert.ok(!synced.some((c) => c.id === colId));
+
+  // El evento manual no relacionado permanece en Valla
+  const slidesAfter = JSON.parse(globalThis.localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+  assert.ok(slidesAfter.some((s) => s.id === 'evt-manual-keep'));
+  assert.ok(!slidesAfter.some((s) => s.collectionId === colId));
+
+  // filterExportableUserCollections excluye las guías semilla del respaldo del usuario
+  assert.deepEqual(filterExportableUserCollections(synced, ['UF-USER-1']), []);
+  delete globalThis.localStorage;
 });
