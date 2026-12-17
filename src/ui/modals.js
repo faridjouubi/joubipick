@@ -763,6 +763,7 @@ export class ModalManager {
               <div style="font-size:11px;color:#334155;">
                 ${localBusy ? `<strong>${this.escAttr(localSt.busyMessage || 'Sincronizando…')}</strong>` : `${localSyncText} · ${localOrigCount} original(es) · ${localIdxCount} UF en índice`}
               </div>
+              ${userItems.length === 0 && localIdxCount > 0 ? `<div style="font-size:11px;color:#1E3A8A;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;padding:6px 8px;line-height:1.4;">Galería local en 0 UF · Tu carpeta aún conserva <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (pulsa <strong>Restaurar desde carpeta</strong> para recuperarlas, o sube fotos nuevas y pulsa <strong>Sincronizar ahora</strong> para reemplazar el índice).</div>` : ''}
               ${localSt.lastError ? `<div style="font-size:11px;color:#B91C1C;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:5px 8px;">${this.escAttr(localSt.lastError)}</div>` : ''}
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${localActionButtons}

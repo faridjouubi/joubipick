@@ -207,4 +207,25 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
     assert.equal(stFsa.mode, 'fsa-folder');
     assert.equal(stFsa.needsPermission, true);
   });
+
+  it('writeIndexToLocalFolder y readIndexFromLocalFolder soportan reinicio limpio con 0 UF', async () => {
+    const rootDir = createMemoryDirHandle('CleanReset_JoubiPick');
+    const emptyPayload = buildCloudIndexPayload({
+      nodeId: 'NODE-EMPTY',
+      gpIds: [],
+      collections: [],
+      items: []
+    });
+    assert.equal(emptyPayload.count, 0);
+    assert.deepEqual(emptyPayload.items, []);
+
+    const wZero = await writeIndexToLocalFolder({ dirHandle: rootDir, payload: emptyPayload });
+    assert.equal(wZero.ok, true);
+    assert.equal(wZero.count, 0);
+
+    const rZero = await readIndexFromLocalFolder({ dirHandle: rootDir });
+    assert.equal(rZero.ok, true);
+    assert.equal(rZero.payload.count, 0);
+    assert.deepEqual(rZero.payload.items, []);
+  });
 });

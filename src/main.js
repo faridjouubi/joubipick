@@ -292,6 +292,7 @@ let currentGeoStatus = null;
 let currentLinkedDirStatus = null;
 let currentContinuityDirHandle = null;
 let currentContinuityPermission = 'none';
+let vaultClearEpoch = 0;
 let lastMatchedPool = null;
 let lastSelectedMosaicItem = null;
 let uiComponentsReady = false;
@@ -1038,6 +1039,7 @@ function scheduleAiCanvasRefresh() {
 
 const aiQueue = new AiVisionQueue({
   onItemAnalyzed: async (targetItem, aiRes) => {
+    const myEpoch = vaultClearEpoch;
     const idx = baseCatalog.findIndex((it) => it.id === targetItem.id);
     if (idx === -1) return;
     const item = baseCatalog[idx];
@@ -1163,6 +1165,7 @@ const aiQueue = new AiVisionQueue({
     });
     updated.isUserUpload = true;
     updated.sourceSignature = item.sourceSignature;
+    if (vaultClearEpoch !== myEpoch) return;
     baseCatalog[idx] = updated;
     await saveVaultItem(updated);
     scheduleContinuitySync();
@@ -1780,9 +1783,18 @@ const modals = new ModalManager({
     return badIds.length;
   },
   onClearUserBatch: async () => {
+    vaultClearEpoch++;
+    clearTimeout(aiRefreshTimer);
+    aiRefreshTimer = null;
+    clearTimeout(localContinuityDebounceTimer);
+    localContinuityDebounceTimer = null;
+    clearTimeout(cloudSyncDebounceTimer);
+    cloudSyncDebounceTimer = null;
     aiQueue.clear();
     await clearVaultItems();
     await clearLinkedDirectory();
+    savedCpIds.clear();
+    persistSavedCpIds(savedCpIds);
     currentLinkedDirStatus = { linked: false, name: null, permission: 'none', handle: null };
     if (serverConnected) await api.clearUserGallery();
     baseCatalog = baseCatalog.filter((it) => !it.isUserUpload);
@@ -2823,6 +2835,7 @@ document.getElementById('btn-bottom-home')?.addEventListener('click', resetHomeV
 // Subida desde carpetas o captura directa desde cámara -> análisis IDU/6D y bóveda Galeria JoubiPick
 async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (!files.length) return;
+  const myEpoch = vaultClearEpoch;
   const cfg = currentCameraConfig || (await getCameraConfig());
   const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
   const newFiles = files.filter((file) => {
@@ -2841,6 +2854,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   let skippedUnreadableCount = 0;
 
   for (const file of newFiles) {
+    if (vaultClearEpoch !== myEpoch) return;
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
     const metaInfo = parseMediaFilenameMetadata(file.name);
@@ -3070,6 +3084,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     newItem.perceptualHash = perceptualHash;
     newItem.burstGroupId = burstGroupId;
 
+    if (vaultClearEpoch !== myEpoch) return;
     await saveVaultItem(newItem);
     backupOriginalFileToDriveInBackground(newItem, file).catch(() => {});
     backupOriginalToLocalContinuityInBackground(newItem, file).catch(() => {});
@@ -3092,6 +3107,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     addedCount++;
   }
 
+  if (vaultClearEpoch !== myEpoch) return;
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
   enqueuePendingAiGallery();
@@ -3104,6 +3120,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   const totalUserCount = baseCatalog.filter(
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   ).length;
+  const needsContinuityPermNote = addedCount > 0 && currentContinuityDirHandle && currentContinuityPermission !== 'granted'
+    ? ' · Pulsa "Sincronizar ahora" en /JoubiPick/ para respaldar originales HD'
+    : '';
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
     pendingEventParticipation = null;
@@ -3112,7 +3131,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0)) {
     showToast(`Sin duplicados: ${identicalCount} copia(s) idéntica(s) y ${derivativeCount} derivada(s) agrupadas bajo su IDU original`);
   } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0) {
-    showToast('1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias');
+    showToast(`1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias${needsContinuityPermNote}`);
   } else {
     const extras = [];
     if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
@@ -3120,7 +3139,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
     if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
-    showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}`);
+    showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}${needsContinuityPermNote}`);
   }
 }
 
@@ -3149,6 +3168,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function reevaluateLegacyItems() {
+  const myEpoch = vaultClearEpoch;
   const needTech = baseCatalog.filter(
     (it) => (it.isUserUpload && (it.technicalBreakdown?.calibrationVersion !== 'v3.9' || !it.sourceMetadata || !it.compositionMetrics)) && (it.thumbnailUrl || it.mediaUrl)
   );
@@ -3159,6 +3179,7 @@ async function reevaluateLegacyItems() {
   let changed = false;
   let processed = 0;
   for (const item of needTech) {
+    if (vaultClearEpoch !== myEpoch) return;
     const src = item.thumbnailUrl || item.mediaUrl;
     const prevBd = item.technicalBreakdown || {};
     const techRes = await new Promise((resolve) => {
@@ -3236,6 +3257,7 @@ async function reevaluateLegacyItems() {
       if (srv.success && srv.item) {
         const idx = baseCatalog.findIndex((x) => x.id === item.id);
         if (idx !== -1) {
+          if (vaultClearEpoch !== myEpoch) return;
           baseCatalog[idx] = new IDU({
             ...srv.item,
             thumbnailUrl: item.thumbnailUrl,
@@ -3269,6 +3291,7 @@ async function reevaluateLegacyItems() {
         compositionMetrics: techRes.compositionMetrics,
         atomicTagsByDimension
       });
+      if (vaultClearEpoch !== myEpoch) return;
       baseCatalog[idx] = new IDU(recalculated);
       await saveVaultItem(baseCatalog[idx]);
       changed = true;
@@ -3283,6 +3306,7 @@ async function reevaluateLegacyItems() {
     });
     const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
     for (const item of needGeo) {
+      if (vaultClearEpoch !== myEpoch) return;
       if (serverConnected) {
         const srv = await api.updateIduRelativeGeo(item.id, resolvedGeo, geoTerms);
         if (srv.success && srv.item) {
@@ -3307,6 +3331,7 @@ async function reevaluateLegacyItems() {
         const extra = geoTerms
           .filter((t) => !existingTags.some((e) => (typeof e === 'string' ? e : e.termino) === t))
           .map((termino) => ({ termino, peso: 0.72 }));
+        if (vaultClearEpoch !== myEpoch) return;
         baseCatalog[idx] = new IDU({
           ...baseCatalog[idx],
           geografia: resolvedGeo,
@@ -3486,14 +3511,10 @@ async function bootstrap() {
   syncBillboardSlides();
   syncGlobalUfiIndex({ silent: true });
 
-  // Auto-sincronizar carpeta nativa /Pictures/Galeria JoubiPick (APK) o carpeta web vinculada al entrar
-  const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
-  if (isNativeAndroidApp() && currentCameraConfig?.watchNativeFolders !== false) {
+  // Auto-sincronizar únicamente carpeta nativa Android si ya existe galería previa (evita reimportar lotes recién borrados)
+  if (isNativeAndroidApp() && currentCameraConfig?.watchNativeFolders !== false && vaultItems.length > 0) {
+    const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
     readNewFilesFromNativeVaultFolder(existingSigs).then((scan) => {
-      if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
-    });
-  } else if (currentLinkedDirStatus?.linked && currentLinkedDirStatus.permission === 'granted') {
-    readNewFilesFromLinkedDirectory(existingSigs, { interactive: false }).then((scan) => {
       if (scan.files.length > 0) ingestDeviceFiles(scan.files, { fromCamera: false });
     });
   }
@@ -3762,6 +3783,17 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent
     });
+    if (!silent && payload.count === 0 && Number(cfg.lastIndexCount || 0) > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      const proceedZero = window.confirm(
+        `Tu galería local tiene 0 UF y tu respaldo anterior en /JoubiPick/ conserva ${cfg.lastIndexCount} UF. ¿Deseas actualizar indice_ad_idu.json a 0 UF para iniciar un lote limpio?`
+      );
+      if (!proceedZero) {
+        setLocalContinuityBusy(false);
+        pushLocalContinuityStateToUi();
+        showToast('Sincronización cancelada · respaldo previo conservado');
+        return { ok: false, cancelled: true };
+      }
+    }
     const writeRes = isNative && nativeFs?.writeFile
       ? await writeIndexToNativeContinuity({ nativeFs, payload })
       : await writeIndexToLocalFolder({ dirHandle: currentContinuityDirHandle, payload });
