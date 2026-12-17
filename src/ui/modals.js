@@ -538,10 +538,6 @@ export class ModalManager {
 
   applyVisualGuideCue() {
     if (typeof document === 'undefined') return;
-    document.querySelectorAll('.jp-guide-next, .jp-guide-final').forEach((el) => {
-      el.classList.remove('jp-guide-next', 'jp-guide-final');
-      delete el.dataset.guideLabel;
-    });
 
     const aiCfg = this.state.aiConfig || {};
     const aiSt = this.state.aiStatus || {};
@@ -585,11 +581,60 @@ export class ModalManager {
       collectionSelectedCount: Number(this.state.collectionSelectedCount || 0)
     });
 
-    if (!cue?.targetSelector) return;
-    const targetEl = document.querySelector(cue.targetSelector);
-    if (!targetEl) return;
-    targetEl.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
-    if (cue.label) targetEl.dataset.guideLabel = cue.label;
+    const rawTarget = cue?.targetSelector ? document.querySelector(cue.targetSelector) : null;
+    const isCheckbox = rawTarget?.tagName === 'INPUT' && rawTarget.type === 'checkbox';
+    const visualTarget = isCheckbox ? (rawTarget.closest('label') || rawTarget) : rawTarget;
+    const sig = cue ? `${cue.targetSelector}|${cue.tone}|${cue.label || ''}|${cue.flow || ''}` : null;
+
+    if (
+      visualTarget &&
+      visualTarget === this._activeGuideEl &&
+      sig === this._activeGuideSig &&
+      document.contains(visualTarget) &&
+      (visualTarget.tagName !== 'INPUT' || !cue?.label || Boolean(visualTarget.parentElement?.querySelector('.jp-guide-input-pill')))
+    ) {
+      return;
+    }
+
+    document.querySelectorAll('.jp-guide-next, .jp-guide-final').forEach((el) => {
+      el.classList.remove('jp-guide-next', 'jp-guide-final');
+      delete el.dataset.guideLabel;
+    });
+    document.querySelectorAll('.jp-guide-input-pill').forEach((el) => el.remove());
+    document.querySelectorAll('.jp-guide-input-host').forEach((el) => el.classList.remove('jp-guide-input-host'));
+
+    if (!visualTarget) {
+      this._activeGuideEl = null;
+      this._activeGuideSig = null;
+      return;
+    }
+
+    this._activeGuideEl = visualTarget;
+    this._activeGuideSig = sig;
+    visualTarget.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
+
+    if (visualTarget.tagName === 'INPUT') {
+      if (cue.label) {
+        const parentEl = visualTarget.parentElement;
+        if (parentEl) {
+          parentEl.classList.add('jp-guide-input-host');
+          const pill = document.createElement('span');
+          pill.className = `jp-guide-input-pill ${cue.tone === 'final' ? 'is-final' : 'is-next'}`;
+          pill.setAttribute('aria-hidden', 'true');
+          pill.textContent = cue.label;
+          if (visualTarget.offsetParent === parentEl) {
+            pill.style.top = `${Math.max(-9, visualTarget.offsetTop - 9)}px`;
+            pill.style.right = `${Math.max(8, parentEl.clientWidth - (visualTarget.offsetLeft + visualTarget.offsetWidth) + 10)}px`;
+          } else {
+            pill.style.top = '-9px';
+            pill.style.right = '10px';
+          }
+          parentEl.appendChild(pill);
+        }
+      }
+    } else if (cue.label) {
+      visualTarget.dataset.guideLabel = cue.label;
+    }
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {

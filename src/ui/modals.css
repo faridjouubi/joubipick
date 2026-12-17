@@ -2137,6 +2137,39 @@
   background: #137333;
 }
 
+.jp-guide-input-host {
+  position: relative;
+}
+
+.jp-guide-input-pill {
+  position: absolute;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #FFFFFF;
+  font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.jp-guide-input-pill.is-next {
+  background: #D93025;
+}
+
+.jp-guide-input-pill.is-final {
+  background: #137333;
+}
+
+label.jp-guide-next,
+label.jp-guide-final {
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+
 .atlas-fab.jp-guide-next[data-guide-label]::after,
 .md-icon-btn.jp-guide-next[data-guide-label]::after {
   top: 50%;
