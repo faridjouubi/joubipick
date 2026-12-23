@@ -79,10 +79,15 @@ export async function getOrCreateLocalNodeIdentity() {
   return generateNodeKeyPair();
 }
 
-export const PORTABLE_FICHA_METADATA_VERSION = 2;
+import { detectContainsPeople, DIFFUSION_SCOPES } from '../domain/ufiPrivacyPolicy.js';
 
-function pickSafeSourceMetadata(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+export const PORTABLE_FICHA_METADATA_VERSION = 3;
+
+function pickSafeSourceMetadata(raw, item = null) {
+  if (!raw || typeof raw !== 'object') {
+    if (item && detectContainsPeople(item)) return { containsPeople: true };
+    return null;
+  }
   const out = {};
   const strKeys = ['capturedOrIngestedDate', 'exifDateTimeOriginal', 'dateOrigin', 'aiAnalyzedAt', 'aiModel', 'aiDescription', 'mediaType', 'sourceChannel'];
   for (const k of strKeys) {
@@ -100,6 +105,7 @@ function pickSafeSourceMetadata(raw) {
     out.englishTags = raw.englishTags.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 40)).slice(0, 30);
   }
   if (raw.containsMinor === true) out.containsMinor = true;
+  if (raw.containsPeople === true || (item && detectContainsPeople(item))) out.containsPeople = true;
   if (raw.isSensitiveDocument === true) out.isSensitiveDocument = true;
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -108,7 +114,10 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
   const vf = Number(item?.vfUsd ?? item?.jpk ?? item?.priceUSDT ?? 0);
   const exclusiveLocked = Boolean(item?.exclusiveLocked || item?.hasPriorNonExclusiveSale || item?.exclusiveSold);
   const rawLic = item?.licenses || {};
-  const safeSourceMeta = pickSafeSourceMetadata(item?.sourceMetadata);
+  const safeSourceMeta = pickSafeSourceMetadata(item?.sourceMetadata, item);
+  const opond = Number(item?.dimensions?.control ?? item?.dimensions?.opond ?? item?.dimensions?.otra ?? 0);
+  const omegaVal = Number(item?.omega ?? 0);
+  const isAvailable = item?.available !== false && opond <= 0.5 && omegaVal > 0 && !safeSourceMeta?.isSensitiveDocument;
 
   return {
     schema: 'joubipick-ficha-v2',
@@ -132,11 +141,15 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
       ? { ...item.technicalBreakdown }
       : null,
     dimensions: item?.dimensions || {},
-    omega: Number(item?.omega ?? 0),
+    omega: omegaVal,
+    available: isAvailable,
     jpk: Number((item?.jpk ?? vf).toFixed(4)),
     vfUsd: Number(vf.toFixed(4)),
     parity: '1 JPK = 1 USDT = 1 USDC',
     exclusiveLocked,
+    diffusionSettings: {
+      visibilityScope: item?.diffusionSettings?.visibilityScope || DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY
+    },
     licenses: {
       contemplativa: {
         available: !item?.exclusiveSold,

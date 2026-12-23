@@ -74,8 +74,15 @@ import {
   getActivePolicy,
   buildPolicyDownloadJson,
   normalizePublicJwk,
-  computeKeyId
+  computeKeyId,
+  getPolicyParam
 } from '../domain/ownerGovernance.js';
+import {
+  DIFFUSION_SCOPES,
+  getUserDiffusionScope,
+  setUserDiffusionScope,
+  evaluateUfiPublicationEligibility
+} from '../domain/ufiPrivacyPolicy.js';
 import {
   TRANSFER_POLICIES,
   POLICY_LABELS,
@@ -2340,6 +2347,30 @@ export class ModalManager {
           });
           body.appendChild(ownerGovBtn);
 
+          const shieldKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+          const curScope = getUserDiffusionScope();
+          const scopeWrap = document.createElement('div');
+          scopeWrap.style.cssText = 'margin-top:6px;display:flex;flex-direction:column;gap:3px;';
+          scopeWrap.innerHTML = `
+            <label for="cfg-diffusion-scope" style="font-size:0.67rem;font-weight:600;color:var(--md-text-secondary);">Visibilidad de fotos con personas (UFI)</label>
+            <select id="cfg-diffusion-scope" class="auth-key-input" style="font-size:0.70rem;padding:6px 8px;">
+              <option value="${DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY}" ${curScope === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY ? 'selected' : ''}>Proteger en mi ciudad (${shieldKm} km · recomendado)</option>
+              <option value="${DIFFUSION_SCOPES.LOCAL_COMMERCIAL}" ${curScope === DIFFUSION_SCOPES.LOCAL_COMMERCIAL ? 'selected' : ''}>Permitir difusión local (eventos / comercio)</option>
+              <option value="${DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY}" ${curScope === DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY ? 'selected' : ''}>Solo mi galería (no publicar personas)</option>
+            </select>
+          `;
+          scopeWrap.querySelector('#cfg-diffusion-scope')?.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            const saved = setUserDiffusionScope(ev.target.value);
+            const msg = saved === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY
+              ? `Escudo local activo (${shieldKm} km): fotos con personas ocultas en tu ciudad`
+              : (saved === DIFFUSION_SCOPES.LOCAL_COMMERCIAL
+                ? 'Difusión local habilitada para tus fotos con personas'
+                : 'Fotos con personas reservadas solo en tu galería local');
+            this.onShowToast?.(msg);
+          });
+          body.appendChild(scopeWrap);
+
           const guideOn = isVisualGuideEnabled();
           const guideToggle = document.createElement('label');
           guideToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-primary);margin-top:6px;cursor:pointer;';
@@ -3454,7 +3485,21 @@ export class ModalManager {
         </div>
       ` : ''}
 
-      ${isAvailable && !reservingCollection ? (() => {
+      ${(() => {
+        const elig = evaluateUfiPublicationEligibility(item, {
+          blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
+          shieldRadiusKm: Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50),
+          userDiffusionScope: item.isUserUpload ? getUserDiffusionScope() : undefined
+        });
+        const privacyCard = (!elig.eligible || elig.reason === 'ok_out_of_locality') ? `
+          <div style="font-size:0.69rem;background:${elig.bannerBg};border:1px solid ${elig.bannerBorder};border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.36;color:${elig.bannerText};display:flex;align-items:flex-start;gap:6px;">
+            <span style="flex-shrink:0;margin-top:1px;">${this.ic(elig.eligible ? 'shield' : 'lock', { size: 13 })}</span>
+            <div><span style="display:inline-block;background:${elig.bannerBorder};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(elig.badgeLabel)}</span>${this.escAttr(elig.message)}</div>
+          </div>` : '';
+        if (reservingCollection) return privacyCard;
+        if (!isAvailable || !elig.eligible) {
+          return `${privacyCard}<div class="jp-status-blocked">${!isAvailable ? 'UF no disponible (&amp; bloqueado · Privada)' : this.escAttr(elig.badgeLabel)}</div>`;
+        }
         const vfVal = Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0);
         const exclLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold || lic.total?.available === false);
         const totalPrice = Number(lic.total?.priceUsd || vfVal);
@@ -3463,6 +3508,7 @@ export class ModalManager {
         const qTier = classifyImageQualityTier(item);
         const warnMeta = getNonPhotoWarningMeta(item);
         return `
+        ${privacyCard}
         <div style="font-size:0.70rem;background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:var(--md-text-primary);">
           <span style="display:inline-block;background:${qTier.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${qTier.tier}</span>
           <strong>Uso sugerido:</strong> ${this.escAttr(qTier.usage)}.
@@ -3489,7 +3535,7 @@ export class ModalManager {
           </button>
         </div>
       `;
-      })() : (reservingCollection ? '' : `<div class="jp-status-blocked">UF no disponible (&amp; bloqueado)</div>`)}
+      })()}
       ${this.renderFichaVisualFooter(item)}
       ${this.renderCardNavBar(item)}
     `;
@@ -5031,6 +5077,20 @@ export class ModalManager {
           ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}${evidenceList ? `<div style="margin-top:2px;font-size:0.65rem;opacity:0.88;">Evidencia: <code>${this.escAttr(evidenceList)}</code></div>` : ''}</div></div>` : ''}`;
           })()}
           ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
+          ${(() => {
+            const elig = evaluateUfiPublicationEligibility(item, {
+              blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
+              shieldRadiusKm: Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50),
+              userDiffusionScope: item.isUserUpload ? getUserDiffusionScope() : undefined
+            });
+            return `<div style="background:${elig.bannerBg};color:${elig.bannerText};border:1px solid ${elig.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.69rem;line-height:1.35;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">
+                <span style="display:inline-block;background:${elig.bannerBorder};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(elig.badgeLabel)}</span>
+                <span>Personas: <strong>${elig.containsPeople ? 'Sí' : 'No'}</strong> · Menores: <strong>${elig.containsMinor ? 'Sí' : 'No'}</strong> · Doc. sensible: <strong>${elig.isSensitiveDoc ? 'Sí' : 'No'}</strong></span>
+              </div>
+              <div>${this.escAttr(elig.message)}</div>
+            </div>`;
+          })()}
         </div>
 
         <div class="ad-section">

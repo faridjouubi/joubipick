@@ -5,6 +5,8 @@
  */
 import { verifyPortableFicha } from './signedFicha.js';
 import { classifyDuplicateOrBurst } from './identity.js';
+import { evaluateUfiPublicationEligibility } from '../domain/ufiPrivacyPolicy.js';
+import { getPolicyParam } from '../domain/ownerGovernance.js';
 
 const UFI_CFG_KEY = 'joubipick_ufi_node_config_v1';
 const MAX_THUMB_DATAURL_CHARS = 75000;
@@ -76,6 +78,12 @@ export async function validateSignedFichaForUfi(signedFicha) {
   if (!sigCheck.valid) {
     return { ok: false, reason: sigCheck.reason || 'firma_invalida' };
   }
+  const elig = evaluateUfiPublicationEligibility(signedFicha, {
+    blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+  });
+  if (!elig.eligible) {
+    return { ok: false, reason: elig.reason };
+  }
   return { ok: true, reason: 'ok' };
 }
 
@@ -108,10 +116,16 @@ export async function publishSignedFichaToUfi(signedFicha, nodeUrl = '') {
  * Consulta el índice global UFI, verifica criptográficamente cada ficha recibida
  * y descarta cualquiera que haya sido alterada o viole `geoExact: null`.
  */
-export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250 } = {}) {
+export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250, viewerNodeId = '', radiusKm } = {}) {
   const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  const resolvedRadius = radiusKm !== undefined && radiusKm !== null
+    ? Math.max(0, Number(radiusKm) || 0)
+    : Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
   try {
-    const res = await fetch(`${base}/api/ufi/feed?limit=${encodeURIComponent(limit)}`);
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (viewerNodeId) qs.set('viewerNodeId', String(viewerNodeId));
+    qs.set('radiusKm', String(resolvedRadius));
+    const res = await fetch(`${base}/api/ufi/feed?${qs.toString()}`);
     if (!res.ok) return { connected: false, items: [], uniqueNodes: 0, totalGlobalAd: 0 };
     const data = await res.json();
     if (!data?.success || !Array.isArray(data.items)) {
@@ -135,6 +149,7 @@ export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250 } = {}) {
     return {
       connected: true,
       items: verified,
+      filteredLocalPeopleCount: Number(data.filteredLocalPeopleCount || 0),
       uniqueNodes: Number(data.uniqueNodes || new Set(verified.map((x) => x.nodeId)).size),
       totalGlobalAd: Number(data.totalGlobalAd || verified.length)
     };

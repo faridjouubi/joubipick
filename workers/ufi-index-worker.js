@@ -43,20 +43,102 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const PEOPLE_TERMS = new Set([
+  'persona', 'personas', 'hombre', 'mujer', 'rostro', 'cara', 'retrato',
+  'familia', 'pareja', 'selfie', 'nino', 'nina', 'bebe', 'infante', 'joven',
+  'adolescente', 'amigo', 'amigos', 'grupo', 'multitud', 'trabajador',
+  'estudiante', 'modelo', 'novia', 'novio', 'madre', 'padre', 'hijo', 'hija',
+  'senor', 'senora', 'chico', 'chica', 'manifestacion'
+]);
+
+function normLoc(raw) {
+  return String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function roundMacroCoord(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const a1 = Number(lat1);
+  const o1 = Number(lng1);
+  const a2 = Number(lat2);
+  const o2 = Number(lng2);
+  if (![a1, o1, a2, o2].every(Number.isFinite)) return null;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(a2 - a1);
+  const dLng = toRad(o2 - o1);
+  const sLat = Math.sin(dLat / 2);
+  const sLng = Math.sin(dLng / 2);
+  const h = sLat * sLat + Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * sLng * sLng;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+}
+
+function fichaContainsPeople(ficha) {
+  const src = ficha?.sourceMetadata || {};
+  if (src.containsPeople === true || src.containsMinor === true) return true;
+  if (Array.isArray(ficha?.tags)) {
+    for (const t of ficha.tags) {
+      const term = normLoc(typeof t === 'string' ? t : t?.termino);
+      if (PEOPLE_TERMS.has(term)) return true;
+    }
+  }
+  const soc = ficha?.atomicTagsByDimension?.social;
+  if (Array.isArray(soc)) {
+    for (const s of soc) {
+      if (PEOPLE_TERMS.has(normLoc(s))) return true;
+    }
+  }
+  return false;
+}
+
+function checkFichaEligibility(ficha) {
+  const src = ficha?.sourceMetadata || {};
+  const opond = Number(ficha?.dimensions?.control ?? ficha?.dimensions?.opond ?? ficha?.dimensions?.otra ?? 0);
+  const omega = Number(ficha?.omega ?? 0);
+  if (src.isSensitiveDocument === true || opond > 0.5) {
+    return { ok: false, status: 403, reason: 'blocked_sensitive_or_opond' };
+  }
+  if (src.containsMinor === true) {
+    return { ok: false, status: 403, reason: 'blocked_minor_protection' };
+  }
+  if (omega <= 0 || ficha?.available === false) {
+    return { ok: false, status: 403, reason: 'blocked_not_commercializable' };
+  }
+  const hasPeople = fichaContainsPeople(ficha);
+  const scope = ficha?.diffusionSettings?.visibilityScope || 'global_out_of_locality';
+  if (hasPeople && scope === 'private_people_only') {
+    return { ok: false, status: 403, reason: 'private_people_preference' };
+  }
+  return { ok: true, hasPeople, scope };
+}
+
+function isWithinLocalShield(origin, viewer, radiusKm) {
+  const r = Math.max(0, Number(radiusKm) || 0);
+  if (r <= 0) return false;
+  const oCity = normLoc(origin?.originCity || origin?.city || '');
+  const vCity = normLoc(viewer?.city || '');
+  if (oCity && vCity && oCity === vCity) return true;
+  const dist = haversineKm(origin?.originLat, origin?.originLng, viewer?.lat, viewer?.lng);
+  if (dist !== null && dist <= r) return true;
+  return false;
+}
+
 async function verifySignedFicha(ficha) {
-  if (!ficha || typeof ficha !== 'object') return { ok: false, reason: 'ficha_invalida' };
-  if (!ficha.idu || !ficha.nodeId) return { ok: false, reason: 'campos_faltantes' };
+  if (!ficha || typeof ficha !== 'object') return { ok: false, status: 400, reason: 'ficha_invalida' };
+  if (!ficha.idu || !ficha.nodeId) return { ok: false, status: 400, reason: 'campos_faltantes' };
   if (ficha.geografia?.geoExact != null || ficha.reservedData?.geoExact != null) {
-    return { ok: false, reason: 'geoExact_no_aislado' };
+    return { ok: false, status: 400, reason: 'geoExact_no_aislado' };
   }
   if (typeof ficha.thumbnailUrl === 'string' && ficha.thumbnailUrl.length > 75000) {
-    return { ok: false, reason: 'miniatura_excede_50kb' };
+    return { ok: false, status: 400, reason: 'miniatura_excede_50kb' };
   }
   const { fichaHash, signature, publicKeyJwk, ...payload } = ficha;
-  if (!fichaHash || !signature || !publicKeyJwk) return { ok: false, reason: 'firma_incompleta' };
+  if (!fichaHash || !signature || !publicKeyJwk) return { ok: false, status: 400, reason: 'firma_incompleta' };
 
   const canonical = canonicalStringify(payload);
-  if ((await sha256Hex(canonical)) !== fichaHash) return { ok: false, reason: 'hash_alterado' };
+  if ((await sha256Hex(canonical)) !== fichaHash) return { ok: false, status: 400, reason: 'hash_alterado' };
 
   try {
     const pubKey = await crypto.subtle.importKey(
@@ -72,9 +154,10 @@ async function verifySignedFicha(ficha) {
       base64ToBytes(signature),
       new TextEncoder().encode(canonical)
     );
-    return valid ? { ok: true } : { ok: false, reason: 'firma_invalida' };
+    if (!valid) return { ok: false, status: 400, reason: 'firma_invalida' };
+    return checkFichaEligibility(ficha);
   } catch {
-    return { ok: false, reason: 'error_verificacion' };
+    return { ok: false, status: 400, reason: 'error_verificacion' };
   }
 }
 
@@ -143,6 +226,17 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/feed') {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
+      const viewerNodeId = String(url.searchParams.get('viewerNodeId') || '').trim();
+      const rawRadius = url.searchParams.get('radiusKm');
+      const radiusKm = rawRadius !== null && rawRadius !== ''
+        ? Math.min(500, Math.max(0, Number(rawRadius) || 0))
+        : 50;
+      const viewer = {
+        city: normLoc(request.cf?.city || ''),
+        lat: Number(request.cf?.latitude),
+        lng: Number(request.cf?.longitude)
+      };
+
       const allKeys = [];
       let cursor;
       do {
@@ -152,12 +246,52 @@ export default {
       } while (cursor && allKeys.length < 5000);
 
       allKeys.sort((a, b) => String(b.metadata?.issuedAt || '').localeCompare(String(a.metadata?.issuedAt || '')));
-      const slice = allKeys.slice(0, limit);
-      const items = (await Promise.all(slice.map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
+      let filteredLocalPeopleCount = 0;
+      const candidateKeys = [];
+      for (const k of allKeys) {
+        const meta = k.metadata || {};
+        if (
+          meta.containsPeople === true &&
+          meta.visibilityScope !== 'local_commercial_promo' &&
+          (!viewerNodeId || meta.nodeId !== viewerNodeId) &&
+          isWithinLocalShield(meta, viewer, radiusKm)
+        ) {
+          filteredLocalPeopleCount++;
+          continue;
+        }
+        candidateKeys.push(k);
+        if (candidateKeys.length >= limit) break;
+      }
+
+      const rawItems = (await Promise.all(candidateKeys.map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
+      const items = [];
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = rawItems[i];
+        const elig = checkFichaEligibility(it);
+        if (!elig.ok) continue;
+        if (
+          elig.hasPeople &&
+          elig.scope !== 'local_commercial_promo' &&
+          (!viewerNodeId || it.nodeId !== viewerNodeId)
+        ) {
+          const fallbackOrigin = {
+            originCity: it.geografia?.macro?.ciudad || '',
+            originLat: it.geografia?.macro?.lat,
+            originLng: it.geografia?.macro?.lng
+          };
+          if (isWithinLocalShield(fallbackOrigin, viewer, radiusKm)) {
+            filteredLocalPeopleCount++;
+            continue;
+          }
+        }
+        items.push(it);
+      }
+
       const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v2',
+        nodeVersion: 'ufi-index-v3',
+        filteredLocalPeopleCount,
         totalGlobalAd: allKeys.length,
         uniqueNodes,
         items
@@ -168,7 +302,7 @@ export default {
       const ficha = await request.json().catch(() => null);
       const check = await verifySignedFicha(ficha);
       if (!check.ok) {
-        return jsonResponse({ success: false, error: check.reason }, 400);
+        return jsonResponse({ success: false, error: check.reason }, check.status || 400);
       }
 
       const existing = await env.UFI_INDEX.get(`ficha:${ficha.idu}`, { type: 'json' });
@@ -177,8 +311,20 @@ export default {
       }
 
       const issuedAt = ficha.issuedAt || new Date().toISOString();
+      const originCity = normLoc(ficha.geografia?.macro?.ciudad || request.cf?.city || '');
+      const originLat = roundMacroCoord(Number.isFinite(Number(ficha.geografia?.macro?.lat)) ? ficha.geografia.macro.lat : request.cf?.latitude);
+      const originLng = roundMacroCoord(Number.isFinite(Number(ficha.geografia?.macro?.lng)) ? ficha.geografia.macro.lng : request.cf?.longitude);
+
       await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
-        metadata: { nodeId: ficha.nodeId, issuedAt }
+        metadata: {
+          nodeId: ficha.nodeId,
+          issuedAt,
+          containsPeople: Boolean(check.hasPeople),
+          visibilityScope: check.scope || 'global_out_of_locality',
+          originCity,
+          originLat,
+          originLng
+        }
       });
       return jsonResponse({
         success: true,

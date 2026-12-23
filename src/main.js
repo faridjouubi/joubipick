@@ -6,7 +6,11 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
-import { loadPlatformPolicy } from './domain/ownerGovernance.js';
+import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
+import {
+  evaluateUfiPublicationEligibility,
+  getUserDiffusionScope
+} from './domain/ufiPrivacyPolicy.js';
 import { SEED_DATA } from './domain/seed.js';
 import {
   SearchFilters,
@@ -1168,6 +1172,7 @@ const aiQueue = new AiVisionQueue({
         mediaType: aligned.origin.mediaType || aiRes.mediaType || '',
         forensicSignals: aligned.origin.forensicSignals,
         containsMinor: Boolean(aiRes.containsMinor),
+        containsPeople: Boolean(aiRes.containsPeople),
         isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
         englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : [],
         publishedToUfiAt: null
@@ -4197,18 +4202,34 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     return;
   }
 
+  const blockMinorsInUfi = Boolean(getPolicyParam('blockMinorsInUfi'));
+  const shieldRadiusKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+  const userDiffusionScope = getUserDiffusionScope();
+  let nodeIdentity = null;
+  try {
+    nodeIdentity = await getOrCreateLocalNodeIdentity();
+  } catch {}
+
   let publishedCount = 0;
-  if (cfg.autoPublish && Boolean(currentConsent?.accepted)) {
+  if (cfg.autoPublish && Boolean(currentConsent?.accepted) && nodeIdentity) {
     try {
-      const nodeIdentity = await getOrCreateLocalNodeIdentity();
       const candidates = baseCatalog.filter(
-        (it) => Boolean(it.isUserUpload) && !it.isDerivative && (
-          !it.sourceMetadata?.publishedToUfiAt ||
-          Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
-        )
+        (it) =>
+          Boolean(it.isUserUpload) &&
+          !it.isDerivative &&
+          evaluateUfiPublicationEligibility(it, {
+            blockMinorsInUfi,
+            shieldRadiusKm,
+            userDiffusionScope
+          }).eligible &&
+          (
+            !it.sourceMetadata?.publishedToUfiAt ||
+            Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
+          )
       );
       for (const item of candidates.slice(0, 50)) {
-        const portable = buildPortableFicha(item, { nodeId: nodeIdentity.nodeId });
+        const scopedItem = { ...item, diffusionSettings: { ...(item.diffusionSettings || {}), visibilityScope: userDiffusionScope } };
+        const portable = buildPortableFicha(scopedItem, { nodeId: nodeIdentity.nodeId });
         const signed = await signPortableFicha(portable, nodeIdentity);
         const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
         if (pubRes.success) {
@@ -4224,7 +4245,10 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     } catch {}
   }
 
-  const feedRes = await fetchGlobalUfiFeed(cfg.nodeUrl);
+  const feedRes = await fetchGlobalUfiFeed(cfg.nodeUrl, {
+    viewerNodeId: nodeIdentity?.nodeId || '',
+    radiusKm: shieldRadiusKm
+  });
   if (!feedRes.connected) {
     ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
     modals.setState({ ufiGlobalStats });
@@ -4232,8 +4256,17 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     return;
   }
 
-  const mergeRes = mergeLocalAndGlobalCatalog(baseCatalog, feedRes.items.map((raw) => new IDU(raw)));
-  if (mergeRes.addedFromGlobal > 0 || mergeRes.updatedFromGlobal > 0) {
+  const liveGlobalIds = new Set(feedRes.items.map((x) => x?.id || x?.idu).filter(Boolean));
+  const prunedLocalBase = baseCatalog.filter((it) => {
+    if (it?.isGlobalUfi && !it?.isUserUpload) {
+      return liveGlobalIds.has(it.id);
+    }
+    return true;
+  });
+  const removedFromFeed = baseCatalog.length - prunedLocalBase.length;
+
+  const mergeRes = mergeLocalAndGlobalCatalog(prunedLocalBase, feedRes.items.map((raw) => new IDU(raw)));
+  if (removedFromFeed > 0 || mergeRes.addedFromGlobal > 0 || mergeRes.updatedFromGlobal > 0) {
     baseCatalog = mergeRes.merged;
     tiledDeskItems = buildDeskGrid(baseCatalog);
     refreshCanvas();

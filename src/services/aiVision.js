@@ -78,7 +78,8 @@ Directrices mandatorias:
    - "en": 6 a 10 palabras clave simples en inglés (minúsculas, una sola palabra) equivalentes a los conceptos principales para búsqueda internacional (ej. ["coffee", "cafe", "cup", "table", "window", "man", "woman"]).
    - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
 5. Seguridad y privacidad obligatorias:
-   - "contiene_menor": true si aparecen niños, niñas o menores de edad claramente visibles; false en caso contrario.
+   - "contiene_menor": true ÚNICAMENTE si aparecen niños, niñas o menores de edad claramente identificables/protagonistas (NO siluetas lejanas borrosas ni adultos jóvenes); false en caso contrario.
+   - "contiene_personas": true si aparecen personas o rostros humanos identificables; false en paisajes, objetos, habitaciones vacías, arquitectura o vehículos sin personas identificables.
    - "es_documento_sensible": true si la imagen muestra una cédula de identidad, DNI, pasaporte, licencia de conducir, tarjeta bancaria o documento personal privado; si es true, eleva "opond" a >= 0.65.
 6. Prohibido alucinar GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
 7. Dimensiones propuestas en [0.0, 1.0]: social, tecnica, artistica, comercial, cultural, opond (0.0 = legítimo).
@@ -88,6 +89,7 @@ Esquema JSON exacto:
   "tipo_medio": "fotografia | render_3d | ilustracion | grafico | documento | captura | generada_ia",
   "privacidad": {
     "contiene_menor": false,
+    "contiene_personas": false,
     "es_documento_sensible": false
   },
   "observacion": {
@@ -216,12 +218,16 @@ export function parseAiVisionPayload(rawJson) {
   const priv = data?.privacidad || {};
   const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
   const containsMinor = Boolean(priv.contiene_menor) || byDimRaw.social.some((t) => t === 'nino' || t === 'nina' || t === 'bebe' || t === 'infante');
+  const containsPeople = Boolean(priv.contiene_personas) || containsMinor || byDimRaw.social.some((t) =>
+    ['persona', 'personas', 'hombre', 'mujer', 'rostro', 'retrato', 'familia', 'pareja', 'selfie', 'joven', 'adolescente', 'trabajador', 'estudiante', 'grupo', 'multitud'].includes(t)
+  );
   const isSensitiveDocument = Boolean(priv.es_documento_sensible) || byDimRaw.social.some((t) => t === 'cedula' || t === 'pasaporte' || t === 'dni');
 
   return {
     mediaType: normalizeMediaType(data?.tipo_medio || ''),
     description: String(obs.descripcion_literal || '').trim(),
     containsMinor,
+    containsPeople,
     isSensitiveDocument,
     englishTags,
     tags,

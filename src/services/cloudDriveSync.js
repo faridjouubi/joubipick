@@ -10,6 +10,8 @@
  * 4. Privacidad estricta: geoExact siempre null en todo objeto persistido o compartido en nube / UFI.
  */
 
+import { evaluateUfiPublicationEligibility } from '../domain/ufiPrivacyPolicy.js';
+
 export const DRIVE_CONFIG_KEY = 'joubipick_gdrive_config_v1';
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_ROOT_FOLDER_NAME = 'JoubiPick';
@@ -662,7 +664,9 @@ export async function runCloudToUfiBridge({
   signFicha,
   publishFicha,
   saveItem,
-  maxPerCycle = 25
+  maxPerCycle = 25,
+  blockMinorsInUfi = true,
+  userDiffusionScope
 } = {}) {
   const nodeUrl = String(ufiConfig?.nodeUrl || '').trim();
   if (!nodeUrl && !allowRelativeEndpoint) {
@@ -674,7 +678,8 @@ export async function runCloudToUfiBridge({
       Boolean(it?.isUserUpload) &&
       !it?.isDerivative &&
       !isSvgPlaceholderItem(it) &&
-      !it?.sourceMetadata?.publishedToUfiAt
+      !it?.sourceMetadata?.publishedToUfiAt &&
+      evaluateUfiPublicationEligibility(it, { blockMinorsInUfi, userDiffusionScope }).eligible
   );
   if (candidates.length === 0) {
     return { attempted: 0, published: 0, skippedReason: 'nothing_pending' };

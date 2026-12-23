@@ -89,7 +89,9 @@ export class IDU {
     this.baseVfUsd = data.baseVfUsd ?? null;
     this.licenses = data.licenses || null;
     this.priceUSDT = data.priceUSDT || this.vfUsd || 2.0;
-    this.available = binaryAllowed && data.available !== false;
+    this.available = binaryAllowed && data.available !== false && this.dimensions.control <= 0.5 && Number(this.omega) > 0;
+    this.metaVersion = Number(data.metaVersion || 0);
+    this.isGlobalUfi = Boolean(data.isGlobalUfi);
     this.license = data.license || 'Standard CC-BY-NC';
     this.x = data.x || 0;
     this.y = data.y || 0;

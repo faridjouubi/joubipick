@@ -143,7 +143,7 @@ test('Fase 3: Ciclo HTTP federado completo (/api/ufi/fichas + /api/ufi/feed) ent
 
     // Intento de Node B de sobrescribir el IDU de Node A -> rechazado 409
     const hijack = await signPortableFicha(
-      buildPortableFicha({ id: 'IDU-SHA-1010101010101010', title: 'Hijack' }, { nodeId: nodeB.nodeId }),
+      buildPortableFicha({ id: 'IDU-SHA-1010101010101010', title: 'Hijack', omega: 0.65 }, { nodeId: nodeB.nodeId }),
       nodeB
     );
     const pubHijack = await publishSignedFichaToUfi(hijack, baseUrl);

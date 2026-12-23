@@ -231,11 +231,12 @@ describe('Conector Google Drive /JoubiPick/ <-> UFI (arquitectura costo cero)', 
   it('runCloudToUfiBridge firma y publica únicamente UF pendientes no derivadas', async () => {
     const saved = [];
     const items = [
-      { id: 'IDU-PEND', isUserUpload: true, thumbnailUrl: 'data:image/webp;base64,AA==' },
-      { id: 'IDU-DERIV', isUserUpload: true, isDerivative: true, thumbnailUrl: 'data:image/webp;base64,BB==' },
+      { id: 'IDU-PEND', isUserUpload: true, omega: 0.72, dimensions: { control: 0 }, thumbnailUrl: 'data:image/webp;base64,AA==' },
+      { id: 'IDU-DERIV', isUserUpload: true, isDerivative: true, omega: 0.72, thumbnailUrl: 'data:image/webp;base64,BB==' },
       {
         id: 'IDU-DONE',
         isUserUpload: true,
+        omega: 0.72,
         thumbnailUrl: 'data:image/webp;base64,CC==',
         sourceMetadata: { publishedToUfiAt: '2026-12-01T00:00:00.000Z' }
       }

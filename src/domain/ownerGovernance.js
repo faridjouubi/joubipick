@@ -38,6 +38,8 @@ export const DEFAULT_PLATFORM_POLICY = Object.freeze({
   protectedFloorMinPct: 20,
   protectedFloorMaxPct: 80,
   billboardDefaultFreqSec: 5,
+  peopleLocalShieldRadiusKm: 50,
+  blockMinorsInUfi: true,
   delegates: []
 });
 
@@ -52,7 +54,9 @@ export const POLICY_PARAM_SPECS = Object.freeze([
   { key: 'protectedFloorMinPct', label: 'Piso protegido mínimo (singularidad baja)', min: 0, max: 100, step: 1, unit: '%' },
   { key: 'protectedFloorMaxPct', label: 'Piso protegido máximo (singularidad alta)', min: 0, max: 100, step: 1, unit: '%' },
   { key: 'billboardDefaultFreqSec', label: 'Rotación por defecto de la valla', min: 3, max: 60, step: 1, unit: 's' },
-  { key: 'prizeEscrowMoneyOnly', label: 'Reservar saldo solo en premios en dinero', type: 'boolean' }
+  { key: 'peopleLocalShieldRadiusKm', label: 'Radio de escudo local para personas', min: 0, max: 500, step: 5, unit: 'km' },
+  { key: 'prizeEscrowMoneyOnly', label: 'Reservar saldo solo en premios en dinero', type: 'boolean' },
+  { key: 'blockMinorsInUfi', label: 'Excluir menores identificables del UFI global', type: 'boolean' }
 ]);
 
 export const GOVERNANCE_SESSION_ROLES = Object.freeze({ OWNER: 'OWNER', ADMIN: 'ADMIN', AUDITOR: 'AUDITOR' });
