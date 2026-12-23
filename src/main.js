@@ -6,6 +6,7 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
+import { snapshotFilesToMemory, runResilientBatch } from './domain/batchIngest.js';
 import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
 import {
   evaluateUfiPublicationEligibility,
@@ -233,6 +234,7 @@ const mapLayerEl = document.getElementById('map-layer');
 const floatingLayerEl = document.getElementById('floating-layer');
 const toastEl = document.getElementById('toast-pill');
 const filePickerEl = document.getElementById('local-file-picker');
+const batchPickerEl = document.getElementById('local-batch-picker');
 const cameraPickerEl = document.getElementById('camera-file-picker');
 
 let toastTimer = null;
@@ -1562,6 +1564,10 @@ const modals = new ModalManager({
       }
       if (typeof window.showDirectoryPicker === 'function') {
         await modals.onLinkDirectory?.();
+        return;
+      }
+      if (batchPickerEl) {
+        batchPickerEl.click();
         return;
       }
     }
@@ -2986,8 +2992,20 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (!files.length) return;
   const myEpoch = vaultClearEpoch;
   const cfg = currentCameraConfig || (await getCameraConfig());
+
+  // Materializar todos los archivos en memoria antes de llamadas de red (evita revocación content:// en Android)
+  const snap = await snapshotFilesToMemory(files);
+  if (vaultClearEpoch !== myEpoch) return;
+  if (snap.imageFiles.length === 0) {
+    const parts = [];
+    if (snap.ignoredNonImageCount > 0) parts.push(`${snap.ignoredNonImageCount} no-imagen`);
+    if (snap.unreadableCount > 0) parts.push(`${snap.unreadableCount} ilegible(s)`);
+    showToast(`No se encontraron imágenes legibles (${parts.join(' · ') || '0 archivos'})`);
+    return;
+  }
+
   const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
-  const newFiles = files.filter((file) => {
+  const newFiles = snap.imageFiles.filter((file) => {
     const sig = `${file.name}::${file.size}`;
     return !existingSigs.has(sig);
   });
@@ -3002,7 +3020,18 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   let burstGroupedCount = 0;
   let skippedUnreadableCount = 0;
 
-  for (const file of newFiles) {
+  const resolveGeoWithTimeout = (file) => Promise.race([
+    resolveRelativeLocation({
+      file,
+      selectedLocation,
+      locationAuthorized: currentConsent?.locationGeo !== false,
+      allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext),
+      allowDeviceGpsFallback: fromCamera
+    }).catch(() => ({ macro: {}, es_espacio_publico: true })),
+    new Promise((resolve) => setTimeout(() => resolve({ macro: {}, es_espacio_publico: true }), 4000))
+  ]);
+
+  const batchRes = await runResilientBatch(newFiles, async (file) => {
     if (vaultClearEpoch !== myEpoch) return;
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
@@ -3011,18 +3040,12 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const [fileHash, thumbMeta, resolvedGeo, binaryForensics] = await Promise.all([
       computeFileHash(file).catch(() => null),
       createCompactThumbnailDataUrl(file, title),
-      resolveRelativeLocation({
-        file,
-        selectedLocation,
-        locationAuthorized: currentConsent?.locationGeo !== false,
-        allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext),
-        allowDeviceGpsFallback: fromCamera
-      }),
-      inspectFileBinaryForensics(file)
+      resolveGeoWithTimeout(file),
+      inspectFileBinaryForensics(file).catch(() => null)
     ]);
     if (!thumbMeta?.decodedOk) {
       skippedUnreadableCount++;
-      continue;
+      return;
     }
     const deterministicId = fileHash ? deriveDeterministicIdu(fileHash) : null;
     const perceptualHash = thumbMeta.perceptualHash || null;
@@ -3050,7 +3073,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       match.sourceMetadata = { ...(match.sourceMetadata || {}), sourceLocations: Array.from(locs) };
       await saveVaultItem(match);
       identicalCount++;
-      continue;
+      return;
     }
 
     if (dupCheck.kind === 'recompressed_derivative' && dupCheck.match) {
@@ -3059,7 +3082,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       match.sourceMetadata = { ...(match.sourceMetadata || {}), derivatives: Array.from(derivs) };
       await saveVaultItem(match);
       derivativeCount++;
-      continue;
+      return;
     }
 
     let burstGroupId = null;
@@ -3174,8 +3197,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         atomicTagsByDimension,
         dimensions: { ...ingestAligned.dimensions, opond: 0.0 },
         tags: rawTags
-      });
-      if (res.success && res.item) {
+      }).catch(() => null);
+      if (res?.success && res.item) {
         newItem = new IDU({
           ...res.item,
           sourceMetadata,
@@ -3248,15 +3271,20 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       fileExt: binaryForensics?.fileExt || ''
     });
     if (isNativeAndroidApp() && (fromCamera || cfg.directToVault !== false)) {
-      await saveFileToNativeVaultFolder(file);
+      await saveFileToNativeVaultFolder(file).catch(() => false);
     }
     savedCpIds.add(newItem.id);
     persistSavedCpIds(savedCpIds);
     baseCatalog.unshift(newItem);
     addedCount++;
-  }
+  }, {
+    onProgress: ({ index, total }) => {
+      if (total > 1) showToast(`Procesando foto ${index + 1} de ${total}…`);
+    }
+  });
 
   if (vaultClearEpoch !== myEpoch) return;
+  const failedCount = batchRes.failed + snap.unreadableCount;
   if (addedCount > 0) {
     touchAccountActivity('upload');
     reconcileCollectionsAndGuides();
@@ -3280,28 +3308,39 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
     pendingEventParticipation = null;
-  } else if (addedCount === 0 && skippedUnreadableCount > 0 && identicalCount === 0 && derivativeCount === 0) {
-    showToast(`${skippedUnreadableCount} archivo(s) omitidos (formato .HEIC o no decodificable en navegador)`);
+  } else if (addedCount === 0 && (skippedUnreadableCount > 0 || failedCount > 0) && identicalCount === 0 && derivativeCount === 0) {
+    const errBits = [];
+    if (skippedUnreadableCount > 0) errBits.push(`${skippedUnreadableCount} ilegible(s)/.HEIC`);
+    if (failedCount > 0) errBits.push(`${failedCount} con error`);
+    showToast(`No se pudo cargar el lote (${errBits.join(', ')})`);
   } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0)) {
     showToast(`Sin duplicados: ${identicalCount} copia(s) idéntica(s) y ${derivativeCount} derivada(s) agrupadas bajo su IDU original`);
-  } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0) {
+  } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0 && failedCount === 0) {
     showToast(`1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias${needsContinuityPermNote}`);
   } else {
     const extras = [];
     if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
     if (derivativeCount > 0) extras.push(`${derivativeCount} derivada(s) agrupadas`);
     if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
+    if (snap.ignoredNonImageCount > 0) extras.push(`${snap.ignoredNonImageCount} no-imagen omitida(s)`);
     if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
+    if (failedCount > 0) extras.push(`${failedCount} con error`);
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
     showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}${needsContinuityPermNote}`);
   }
 }
 
-filePickerEl?.addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files || []);
+const handleDevicePickerChange = async (e) => {
+  const inputEl = e.target;
+  const files = Array.from(inputEl?.files || []);
+  if (inputEl) inputEl.value = '';
+  if (!files.length) return;
+  showToast(`Recibida(s) ${files.length} archivo(s) del dispositivo · preparando…`);
   await ingestDeviceFiles(files, { fromCamera: false });
-  filePickerEl.value = '';
-});
+};
+
+filePickerEl?.addEventListener('change', handleDevicePickerChange);
+batchPickerEl?.addEventListener('change', handleDevicePickerChange);
 
 cameraPickerEl?.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);

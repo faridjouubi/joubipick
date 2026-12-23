@@ -760,14 +760,16 @@ export class ModalManager {
         </div>
 
         <button type="button" class="sub-fn-btn" id="vault-add-folder-btn">
-          <span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta de fotos</span></span>
+          <span class="jp-btn-ic">${this.ic('folder')}<span>${this.state.isNativeApp || this.state.dirPickerSupported ? 'Seleccionar carpeta de fotos' : 'Elegir varias fotos desde carpeta'}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         <div style="font-size:11px;color:#5F6368;line-height:1.35;padding:0 2px;">
           ${this.state.isNativeApp
             ? 'Automático en Android: JoubiPick crea y gestiona /Pictures/Galeria JoubiPick/ por ti.'
-            : 'Sin configuración previa: tus fotos se resguardan automáticamente en la bóveda del navegador.'}
+            : (this.state.dirPickerSupported
+              ? 'Sin configuración previa: tus fotos se resguardan automáticamente en la bóveda del navegador.'
+              : 'En celular web: abre tu carpeta, mantén presionada la 1.ª foto (o toca ⋮ → Seleccionar todo) y pulsa Seleccionar.')}
         </div>
 
         <button type="button" class="sub-fn-btn" id="vault-geo-btn">
