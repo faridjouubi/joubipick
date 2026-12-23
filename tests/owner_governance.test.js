@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OWNER_EMAIL,
+  OWNER_PUBLIC_KEY_JWK,
+  computeKeyId,
   generateGovernanceKeyFile,
   unlockGovernanceWithKeyFile,
   getGovernanceSession,
@@ -127,5 +129,20 @@ test('loadPlatformPolicy tolera ausencia de policy.json y aplica una versión pu
     assert.equal(loaded.source, 'signed');
     assert.equal(loaded.version, 3);
     assert.equal(loaded.params.minValidUfPE, 60);
+  });
+});
+
+test('Llave pública registrada del propietario: coincide con KEY-c82569283d6dc2 y rechaza llaves ajenas', async () => {
+  await withMockStorage(async () => {
+    assert.ok(OWNER_PUBLIC_KEY_JWK);
+    assert.equal(OWNER_PUBLIC_KEY_JWK.kty, 'EC');
+    assert.equal(OWNER_PUBLIC_KEY_JWK.crv, 'P-256');
+    assert.equal('d' in OWNER_PUBLIC_KEY_JWK, false);
+    assert.equal(await computeKeyId(OWNER_PUBLIC_KEY_JWK), 'KEY-c82569283d6dc2');
+
+    const randomKey = await generateGovernanceKeyFile({ kind: 'owner' });
+    const rejected = await unlockGovernanceWithKeyFile(randomKey);
+    assert.equal(rejected.ok, false);
+    assert.equal(getGovernanceSession(), null);
   });
 });

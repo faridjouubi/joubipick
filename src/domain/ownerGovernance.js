@@ -13,9 +13,14 @@ export const OWNER_EMAIL = 'farid.joubi@gmail.com';
 
 /**
  * Llave pública del propietario ({ kty, crv, x, y }).
- * `null` hasta que el propietario genere su llave y se registre aquí.
+ * Registrada: KEY-c82569283d6dc2 (farid.joubi@gmail.com).
  */
-export const OWNER_PUBLIC_KEY_JWK = null;
+export const OWNER_PUBLIC_KEY_JWK = Object.freeze({
+  kty: 'EC',
+  crv: 'P-256',
+  x: '7cRglT7d_2iXQPBgR9AS02OV1Kb7cqT2nuIufGwfN-s',
+  y: 'UMZJDvh4bxIY3kWmIZOBjE7SiYVEUpilPAQ6_NQ1PbI'
+});
 
 export const SIGNED_POLICY_STORAGE_KEY = 'joubipick_signed_policy_v1';
 export const POLICY_SCHEMA = 'joubipick-policy-v1';
