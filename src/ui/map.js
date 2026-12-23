@@ -20,17 +20,19 @@ const ESRI_LIGHT_GRAY_FALLBACK_STYLE = {
       type: 'raster',
       tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
       tileSize: 256,
+      maxzoom: 15,
       attribution: '&copy; Esri'
     },
     'esri-light-labels': {
       type: 'raster',
       tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'],
-      tileSize: 256
+      tileSize: 256,
+      maxzoom: 15
     }
   },
   layers: [
-    { id: 'esri-light-base-layer', type: 'raster', source: 'esri-light-base', minzoom: 0, maxzoom: 19 },
-    { id: 'esri-light-labels-layer', type: 'raster', source: 'esri-light-labels', minzoom: 0, maxzoom: 19 }
+    { id: 'esri-light-base-layer', type: 'raster', source: 'esri-light-base', minzoom: 0, maxzoom: 20 },
+    { id: 'esri-light-labels-layer', type: 'raster', source: 'esri-light-labels', minzoom: 0, maxzoom: 20 }
   ]
 };
 
@@ -293,8 +295,8 @@ export class MapExplorer {
       this.map = map;
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
-      map.on('error', () => {
-        if (!this.mapReady && !this.usedFallbackStyle && this.map) {
+      map.on('error', (ev) => {
+        if (!this.mapReady && !this.usedFallbackStyle && !ev?.sourceId && this.map) {
           this.usedFallbackStyle = true;
           this.map.setStyle(ESRI_LIGHT_GRAY_FALLBACK_STYLE);
         }
@@ -374,18 +376,26 @@ export class MapExplorer {
       source: 'uf-points',
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': ['case', ['>', ['get', 'ownCount'], 0], '#0B57D0', '#007B83'],
-        'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 100, 23],
-        'circle-stroke-width': 3,
-        'circle-stroke-color': [
+        'circle-color': [
           'case',
           ['>', ['get', 'yellowCount'], 0], '#F5B400',
           ['>', ['get', 'redCount'], 0], '#EF4444',
           ['>', ['get', 'purpleCount'], 0], '#A855F7',
           ['>', ['get', 'greenCount'], 0], '#22C55E',
           ['>', ['get', 'cyanCount'], 0], '#06B6D4',
-          '#FFFFFF'
-        ]
+          ['>', ['get', 'ownCount'], 0], '#0B57D0',
+          '#007B83'
+        ],
+        'circle-radius': [
+          'step', ['zoom'],
+          ['step', ['get', 'point_count'], 9, 10, 11, 50, 13],
+          6,
+          ['step', ['get', 'point_count'], 12, 10, 15, 50, 18],
+          9.5,
+          ['step', ['get', 'point_count'], 15, 10, 18, 50, 21]
+        ],
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#FFFFFF'
       }
     });
 
@@ -397,7 +407,7 @@ export class MapExplorer {
       layout: {
         'text-field': ['get', 'point_count_abbreviated'],
         'text-font': ['Noto Sans Bold'],
-        'text-size': 11,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 2, 9, 8, 10.5, 11.5, 11.5],
         'text-allow-overlap': true
       },
       paint: {
@@ -411,10 +421,10 @@ export class MapExplorer {
       source: 'uf-points',
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-color': ['case', ['==', ['get', 'isOwn'], 1], '#0B57D0', '#007B83'],
-        'circle-radius': 7.5,
-        'circle-stroke-width': 3,
-        'circle-stroke-color': ['get', 'frameColor']
+        'circle-color': ['get', 'frameColor'],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4, 7, 6.2, 11.5, 8.8],
+        'circle-stroke-width': 1.8,
+        'circle-stroke-color': '#FFFFFF'
       }
     });
 
@@ -621,6 +631,7 @@ export class MapExplorer {
 
           // NUNCA poner position:relative en el elemento raíz del Marker de MapLibre
           const rootEl = document.createElement('div');
+          rootEl.style.zIndex = isSelectedFocus ? '30' : '5';
           rootEl.innerHTML = `<div class="atlas-marker-inner">${selectedTagHtml}<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" style="border-color:${frame.color};" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div></div>`;
           rootEl.addEventListener('click', (ev) => {
             ev.stopPropagation();
@@ -654,6 +665,7 @@ export class MapExplorer {
               : map.unproject([anchorPt.x + off.dx, anchorPt.y + off.dy]);
 
             const rootEl = document.createElement('div');
+            rootEl.style.zIndex = isSelectedFocus ? '30' : '5';
             rootEl.innerHTML = `<div class="atlas-marker-inner">${selectedTagHtml}<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" style="border-color:${frame.color};" title="${item.title || item.id}"><img src="${thumb}" alt="${item.title || ''}" /></div></div>`;
             rootEl.addEventListener('click', (ev) => {
               ev.stopPropagation();

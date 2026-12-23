@@ -323,7 +323,7 @@ export function computeZoomProportionalSpread(
   }
 
   const progress = Math.min(1, Math.max(0, (Number(zoom) - minUnfoldZoom) / 2.3));
-  const r1 = 38 + 12 * progress;
+  const r1 = 50 + 12 * progress;
   const r2 = r1 * 1.92;
   const r3 = r1 * 2.82;
   const ringCaps = [6, 12, Math.max(0, maxItems - 19)];
