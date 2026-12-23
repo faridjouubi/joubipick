@@ -718,7 +718,8 @@ export class Canvas {
 
         ctx.font = `600 ${Math.max(6, Math.min(10, Math.round(w * 0.09)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
         ctx.fillStyle = '#D3E3FD';
-        const subTxt = String(slide.subtitle || 'Abrir ↗').slice(0, 22);
+        const rawSub = String(slide.subtitle || 'Abrir ↗');
+        const subTxt = rawSub.length > 28 ? `${rawSub.slice(0, 27)}…` : rawSub;
         ctx.fillText(subTxt, 0, slideImg ? halfH - 10 : h * 0.18);
 
         // Indicadores de secuencia de diapositivas

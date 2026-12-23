@@ -232,3 +232,59 @@ export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
     globalTotalCount: merged.length
   };
 }
+
+/**
+ * Consulta eventos, concursos, misiones e invitaciones globales activos del Atlas UFI.
+ */
+export async function fetchGlobalUfiEvents(nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return { connected: false, events: [] };
+  try {
+    const res = await fetch(`${base}/api/ufi/events`);
+    if (!res.ok) return { connected: false, events: [] };
+    const data = await res.json().catch(() => null);
+    if (!data?.success || !Array.isArray(data.events)) {
+      return { connected: false, events: [] };
+    }
+    return { connected: true, events: data.events };
+  } catch {
+    return { connected: false, events: [] };
+  }
+}
+
+/**
+ * Publica un evento, concurso o misión de perfil PE/PP en el índice global UFI (macro ~1.1 km, geoExact: null).
+ */
+export async function publishUfiEvent(eventPayload, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return { success: false, error: 'ufi_node_unconfigured' };
+  const role = String(eventPayload?.organizerRole || '').toUpperCase();
+  if (role !== 'PE' && role !== 'PP') {
+    return { success: false, error: 'profile_pe_or_pp_required' };
+  }
+  const body = {
+    ...eventPayload,
+    organizerRole: role,
+    geoExact: null,
+    macro: {
+      ciudad: eventPayload?.macro?.ciudad || eventPayload?.ciudad || '',
+      pais: eventPayload?.macro?.pais || eventPayload?.pais || '',
+      lat: eventPayload?.macro?.lat ?? eventPayload?.lat,
+      lng: eventPayload?.macro?.lng ?? eventPayload?.lng
+    }
+  };
+  try {
+    const res = await fetch(`${base}/api/ufi/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return { success: true, event: data.event };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  }
+}

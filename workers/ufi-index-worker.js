@@ -77,6 +77,14 @@ function parseValidCoordPair(lat, lng) {
   return { lat: a, lng: o };
 }
 
+function roundEventMacroCoord(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+const VALID_EVENT_KINDS = new Set(['Evento', 'Concurso', 'Misión', 'Invitación', 'Investigación']);
+
 function roundMacroCoord(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -197,7 +205,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/health') {
-      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v1' });
+      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v5' });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
@@ -322,7 +330,7 @@ export default {
       const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v4',
+        nodeVersion: 'ufi-index-v5',
         shieldSummary: {
           radiusKm,
           viewerCity: viewer.city || null
@@ -332,6 +340,87 @@ export default {
         uniqueNodes,
         items
       });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/ufi/events') {
+      const eventKeys = [];
+      let cursor;
+      do {
+        const page = await env.UFI_INDEX.list({ prefix: 'event:', limit: 500, cursor });
+        if (Array.isArray(page.keys)) eventKeys.push(...page.keys);
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor && eventKeys.length < 500);
+      eventKeys.sort((a, b) => String(b.metadata?.createdAt || '').localeCompare(String(a.metadata?.createdAt || '')));
+      const rawEvents = (await Promise.all(eventKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
+      const events = rawEvents.filter((ev) => !ev.paused && ev.status !== 'closed');
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v5',
+        totalEvents: events.length,
+        events
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ufi/events') {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object') {
+        return jsonResponse({ success: false, error: 'invalid_event_payload' }, 400);
+      }
+      if (body.geoExact != null || body.macro?.geoExact != null) {
+        return jsonResponse({ success: false, error: 'geoExact_no_aislado' }, 400);
+      }
+      const title = String(body.title || '').trim().slice(0, 120);
+      const nodeId = String(body.nodeId || '').trim().slice(0, 64);
+      const organizerRole = String(body.organizerRole || '').toUpperCase();
+      if (title.length < 3 || !nodeId) {
+        return jsonResponse({ success: false, error: 'missing_required_fields' }, 400);
+      }
+      if (organizerRole !== 'PE' && organizerRole !== 'PP') {
+        return jsonResponse({ success: false, error: 'profile_pe_or_pp_required' }, 403);
+      }
+      const rawLat = body.macro?.lat ?? body.lat;
+      const rawLng = body.macro?.lng ?? body.lng;
+      const validCoords = parseValidCoordPair(rawLat, rawLng);
+      if (!validCoords) {
+        return jsonResponse({ success: false, error: 'invalid_macro_coords' }, 400);
+      }
+      const lat = roundEventMacroCoord(validCoords.lat);
+      const lng = roundEventMacroCoord(validCoords.lng);
+      const rawKind = String(body.kind || 'Evento').trim();
+      const kind = VALID_EVENT_KINDS.has(rawKind) ? rawKind : 'Evento';
+      const ciudad = String(body.macro?.ciudad ?? body.ciudad ?? '').trim().slice(0, 64);
+      const pais = String(body.macro?.pais ?? body.pais ?? '').trim().slice(0, 64);
+      const tags = Array.from(new Set(
+        (Array.isArray(body.tags) ? body.tags : String(body.keywords || '').split(/[,;\s]+/))
+          .map((t) => normLoc(t))
+          .filter((t) => t.length >= 2 && t.length <= 32)
+      )).slice(0, 12);
+      const id = String(body.id || `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 64);
+      const createdAt = body.createdAt || new Date().toISOString();
+      const record = {
+        id,
+        kind,
+        title,
+        description: String(body.description || 'Convocatoria instalada en el Atlas Fotográfico JoubiPick.').trim().slice(0, 400),
+        reward: String(body.reward || 'Participación abierta en Atlas').trim().slice(0, 120),
+        organizerRole,
+        organizer: String(body.organizer || `Comunidad ${organizerRole}`).trim().slice(0, 80),
+        nodeId,
+        tags,
+        keywords: tags.join(', '),
+        status: 'active',
+        paused: false,
+        createdAt,
+        macro: { ciudad, pais, lat, lng },
+        geoExact: null
+      };
+      await env.UFI_INDEX.put(`event:${id}`, JSON.stringify(record), {
+        expirationTtl: 60 * 60 * 24 * 180,
+        metadata: { id, kind, organizerRole, nodeId, ciudad, lat, lng, createdAt, status: 'active' }
+      });
+      return jsonResponse({ success: true, event: record }, 201);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/ufi/fichas') {

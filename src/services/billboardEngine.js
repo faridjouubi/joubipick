@@ -243,7 +243,7 @@ export function buildContextualBillboardSlides({
       kind: 'JOUBIPICK',
       rawKind: 'Difusión',
       title: 'JPK · UFI',
-      subtitle: 'Economía justa y licencias ↗',
+      subtitle: 'Economía y licencias ↗',
       imageUrl: '',
       linkUrl: '',
       action: 'commercial',

@@ -2518,7 +2518,12 @@ export class ModalManager {
 
           const stats = document.createElement('div');
           stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
-          stats.textContent = `${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · Servidor: ${this.state.serverConnected ? 'Conectado (v3.1)' : 'Modo semilla local'}`;
+          const serverLabel = this.state.serverConnected
+            ? 'Servidor: Conectado (v3.1)'
+            : (this.state.ufiGlobalStats?.connected
+              ? `Nodo UFI: Conectado (${this.state.ufiGlobalStats.uniqueNodes || 1} nodos)`
+              : 'Nodo UFI: Sin conexión');
+          stats.textContent = `${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${serverLabel}`;
           body.appendChild(stats);
         } else if (group.isPonder) {
           body.innerHTML = this.renderPonderControlsHtml({ compact: true });

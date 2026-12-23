@@ -1,65 +1,22 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { renderInlineIcon } from './icons.js';
+import {
+  ATLAS_KNOWN_HUBS,
+  normalizeAtlasText,
+  parseValidAtlasCoord,
+  resolveAtlasItemCoords,
+  partitionAtlasItems
+} from '../domain/atlasPolicy.js';
 
-const KNOWN_HUBS = [
-  { city: 'Caracas', region: 'Capital', country: 'Venezuela', lat: 10.4806, lng: -66.9036 },
-  { city: 'Maturín', region: 'Monagas', country: 'Venezuela', lat: 9.7457, lng: -63.1832 },
-  { city: 'Lechería', region: 'Anzoátegui', country: 'Venezuela', lat: 10.1930, lng: -64.6950 },
-  { city: 'Barcelona', region: 'Anzoátegui', country: 'Venezuela', lat: 10.1333, lng: -64.6860 },
-  { city: 'Puerto La Cruz', region: 'Anzoátegui', country: 'Venezuela', lat: 10.2140, lng: -64.6330 },
-  { city: 'Cumaná', region: 'Sucre', country: 'Venezuela', lat: 10.4539, lng: -64.1825 },
-  { city: 'Valencia', region: 'Carabobo', country: 'Venezuela', lat: 10.1620, lng: -68.0077 },
-  { city: 'Maracay', region: 'Aragua', country: 'Venezuela', lat: 10.2469, lng: -67.5958 },
-  { city: 'Barquisimeto', region: 'Lara', country: 'Venezuela', lat: 10.0647, lng: -69.3353 },
-  { city: 'Maracaibo', region: 'Zulia', country: 'Venezuela', lat: 10.6427, lng: -71.6125 },
-  { city: 'San Cristóbal', region: 'Táchira', country: 'Venezuela', lat: 7.7669, lng: -72.2250 },
-  { city: 'Ciudad Bolívar', region: 'Bolívar', country: 'Venezuela', lat: 8.1222, lng: -63.5409 },
-  { city: 'Puerto Ordaz', region: 'Bolívar', country: 'Venezuela', lat: 8.2971, lng: -62.7410 },
-  { city: 'Coro', region: 'Falcón', country: 'Venezuela', lat: 11.4045, lng: -69.6734 },
-  { city: 'Carabobo', region: 'Central', country: 'Venezuela', lat: 10.4731, lng: -68.0125 },
-  { city: 'Mérida', region: 'Los Andes', country: 'Venezuela', lat: 8.5897, lng: -71.1561 },
-  { city: 'Madrid', region: 'Madrid', country: 'España', lat: 40.4168, lng: -3.7038 },
-  { city: 'Barstow', region: 'California', country: 'Estados Unidos', lat: 34.8958, lng: -117.0173 },
-  { city: 'Inverness', region: 'Escocia', country: 'Reino Unido', lat: 57.4778, lng: -4.2247 },
-  { city: 'Santiago', region: 'Metropolitana', country: 'Chile', lat: -33.4489, lng: -70.6693 },
-  { city: 'Austin', region: 'Texas', country: 'Estados Unidos', lat: 30.2672, lng: -97.7431 }
-];
-
-const COUNTRY_FALLBACKS = [
-  { country: 'Venezuela', lat: 9.8, lng: -67.5 },
-  { country: 'España', lat: 40.4, lng: -3.7 },
-  { country: 'Estados Unidos', lat: 37.1, lng: -95.7 },
-  { country: 'Chile', lat: -33.45, lng: -70.67 },
-  { country: 'Reino Unido', lat: 55.3, lng: -3.4 }
-];
+const KNOWN_HUBS = ATLAS_KNOWN_HUBS;
 
 function normalizeText(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
+  return normalizeAtlasText(value);
 }
 
 function resolveBaseMacro(item) {
-  const m = item.geografia?.macro || {};
-  const cityNorm = normalizeText(m.ciudad);
-  const regionNorm = normalizeText(m.region);
-  const countryNorm = normalizeText(m.pais);
-
-  if (Number.isFinite(Number(m.lat)) && Number.isFinite(Number(m.lng))) {
-    return { lat: Number(m.lat), lng: Number(m.lng), label: [m.ciudad, m.region, m.pais].filter(Boolean).join(', ') };
-  }
-  const byCity = KNOWN_HUBS.find((h) => normalizeText(h.city) === cityNorm);
-  if (byCity) return { lat: byCity.lat, lng: byCity.lng, label: `${byCity.city}, ${byCity.country}` };
-  const byRegion = KNOWN_HUBS.find((h) => regionNorm && normalizeText(h.region) === regionNorm);
-  if (byRegion) return { lat: byRegion.lat, lng: byRegion.lng, label: `${byRegion.region}, ${byRegion.country}` };
-  if (countryNorm) {
-    const byCountry = COUNTRY_FALLBACKS.find((c) => normalizeText(c.country) === countryNorm);
-    if (byCountry) return { lat: byCountry.lat, lng: byCountry.lng, label: byCountry.country };
-  }
-  return { lat: 10.4806, lng: -66.9036, label: 'Caracas, Venezuela' };
+  return resolveAtlasItemCoords(item, KNOWN_HUBS);
 }
 
 /**
@@ -113,6 +70,7 @@ export class MapExplorer {
     onPreviewLocation,
     onApplyLocation,
     onSelectIdu,
+    onFocusCollection,
     onOpenCollectionOrEvent,
     onParticipateEvent,
     onShareEvent,
@@ -126,6 +84,7 @@ export class MapExplorer {
     this.onPreviewLocation = onPreviewLocation;
     this.onApplyLocation = onApplyLocation;
     this.onSelectIdu = onSelectIdu;
+    this.onFocusCollection = onFocusCollection;
     this.onOpenCollectionOrEvent = onOpenCollectionOrEvent;
     this.onParticipateEvent = onParticipateEvent;
     this.onShareEvent = onShareEvent;
@@ -144,7 +103,9 @@ export class MapExplorer {
 
     this.isOpenFlag = false;
     this.mode = 'search'; // 'search' | 'atlas'
-    this.atlasFilter = 'all'; // 'all' | 'uf' | 'gp' | 'cc' | 'events'
+    this.atlasFilter = 'all'; // 'all' | 'own' | 'ufi' | 'cc' | 'events'
+    this.lastAtlasPartition = { mapped: [], unlocatedCount: 0, excludedBlockedCount: 0, ownCount: 0, ufiCount: 0 };
+    this._osmFallbackActive = false;
     this.searchTimer = null;
     this.abortCtrl = null;
     this.currentLocation = null;
@@ -268,10 +229,24 @@ export class MapExplorer {
 
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const voyagerLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      subdomains: 'abcd',
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
+      attribution: '&copy; OpenStreetMap &copy; CARTO'
     }).addTo(this.map);
+
+    let tileErrCount = 0;
+    voyagerLayer.on('tileerror', () => {
+      tileErrCount++;
+      if (!this._osmFallbackActive && tileErrCount >= 3 && this.map) {
+        this._osmFallbackActive = true;
+        this.map.removeLayer(voyagerLayer);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(this.map);
+      }
+    });
 
     this.hubLayer = L.layerGroup().addTo(this.map);
     this.atlasLayer = L.layerGroup().addTo(this.map);
@@ -333,12 +308,15 @@ export class MapExplorer {
     this.atlasLayer.clearLayers();
     if (this.mode !== 'atlas') return;
 
-    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'uf' || this.atlasFilter === 'gp';
+    const partition = partitionAtlasItems(this.allItems, KNOWN_HUBS);
+    this.lastAtlasPartition = partition;
+
+    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi';
     const showCc = this.atlasFilter === 'all' || this.atlasFilter === 'cc';
     const showEvents = this.atlasFilter === 'all' || this.atlasFilter === 'events';
+    const zoom = this.map ? this.map.getZoom() : 3;
 
     if (showUf) {
-      const zoom = this.map ? this.map.getZoom() : 3;
       const bounds = this.map ? this.map.getBounds()?.pad(0.25) : null;
       const showThumbnails = zoom >= 12;
 
@@ -346,15 +324,13 @@ export class MapExplorer {
       const clusters = new Map();
       const cellPx = showThumbnails ? 44 : 38;
 
-      for (let idx = 0; idx < this.allItems.length; idx++) {
-        const item = this.allItems[idx];
-        const isGp = this.savedIds.has(item.id);
-        if (this.atlasFilter === 'gp' && !isGp) continue;
-        const thumb = item.thumbnailUrl || item.mediaUrl;
-        if (!thumb) continue;
+      for (let idx = 0; idx < partition.mapped.length; idx++) {
+        const { item, base } = partition.mapped[idx];
+        const isOwn = Boolean(item.isUserUpload);
+        if (this.atlasFilter === 'own' && !isOwn) continue;
+        if (this.atlasFilter === 'ufi' && isOwn) continue;
 
-        const base = resolveBaseMacro(item);
-        const anchorKey = `${base.lat.toFixed(3)},${base.lng.toFixed(3)}`;
+        const anchorKey = `${base.lat.toFixed(2)},${base.lng.toFixed(2)}`;
         const localIdx = anchorCounts.get(anchorKey) || 0;
         anchorCounts.set(anchorKey, localIdx + 1);
 
@@ -365,26 +341,26 @@ export class MapExplorer {
         const cellKey = `${Math.floor(pt.x / cellPx)}_${Math.floor(pt.y / cellPx)}`;
         let cluster = clusters.get(cellKey);
         if (!cluster) {
-          cluster = { lat: coords.lat, lng: coords.lng, label: base.label, items: [], hasGp: false };
+          cluster = { lat: coords.lat, lng: coords.lng, label: base.label, items: [], hasOwn: false };
           clusters.set(cellKey, cluster);
         }
         cluster.items.push(item);
-        if (isGp) cluster.hasGp = true;
+        if (isOwn) cluster.hasOwn = true;
       }
 
       let renderedThumbs = 0;
       for (const cl of clusters.values()) {
         const count = cl.items.length;
         if (!showThumbnails || renderedThumbs >= 60) {
-          const pointColor = cl.hasGp ? '#FBBF24' : '#22D3EE';
+          const pointColor = cl.hasOwn ? '#0B57D0' : '#007B83';
           if (count === 1) {
             const dot = L.circleMarker([cl.lat, cl.lng], {
-              radius: zoom <= 6 ? 4.5 : 5.5,
-              color: '#0D1117',
-              weight: 1.2,
-              opacity: 0.95,
+              radius: zoom <= 6 ? 5 : 6,
+              color: '#FFFFFF',
+              weight: 1.8,
+              opacity: 1,
               fillColor: pointColor,
-              fillOpacity: 0.95
+              fillOpacity: 0.96
             });
             dot.on('click', (ev) => {
               L.DomEvent.stopPropagation(ev);
@@ -396,7 +372,7 @@ export class MapExplorer {
             const size = count >= 500 ? 34 : count >= 50 ? 28 : 24;
             const icon = L.divIcon({
               className: 'atlas-marker-wrap',
-              html: `<div class="atlas-cluster-dot ${cl.hasGp ? 'is-gp' : ''}" style="width:${size}px;height:${size}px;">${count}</div>`,
+              html: `<div class="atlas-cluster-dot ${cl.hasOwn ? 'is-own' : ''}" style="width:${size}px;height:${size}px;">${count}</div>`,
               iconSize: [size, size],
               iconAnchor: [size / 2, size / 2]
             });
@@ -435,14 +411,15 @@ export class MapExplorer {
       }
 
       if (this.hintEl && !this.activeDetail) {
+        const unlocNote = partition.unlocatedCount > 0 ? ` · ${partition.unlocatedCount} sin ubicación macro` : '';
         if (this.searchActive) {
           this.hintEl.textContent = showThumbnails
-            ? `Búsqueda activa: ${this.allItems.length} UF coincidentes · toca una miniatura para ver su ficha 6D`
-            : `Búsqueda activa: ${this.allItems.length} UF en tierra firme · acércate para ver miniaturas`;
+            ? `Búsqueda: ${partition.mapped.length} UF en el Atlas${unlocNote} · toca una miniatura para ver 6D`
+            : `Búsqueda: ${partition.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
         } else {
           this.hintEl.textContent = showThumbnails
-            ? 'Toca una miniatura AD (o grupo) para abrir su ficha IDU y análisis 6D'
-            : 'Vista oscura sobre terreno · acércate o toca un punto para separar y ver miniaturas AD';
+            ? 'Toca una miniatura AD o grupo para abrir su ficha 6D'
+            : `${partition.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
         }
       }
     }
@@ -556,11 +533,13 @@ export class MapExplorer {
       this.atlasFiltersEl.style.display = 'none';
       return;
     }
+    const part = partitionAtlasItems(this.allItems, KNOWN_HUBS);
+    this.lastAtlasPartition = part;
     const filters = [
-      { id: 'all', label: this.searchActive ? `Búsqueda (${this.allItems.length})` : 'Todo el Atlas' },
-      { id: 'uf', label: 'Miniaturas AD' },
-      { id: 'gp', label: `Mi GP / CP (${this.savedIds.size})` },
-      { id: 'cc', label: `Colecciones CC (${this.atlasCollections.length})` },
+      { id: 'all', label: `Todo (${part.mapped.length})` },
+      { id: 'own', label: `Mis UF (${part.ownCount})` },
+      { id: 'ufi', label: `UFI terceros (${part.ufiCount})` },
+      { id: 'cc', label: `CP / CC (${this.atlasCollections.length})` },
       { id: 'events', label: `Eventos (${this.atlasEvents.length})` }
     ];
 
@@ -620,24 +599,31 @@ export class MapExplorer {
 
     if (entry.kind === 'CC') {
       const col = entry.data;
+      const colKind = col.kind === 'CC' ? 'CC' : (col.kind === 'CP' ? 'CP' : 'CC');
+      const priceText = Number(col.currentPriceUsd || 0) > 0 ? ` · $${Number(col.currentPriceUsd).toFixed(2)} USD` : '';
+      const countText = Array.isArray(col.iduIds) && col.iduIds.length > 0 ? ` · ${col.iduIds.length} UF` : '';
       this.detailEl.innerHTML = `
         <div class="atlas-detail-head">
           <div>
-            <span class="atlas-detail-badge">Colección Colectiva · ${col.curatorRole}</span>
+            <span class="atlas-detail-badge">Colección ${colKind} · ${col.curatorRole || 'PP'}</span>
             <div class="atlas-detail-title">${col.title}</div>
           </div>
           <button type="button" class="g1-link-btn" id="atlas-detail-close">Cerrar</button>
         </div>
         <div class="atlas-detail-desc">${col.description}</div>
-        <div class="atlas-detail-meta">Zona macro: ${col.macro?.ciudad || ''}, ${col.macro?.pais || ''} · Curador: ${col.curatorName}</div>
-        <button type="button" class="sub-fn-btn primary-md" id="atlas-open-cc">Explorar obras de esta CC en el mosaico</button>
+        <div class="atlas-detail-meta">Zona macro: ${col.macro?.ciudad || ''}${col.macro?.pais ? `, ${col.macro.pais}` : ''}${countText}${priceText} · ${col.curatorName || 'Patrocinante PP'}</div>
+        <button type="button" class="sub-fn-btn primary-md" id="atlas-open-cc">Ver colección ${colKind} en el mosaico</button>
       `;
 
       this.detailEl.querySelector('#atlas-detail-close')?.addEventListener('click', () => this.hideAtlasDetail());
       this.detailEl.querySelector('#atlas-open-cc')?.addEventListener('click', () => {
         this.hideAtlasDetail();
         this.close();
-        this.onOpenCollectionOrEvent?.(col.tags || [], col.title);
+        if (col.isCommercialCollection && col.collectionId && this.onFocusCollection) {
+          this.onFocusCollection(col.collectionId);
+        } else {
+          this.onOpenCollectionOrEvent?.(col.tags || [], col.title);
+        }
       });
       return;
     }
@@ -687,8 +673,11 @@ export class MapExplorer {
 
   openCreateEventPrompt() {
     const loc = this.currentLocation;
-    const lat = loc?.lat ?? this.map?.getCenter()?.lat ?? 10.48;
-    const lng = loc?.lng ?? this.map?.getCenter()?.lng ?? -66.9;
+    const rawLat = loc?.lat ?? this.map?.getCenter()?.lat ?? 9.75;
+    const rawLng = loc?.lng ?? this.map?.getCenter()?.lng ?? -63.18;
+    const macroCoords = parseValidAtlasCoord(rawLat, rawLng) || { lat: 9.75, lng: -63.18 };
+    const lat = macroCoords.lat;
+    const lng = macroCoords.lng;
 
     this.bottomPanelEl.style.display = 'none';
     this.detailEl.style.display = 'flex';
@@ -696,7 +685,7 @@ export class MapExplorer {
       <div class="atlas-detail-head">
         <div>
           <span class="atlas-detail-badge">Perfil ${this.userProfile} · Nuevo punto en Atlas</span>
-          <div class="atlas-detail-title">Instalar evento, concurso o invitación</div>
+          <div class="atlas-detail-title">Instalar evento, concurso o misión</div>
         </div>
         <button type="button" class="g1-link-btn" id="evt-cancel">Cancelar</button>
       </div>
@@ -705,12 +694,15 @@ export class MapExplorer {
         <select id="evt-kind-in" class="entry-input" style="flex:1;">
           <option value="Evento">Evento</option>
           <option value="Concurso">Concurso</option>
+          <option value="Misión">Misión</option>
           <option value="Invitación">Invitación</option>
         </select>
         <input id="evt-tags-in" class="entry-input" style="flex:1.3;" type="text" placeholder="Etiquetas (ej. urbano, noche)" />
       </div>
-      <div class="atlas-detail-meta">Ubicación macro: ${loc?.label || 'Centro actual del mapa'}</div>
-      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">Publicar en el Atlas</button>
+      <input id="evt-reward-in" class="entry-input" type="text" placeholder="Premio o reconocimiento (opcional, ej. 150 JPK)" />
+      <input id="evt-desc-in" class="entry-input" type="text" placeholder="Descripción breve (opcional)" />
+      <div class="atlas-detail-meta">Ubicación macro (~1.1 km · geoExact: null): ${loc?.label || `${lat}, ${lng}`}</div>
+      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">Publicar en el Atlas y UFI</button>
     `;
 
     this.detailEl.querySelector('#evt-cancel')?.addEventListener('click', () => this.hideAtlasDetail());
@@ -718,14 +710,18 @@ export class MapExplorer {
       const title = this.detailEl.querySelector('#evt-title-in')?.value.trim();
       const kind = this.detailEl.querySelector('#evt-kind-in')?.value || 'Evento';
       const rawTags = this.detailEl.querySelector('#evt-tags-in')?.value || '';
+      const reward = this.detailEl.querySelector('#evt-reward-in')?.value.trim() || '';
+      const description = this.detailEl.querySelector('#evt-desc-in')?.value.trim() || '';
       const tags = rawTags.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-      if (!title) {
-        this.onShowToast?.('Escribe un título para el evento o concurso');
+      if (!title || title.length < 3) {
+        this.onShowToast?.('Escribe un título válido (mínimo 3 caracteres)');
         return;
       }
       const created = await this.onCreateEvent?.({
         title,
         kind,
+        reward,
+        description,
         organizerRole: this.userProfile,
         ciudad: loc?.city || loc?.label || 'Zona macro',
         pais: loc?.country || '',
@@ -734,7 +730,9 @@ export class MapExplorer {
         tags
       });
       if (created) {
-        this.atlasEvents.unshift(created);
+        if (!this.atlasEvents.some((e) => e.id === created.id)) {
+          this.atlasEvents.unshift(created);
+        }
         this.hideAtlasDetail();
         this.atlasFilter = 'all';
         this.renderAtlasFilterStrip();
@@ -775,7 +773,7 @@ export class MapExplorer {
           weight: 2.5,
           fillColor: '#3B82F6',
           fillOpacity: 1
-        }).bindTooltip('Tu ubicación actual', { direction: 'top' }).addTo(this.map);
+        }).bindTooltip('Tu ubicación (solo visible para ti · no se comparte)', { direction: 'top' }).addTo(this.map);
 
         this.map.flyTo([lat, lng], 14, { duration: 0.75 });
         this.onShowToast?.('Mapa centrado en tu ubicación real');
@@ -830,14 +828,20 @@ export class MapExplorer {
       this.map?.invalidateSize();
       if (this.mode === 'atlas' && this.focusedItem) {
         const focusCoords = resolveBaseMacro(this.focusedItem);
-        this.map?.setView([focusCoords.lat, focusCoords.lng], 13);
-        this.renderAtlasMarkers();
-      } else if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
+        if (focusCoords) {
+          this.map?.setView([focusCoords.lat, focusCoords.lng], 13);
+          this.renderAtlasMarkers();
+          return;
+        }
+      }
+      if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
         this.placeSelectionMarker(this.currentLocation.lat, this.currentLocation.lng);
         this.map?.setView([this.currentLocation.lat, this.currentLocation.lng], 11);
       } else if (this.mode === 'atlas') {
-        const first = this.allItems[0] ? resolveBaseMacro(this.allItems[0]) : { lat: 9.74, lng: -63.18 };
-        this.map?.setView([first.lat, first.lng], 6);
+        const firstMapped = this.lastAtlasPartition?.mapped?.[0]?.base;
+        const firstEvt = this.atlasEvents?.find((ev) => parseValidAtlasCoord(ev?.macro?.lat, ev?.macro?.lng));
+        const target = firstMapped || (firstEvt ? { lat: Number(firstEvt.macro.lat), lng: Number(firstEvt.macro.lng) } : { lat: 9.75, lng: -63.18 });
+        this.map?.setView([target.lat, target.lng], 6);
       }
     }, 60);
   }
@@ -859,6 +863,16 @@ export class MapExplorer {
     if (selectedLocation !== undefined) this.currentLocation = selectedLocation;
     if (matchCount !== undefined) this.matchCount = matchCount;
     this.renderChipsAndSummary();
+  }
+
+  refreshAtlasData({ allItems, atlasCollections, atlasEvents } = {}) {
+    if (Array.isArray(allItems)) this.allItems = allItems;
+    if (Array.isArray(atlasCollections)) this.atlasCollections = atlasCollections;
+    if (Array.isArray(atlasEvents)) this.atlasEvents = atlasEvents;
+    if (this.mode === 'atlas' && this.isOpenFlag) {
+      this.renderAtlasMarkers();
+      this.renderAtlasFilterStrip();
+    }
   }
 
   renderChipsAndSummary() {

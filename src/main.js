@@ -46,9 +46,17 @@ import {
   getUfiNodeConfig,
   saveUfiNodeConfig,
   fetchGlobalUfiFeed,
+  fetchGlobalUfiEvents,
+  publishUfiEvent,
   publishSignedFichaToUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
+import {
+  ATLAS_KNOWN_HUBS,
+  buildAtlasCollectionMarkers,
+  mergeAtlasEvents,
+  normalizeAtlasEventRecord
+} from './domain/atlasPolicy.js';
 import {
   getCachedQueryTranslation,
   translateQueryUniversal
@@ -294,6 +302,7 @@ let baseCatalog = [];
 let tiledDeskItems = [];
 let atlasCollections = [];
 let atlasEvents = [];
+let globalUfiEvents = [];
 let pendingEventParticipation = null;
 let selectedTerms = Array.isArray(lastSession?.selectedTerms) ? lastSession.selectedTerms : [];
 let activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
@@ -1341,12 +1350,13 @@ const modals = new ModalManager({
     const atlasItems = hasSearch
       ? (Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [])
       : baseCatalog;
+    const liveAtlas = buildLiveAtlasData();
     mapExplorer.open({
       mode: 'search',
       allItems: atlasItems,
       savedIds: savedCpIds,
-      atlasCollections,
-      atlasEvents,
+      atlasCollections: liveAtlas.collections,
+      atlasEvents: liveAtlas.events,
       userProfile: modals.userProfile,
       textQuery,
       selectedLocation,
@@ -2051,6 +2061,20 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     modals.open('6d', null, item);
     syncAtlasFabVisibility();
   },
+  onFocusCollection: (colId) => {
+    if (!colId) return;
+    collectionBuilderActive = false;
+    collectionSelectedIds = [];
+    onlyMyGallery = false;
+    onlyCollectionsMode = false;
+    focusedCollectionId = colId;
+    modals.close();
+    canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
+    refreshCanvas();
+    syncCollectionBuilderUi();
+    syncAtlasFabVisibility();
+    showToast('Colección abierta en el mosaico · Toca cualquier UF para ver su Ficha 6D');
+  },
   onOpenCollectionOrEvent: (tags, label) => {
     selectedTerms = (tags || []).map((t) => String(t).toLowerCase());
     selectedLocation = null;
@@ -2086,27 +2110,46 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     });
   },
   onCreateEvent: async (payload) => {
-    if (!serverConnected) {
-      const localEvt = {
-        id: `evt-local-${Date.now().toString(36)}`,
-        kind: payload.kind || 'Evento',
-        organizerRole: payload.organizerRole,
-        title: payload.title,
-        description: 'Convocatoria instalada en el Atlas Fotográfico.',
-        reward: 'Participación abierta en Atlas',
-        tags: payload.tags?.length ? payload.tags : ['atlas'],
-        macro: { ciudad: payload.ciudad, pais: payload.pais, lat: payload.lat, lng: payload.lng }
-      };
-      showToast('Evento instalado en el Atlas (modo local)');
-      return localEvt;
+    const role = String(payload.organizerRole || modals.userProfile || 'PE').toUpperCase();
+    if (role !== 'PE' && role !== 'PP') {
+      showToast('Solo perfiles verificados PE o PP pueden instalar eventos en el Atlas');
+      return null;
     }
-    const res = await api.createAtlasEvent(payload);
-    if (res.success && res.event) {
-      showToast(`Publicado en el Atlas: ${res.event.title}`);
-      return res.event;
+    let nodeId = 'NODE-local';
+    try {
+      const ni = await getOrCreateLocalNodeIdentity();
+      if (ni?.nodeId) nodeId = ni.nodeId;
+    } catch {}
+    const record = normalizeAtlasEventRecord({
+      ...payload,
+      organizerRole: role,
+      nodeId,
+      geoExact: null
+    });
+
+    // Persistir siempre localmente en EVENTS_CONFIG_KEY (Atlas + Valla + Notificaciones)
+    try {
+      const existing = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+      const list = Array.isArray(existing) ? existing.filter((e) => e?.id !== record.id) : [];
+      list.unshift(record);
+      localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(list));
+    } catch {}
+
+    touchAccountActivity('create_atlas_event');
+    syncBillboardSlides();
+    syncAtlasFabVisibility();
+
+    const ufiCfg = getUfiNodeConfig();
+    if (ufiCfg.nodeUrl) {
+      const pub = await publishUfiEvent(record, ufiCfg.nodeUrl);
+      if (pub.success && pub.event) {
+        globalUfiEvents = [pub.event, ...globalUfiEvents.filter((e) => e?.id !== pub.event.id)];
+        showToast(`Publicado en el Atlas y UFI global: ${pub.event.title}`);
+        return pub.event;
+      }
     }
-    showToast(res.error || 'No se pudo publicar el evento');
-    return null;
+    showToast(`Guardado localmente en el Atlas: ${record.title}`);
+    return record;
   },
   onClose: () => {
     refreshCanvas();
@@ -2386,7 +2429,7 @@ function syncAtlasFabVisibility() {
       allItems: baseCatalog,
       userUploadCount,
       ufiGlobalStats,
-      defaultAtlasEvents: atlasEvents
+      defaultAtlasEvents: [...globalUfiEvents, ...atlasEvents]
     });
     const showNotifFab = !hideTopFabs && feed.totalUnread > 0;
     notifFabEl.classList.toggle('is-hidden', !showNotifFab);
@@ -2403,6 +2446,25 @@ function syncAtlasFabVisibility() {
   syncFocalObsPillVisibility();
 }
 
+function buildLiveAtlasData() {
+  let localConfigs = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+    if (Array.isArray(raw)) localConfigs = raw;
+  } catch {}
+  const collections = buildAtlasCollectionMarkers(loadCommercialCollections(), baseCatalog, ATLAS_KNOWN_HUBS);
+  const merged = mergeAtlasEvents({
+    localConfigs,
+    globalUfiEvents,
+    guideEvents: atlasEvents
+  });
+  return {
+    collections,
+    events: merged.mappedEvents,
+    allActiveEvents: merged.allActiveEvents
+  };
+}
+
 function openAtlasMode() {
   const focusedItem = modals.currentCardItem || lastSelectedMosaicItem || canvas.getCenterFocalItem();
   modals.close();
@@ -2411,12 +2473,13 @@ function openAtlasMode() {
   const atlasItems = hasSearch
     ? (Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [])
     : baseCatalog;
+  const liveAtlas = buildLiveAtlasData();
   mapExplorer.open({
     mode: 'atlas',
     allItems: atlasItems,
     savedIds: savedCpIds,
-    atlasCollections,
-    atlasEvents,
+    atlasCollections: liveAtlas.collections,
+    atlasEvents: liveAtlas.events,
     userProfile: modals.userProfile,
     textQuery,
     selectedLocation,
@@ -3648,7 +3711,7 @@ function syncBillboardSlides() {
 
   const slides = buildContextualBillboardSlides({
     customConfigs: custom,
-    atlasEvents,
+    atlasEvents: mergeAtlasEvents({ localConfigs: custom, globalUfiEvents, guideEvents: atlasEvents }).allActiveEvents,
     activeTags,
     activeRegion: selectedGeo || ''
   });
@@ -4341,10 +4404,25 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     } catch {}
   }
 
-  const feedRes = await fetchGlobalUfiFeed(cfg.nodeUrl, {
-    viewerNodeId: nodeIdentity?.nodeId || '',
-    radiusKm: shieldRadiusKm
-  });
+  const [feedRes, eventsRes] = await Promise.all([
+    fetchGlobalUfiFeed(cfg.nodeUrl, {
+      viewerNodeId: nodeIdentity?.nodeId || '',
+      radiusKm: shieldRadiusKm
+    }),
+    fetchGlobalUfiEvents(cfg.nodeUrl)
+  ]);
+  if (eventsRes?.connected) {
+    globalUfiEvents = eventsRes.events;
+    syncBillboardSlides();
+    if (mapExplorer.isOpen()) {
+      const liveAtlas = buildLiveAtlasData();
+      mapExplorer.refreshAtlasData({
+        allItems: baseCatalog,
+        atlasCollections: liveAtlas.collections,
+        atlasEvents: liveAtlas.events
+      });
+    }
+  }
   if (!feedRes.connected) {
     ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
     modals.setState({ ufiGlobalStats });

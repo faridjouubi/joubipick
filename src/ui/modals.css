@@ -1239,10 +1239,10 @@
 
 .atlas-cluster-dot {
   border-radius: 50%;
-  background: rgba(34, 211, 238, 0.92);
-  color: #0D1117;
-  border: 2px solid #0D1117;
-  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.35);
+  background: #007B83;
+  color: #FFFFFF;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1251,9 +1251,11 @@
   cursor: pointer;
 }
 
+.atlas-cluster-dot.is-own,
 .atlas-cluster-dot.is-gp {
-  background: rgba(251, 191, 36, 0.95);
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.35);
+  background: #0B57D0;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(11, 87, 208, 0.38);
 }
 
 .atlas-cluster-grid {
