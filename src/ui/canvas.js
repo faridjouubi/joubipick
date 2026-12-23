@@ -66,6 +66,7 @@ export class Canvas {
     this.billboardTimer = null;
     this.collectionBuilder = null;
     this.activeCollectionByItemId = new Map();
+    this.searchMatchContext = { active: false, query: '', matchedIds: null };
 
     this.init();
   }
@@ -99,6 +100,15 @@ export class Canvas {
 
   setActiveCollectionMap(map) {
     this.activeCollectionByItemId = map instanceof Map ? map : new Map();
+    this.requestRender();
+  }
+
+  setSearchMatchContext({ active = false, query = '', matchedIds = null } = {}) {
+    this.searchMatchContext = {
+      active: Boolean(active),
+      query: String(query || '').trim(),
+      matchedIds: matchedIds instanceof Set ? matchedIds : null
+    };
     this.requestRender();
   }
 
@@ -207,9 +217,10 @@ export class Canvas {
     this.requestRender();
   }
 
-  focusOn(item) {
+  focusOn(item, { zoom = 1.0 } = {}) {
     if (!item) return;
-    this.targetCamera = { x: -item.x, y: -item.y, zoom: 1.0 };
+    const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(zoom) || 1.0));
+    this.targetCamera = { x: -item.x, y: -item.y, zoom: clampedZoom };
     this.velocity = { x: 0, y: 0 };
     this.onCameraChange?.(this.targetCamera);
     this.requestRender();
@@ -744,6 +755,17 @@ export class Canvas {
         ctx.stroke();
         ctx.restore();
         continue;
+      }
+
+      const isDimmedBySearch = Boolean(
+        this.searchMatchContext?.active &&
+        this.searchMatchContext?.matchedIds?.size > 0 &&
+        !isFocal &&
+        !this.searchMatchContext.matchedIds.has(item.id) &&
+        !cbActive
+      );
+      if (isDimmedBySearch) {
+        ctx.globalAlpha = 0.58;
       }
 
       // Sombra vectorial ligera (sin shadowBlur CPU) para 60 FPS fluidos en móvil

@@ -107,7 +107,65 @@ export function resolveAtlasItemCoords(item, knownHubs = ATLAS_KNOWN_HUBS) {
       };
     }
   }
+  const gm = item?.geografia?.galleryMacro || {};
+  const gmDirect = parseValidAtlasCoord(gm.lat, gm.lng);
+  if (gmDirect) {
+    return {
+      lat: gmDirect.lat,
+      lng: gmDirect.lng,
+      label: [gm.ciudad, gm.region, gm.pais].filter(Boolean).join(', ') || `${gmDirect.lat}, ${gmDirect.lng}`,
+      precision: 'gallery_macro'
+    };
+  }
+  const gmCityNorm = normalizeAtlasCity(gm.ciudad);
+  if (gmCityNorm && Array.isArray(knownHubs)) {
+    const byGmCity = knownHubs.find((h) => normalizeAtlasCity(h.city) === gmCityNorm);
+    if (byGmCity) {
+      return {
+        lat: byGmCity.lat,
+        lng: byGmCity.lng,
+        label: [byGmCity.city, byGmCity.country].filter(Boolean).join(', '),
+        precision: 'gallery_hub'
+      };
+    }
+  }
   return null;
+}
+
+/**
+ * Calcula centro y zoom balanceados para mantener el Foco Central centrado y resaltado
+ * mientras siguen siendo visibles las demás ubicaciones del mosaico en el mapa.
+ */
+export function computeBalancedFocusView(focusedCoord, allMappedCoords = []) {
+  const f = parseValidAtlasCoord(focusedCoord?.lat, focusedCoord?.lng);
+  if (!f) return null;
+  const dists = [];
+  for (const raw of Array.isArray(allMappedCoords) ? allMappedCoords : []) {
+    const p = parseValidAtlasCoord(raw?.lat, raw?.lng);
+    if (!p) continue;
+    const d = Math.hypot(p.lng - f.lng, p.lat - f.lat);
+    if (d >= 0.005) dists.push(d);
+  }
+  let zoom = 9.2;
+  if (dists.length > 0) {
+    dists.sort((a, b) => a - b);
+    const spread = dists.length <= 3
+      ? dists[dists.length - 1]
+      : dists[Math.min(dists.length - 1, Math.floor(dists.length * 0.75))];
+    if (spread < 0.02) {
+      zoom = 9.2;
+    } else if (spread < 1.5) {
+      zoom = Math.max(6.2, Math.min(8.5, 8.6 - spread * 1.6));
+    } else if (spread < 15) {
+      zoom = Math.max(4.2, Math.min(6.0, 6.2 - (spread - 1.5) * 0.14));
+    } else {
+      zoom = 3.4;
+    }
+  }
+  return {
+    center: [f.lng, f.lat],
+    zoom: Math.round(zoom * 10) / 10
+  };
 }
 
 export function partitionAtlasItems(items = [], knownHubs = ATLAS_KNOWN_HUBS) {

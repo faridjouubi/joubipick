@@ -9,7 +9,8 @@ import {
   computeZoomProportionalSpread,
   clusterPointsByScreenGrid,
   countUniqueGalleries,
-  computePresenceDotRadius
+  computePresenceDotRadius,
+  computeBalancedFocusView
 } from '../domain/atlasPolicy.js';
 import {
   isVisualGuideEnabled,
@@ -191,6 +192,8 @@ export class MapExplorer {
     this.searchActive = false;
     this.focusedItem = null;
     this.focusedItemId = null;
+    this.matchedItemIds = null;
+    this._piCenteredFocus = false;
 
     this.buildDom();
   }
@@ -290,8 +293,24 @@ export class MapExplorer {
         if (this.userProfile === 'PE' || this.userProfile === 'PP') {
           this.openCreateEventPrompt();
         } else {
-          this.close();
-          this.onClose?.();
+          const focusedEntry = this.focusedItemId
+            ? this.lastAtlasPartition?.mapped?.find((e) => e.item?.id === this.focusedItemId)
+            : null;
+          if (focusedEntry && !this._piCenteredFocus) {
+            const view = computeBalancedFocusView(
+              focusedEntry.base,
+              this.lastAtlasPartition.mapped.map((e) => e.base)
+            );
+            if (view && this.map) {
+              this.map.flyTo({ center: view.center, zoom: view.zoom, duration: 520 });
+              this._piCenteredFocus = true;
+              this.renderChipsAndSummary();
+              return;
+            }
+          }
+          this.fitAllMappedItems({ animate: true });
+          this._piCenteredFocus = false;
+          this.renderChipsAndSummary();
         }
         return;
       }
@@ -415,7 +434,7 @@ export class MapExplorer {
   }
 
   syncGpuUfSource() {
-    const showUf = this.mode === 'atlas' && (this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi');
+    const showUf = this.mode === 'atlas' && (this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched');
     const points = [];
     const vaultInstalledMs = getStoredVaultInstalledMs();
 
@@ -424,6 +443,7 @@ export class MapExplorer {
         const isOwn = Boolean(item.isUserUpload);
         if (this.atlasFilter === 'own' && !isOwn) continue;
         if (this.atlasFilter === 'ufi' && isOwn) continue;
+        if (this.atlasFilter === 'matched' && !(this.matchedItemIds && this.matchedItemIds.has(item.id))) continue;
         const style = resolveAtlasFrameStyle(item, {
           isSelected: this.focusedItemId === item.id,
           vaultInstalledMs
@@ -476,7 +496,7 @@ export class MapExplorer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi';
+    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched';
     if (!this.isOpenFlag || this.mode !== 'atlas' || !map || !this.mapReady || !showUf) return;
     const zoom = map.getZoom();
     if (zoom >= 9.5 || !this.presencePoints.length) return;
@@ -566,7 +586,7 @@ export class MapExplorer {
     if (!map || !this.maplibregl || !this.mapReady || this.mode !== 'atlas') return;
 
     const zoom = map.getZoom();
-    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi';
+    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched';
     const showCc = this.atlasFilter === 'all' || this.atlasFilter === 'cc';
     const showEvents = this.atlasFilter === 'all' || this.atlasFilter === 'events';
     const isPresenceDots = showUf && zoom < 9.5;
@@ -577,6 +597,43 @@ export class MapExplorer {
 
     // Niveles 1 y 2 (< 9.5): puntos pequeños de presencia sin números sobre lienzo 2D DPR-aware
     this.scheduleDrawPresenceDots();
+
+    const focusedEntry = this.focusedItemId
+      ? this.lastAtlasPartition.mapped.find((e) => {
+          if (e.item?.id !== this.focusedItemId) return false;
+          const isOwn = Boolean(e.item?.isUserUpload);
+          if (this.atlasFilter === 'own' && !isOwn) return false;
+          if (this.atlasFilter === 'ufi' && isOwn) return false;
+          if (this.atlasFilter === 'matched' && !(this.matchedItemIds && this.matchedItemIds.has(e.item.id))) return false;
+          return true;
+        })
+      : null;
+
+    // Foco Central persistente en vista regional/global (< 9.5) para nunca perderlo al alejar
+    if (isPresenceDots && focusedEntry) {
+      const fItem = focusedEntry.item;
+      const thumb = fItem.thumbnailUrl || fItem.mediaUrl || '';
+      const rawTag = this.currentTextQuery
+        ? `Foco · ${this.currentTextQuery.slice(0, 14)}`
+        : 'Foco Central';
+      const safeTag = rawTag.replace(/[<>&"']/g, '');
+      const safeTitle = String(fItem.title || fItem.id || '').replace(/[<>&"']/g, '');
+      const rootEl = document.createElement('div');
+      rootEl.style.zIndex = '40';
+      rootEl.innerHTML = `<div class="atlas-marker-inner"><span class="atlas-selected-tag">${safeTag}</span><div class="atlas-thumb-marker is-selected-focus" style="border-color:#0B57D0;" title="${safeTitle}"><img src="${thumb}" alt="${safeTitle}" /></div></div>`;
+      rootEl.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (map.getZoom() < 12) {
+          map.easeTo({ center: [focusedEntry.base.lng, focusedEntry.base.lat], zoom: 13.5, duration: 480 });
+        } else {
+          this.onSelectIdu?.(fItem);
+        }
+      });
+      const focusMarker = new this.maplibregl.Marker({ element: rootEl, anchor: 'center' })
+        .setLngLat([focusedEntry.base.lng, focusedEntry.base.lat])
+        .addTo(map);
+      this.thumbMarkers.push(focusMarker);
+    }
 
     if (isGalleryTotals || isPhotoTotals || isUnfoldMode) {
       const bounds = map.getBounds();
@@ -592,6 +649,7 @@ export class MapExplorer {
         const isOwn = Boolean(item.isUserUpload);
         if (this.atlasFilter === 'own' && !isOwn) continue;
         if (this.atlasFilter === 'ufi' && isOwn) continue;
+        if (this.atlasFilter === 'matched' && !(this.matchedItemIds && this.matchedItemIds.has(item.id))) continue;
         if (base.lng < minLng || base.lng > maxLng || base.lat < minLat || base.lat > maxLat) continue;
         visibleEntries.push({ item, lat: base.lat, lng: base.lng, label: base.label });
       }
@@ -724,6 +782,11 @@ export class MapExplorer {
         this.hintEl.textContent = `Grupos de fotos${unlocNote} · acércate o toca para desplegar`;
       } else if (isGalleryTotals) {
         this.hintEl.textContent = `Grupos de galerías (G)${unlocNote} · acércate o toca uno para ver fotos`;
+      } else if (isPresenceDots && this.focusedItem && !focusedEntry) {
+        const focusLabel = (this.currentTextQuery || this.focusedItem.title || 'UF').slice(0, 20);
+        this.hintEl.textContent = `Foco «${focusLabel}» sin ubicación · ${part.mapped.length} fotos en el mapa`;
+      } else if (isPresenceDots && focusedEntry && this.currentTextQuery) {
+        this.hintEl.textContent = `Foco «${this.currentTextQuery.slice(0, 18)}» centrado · ${part.mapped.length} fotos del mosaico en el mapa`;
       } else {
         this.hintEl.textContent = `${part.mapped.length} fotos en el mapa${unlocNote} · acércate para ver grupos`;
       }
@@ -835,12 +898,18 @@ export class MapExplorer {
     }
     const part = this.lastAtlasPartition;
     const filters = [
-      { id: 'all', icon: 'globe', label: `Todo (${part.mapped.length})` },
+      { id: 'all', icon: 'globe', label: `Todo (${part.mapped.length})` }
+    ];
+    if (this.searchActive && this.matchedItemIds && this.matchedItemIds.size > 0) {
+      const matchedMappedCount = part.mapped.filter((e) => this.matchedItemIds.has(e.item?.id)).length;
+      filters.push({ id: 'matched', icon: 'search', label: `Coincidencias (${matchedMappedCount})` });
+    }
+    filters.push(
       { id: 'own', icon: 'camera', label: `Mías (${part.ownCount})` },
       { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount})` },
       { id: 'cc', icon: 'layers', label: `Colecciones (${this.atlasCollections.length})` },
       { id: 'events', icon: 'trophy', label: `Eventos (${this.atlasEvents.length})` }
-    ];
+    );
     if (part.unlocatedCount > 0) {
       filters.push({ id: 'unlocated', icon: 'image', label: `Sin mapa (${part.unlocatedCount})` });
     }
@@ -1178,7 +1247,8 @@ export class MapExplorer {
     selectedLocation = null,
     matchCount = 0,
     searchActive = false,
-    focusedItem = null
+    focusedItem = null,
+    matchedItemIds = null
   }) {
     this.mode = mode;
     this.allItems = allItems;
@@ -1192,6 +1262,8 @@ export class MapExplorer {
     this.searchActive = Boolean(searchActive);
     this.focusedItem = focusedItem || null;
     this.focusedItemId = focusedItem?.id || null;
+    this.matchedItemIds = matchedItemIds instanceof Set ? matchedItemIds : null;
+    this._piCenteredFocus = false;
     this.atlasFilter = 'all';
 
     this.recomputePartition();
@@ -1216,7 +1288,24 @@ export class MapExplorer {
         this.placeSelectionMarker(validLoc.lat, validLoc.lng);
         this.map.jumpTo({ center: [validLoc.lng, validLoc.lat], zoom: 11 });
       } else if (this.mode === 'atlas') {
-        this.fitAllMappedItems({ animate: false });
+        const focusedEntry = this.focusedItemId
+          ? this.lastAtlasPartition.mapped.find((e) => e.item?.id === this.focusedItemId)
+          : null;
+        if (focusedEntry) {
+          const focusView = computeBalancedFocusView(
+            focusedEntry.base,
+            this.lastAtlasPartition.mapped.map((e) => e.base)
+          );
+          if (focusView) {
+            this.map.jumpTo({ center: focusView.center, zoom: focusView.zoom });
+            this._piCenteredFocus = true;
+            this.renderChipsAndSummary();
+          } else {
+            this.fitAllMappedItems({ animate: false });
+          }
+        } else {
+          this.fitAllMappedItems({ animate: false });
+        }
       }
       this.scheduleRenderDomOverlays(0);
     }).catch(() => {
@@ -1266,10 +1355,13 @@ export class MapExplorer {
     if (this.mode === 'atlas') {
       this.chipsEl.innerHTML = '';
       this.hintEl.textContent = 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CP/CC o Evento para participar';
+      const hasFocusedOnMap = Boolean(
+        this.focusedItemId && this.lastAtlasPartition?.mapped?.some((e) => e.item?.id === this.focusedItemId)
+      );
       this.applyBtn.textContent =
         this.userProfile === 'PE' || this.userProfile === 'PP'
           ? `+ Instalar evento (${this.userProfile})`
-          : 'Ver mosaico UFI';
+          : (hasFocusedOnMap && !this._piCenteredFocus ? 'Centrar foco' : 'Ver todo el planeta');
       return;
     }
 

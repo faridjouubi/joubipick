@@ -13,7 +13,8 @@ import {
   clusterPointsByScreenGrid,
   resolveAtlasGalleryKey,
   countUniqueGalleries,
-  computePresenceDotRadius
+  computePresenceDotRadius,
+  computeBalancedFocusView
 } from '../src/domain/atlasPolicy.js';
 
 test('Atlas: parseValidAtlasCoord rechaza null, vacío, Null Island (0,0) y redondea a 2 decimales', () => {
@@ -219,4 +220,59 @@ test('Atlas: computePresenceDotRadius escala proporcionalmente entre 2.6 y 5.0 p
   const mid = computePresenceDotRadius(6.5);
   assert.ok(mid.radius > 2.6 && mid.radius < 5);
   assert.ok(mid.strokeWidth >= 0.8 && mid.strokeWidth <= 1.3);
+});
+
+test('Atlas: resolveAtlasItemCoords usa galleryMacro como respaldo y rechaza (0,0)', () => {
+  const fromGalleryCoords = resolveAtlasItemCoords({
+    id: 'UF-G1',
+    geografia: {
+      macro: { lat: null, lng: null, ciudad: '' },
+      galleryMacro: { lat: 10.18, lng: -64.69, ciudad: 'Lechería', pais: 'Venezuela' }
+    }
+  });
+  assert.ok(fromGalleryCoords);
+  assert.equal(fromGalleryCoords.precision, 'gallery_macro');
+  assert.equal(fromGalleryCoords.lat, 10.18);
+  assert.equal(fromGalleryCoords.lng, -64.69);
+
+  const fromGalleryHub = resolveAtlasItemCoords({
+    id: 'UF-G2',
+    geografia: {
+      macro: { lat: 0, lng: 0 },
+      galleryMacro: { lat: null, lng: null, ciudad: 'Barcelona' }
+    }
+  });
+  assert.ok(fromGalleryHub);
+  assert.equal(fromGalleryHub.precision, 'gallery_hub');
+
+  const noCoords = resolveAtlasItemCoords({
+    id: 'UF-G3',
+    geografia: {
+      macro: { lat: 0, lng: 0 },
+      galleryMacro: { lat: 0, lng: 0, ciudad: '' }
+    }
+  });
+  assert.equal(noCoords, null);
+});
+
+test('Atlas: computeBalancedFocusView centra en el foco y escala zoom según dispersión real', () => {
+  assert.equal(computeBalancedFocusView({ lat: 0, lng: 0 }, []), null);
+
+  const single = computeBalancedFocusView({ lat: 10.18, lng: -64.69 }, [{ lat: 10.18, lng: -64.69 }]);
+  assert.deepEqual(single.center, [-64.69, 10.18]);
+  assert.equal(single.zoom, 9.2);
+
+  const regional = computeBalancedFocusView(
+    { lat: 10.18, lng: -64.69 },
+    [{ lat: 10.18, lng: -64.69 }, { lat: 9.75, lng: -63.18 }]
+  );
+  assert.deepEqual(regional.center, [-64.69, 10.18]);
+  assert.ok(regional.zoom >= 4.2 && regional.zoom <= 6.2);
+
+  const globalView = computeBalancedFocusView(
+    { lat: 10.18, lng: -64.69 },
+    [{ lat: 10.18, lng: -64.69 }, { lat: 40.42, lng: -3.70 }]
+  );
+  assert.deepEqual(globalView.center, [-64.69, 10.18]);
+  assert.equal(globalView.zoom, 3.4);
 });

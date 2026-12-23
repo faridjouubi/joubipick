@@ -1303,7 +1303,7 @@ const modals = new ModalManager({
     syncBillboardSlides();
     syncAtlasFabVisibility();
     if (res.matchedCount > 0) {
-      canvas.focusOn({ x: 0, y: 0 });
+      canvas.focusOn({ x: 0, y: 0 }, { zoom: 1.35 });
     }
     saveSessionNow();
     const hasForeignChars = /[^\x00-\x7FáéíóúüñÁÉÍÓÚÜÑ¿¡]/.test(rawInput);
@@ -1316,7 +1316,7 @@ const modals = new ModalManager({
         refreshCanvas();
         syncAtlasFabVisibility();
         if (res2.matchedCount > 0) {
-          canvas.focusOn({ x: 0, y: 0 });
+          canvas.focusOn({ x: 0, y: 0 }, { zoom: 1.35 });
         }
         if (mapExplorer.isOpen()) {
           mapExplorer.updateSummary({ textQuery, matchCount: res2.matchedCount });
@@ -2526,13 +2526,12 @@ function openAtlasMode() {
   modals.close();
   const filterRes = getFilterResult();
   const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
-  const atlasItems = hasSearch
-    ? (Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [])
-    : baseCatalog;
+  const matchedList = Array.isArray(filterRes.items?._matchedItems) ? filterRes.items._matchedItems : [];
+  const matchedItemIds = hasSearch ? new Set(matchedList.map((it) => it?.id).filter(Boolean)) : null;
   const liveAtlas = buildLiveAtlasData();
   mapExplorer.open({
     mode: 'atlas',
-    allItems: atlasItems,
+    allItems: baseCatalog,
     savedIds: savedCpIds,
     atlasCollections: liveAtlas.collections,
     atlasEvents: liveAtlas.events,
@@ -2541,7 +2540,8 @@ function openAtlasMode() {
     selectedLocation,
     matchCount: filterRes.matchedCount,
     searchActive: hasSearch,
-    focusedItem
+    focusedItem,
+    matchedItemIds
   });
   syncAtlasFabVisibility();
 }
@@ -2837,6 +2837,12 @@ function refreshCanvas() {
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   ).length;
   const gpTotalCount = baseCatalog.filter(isItemInMyGp).length;
+  const hasSearchForDim = Boolean(textQuery || selectedTerms.length > 0 || selectedLocation || selectedGeo || isDateFilterActive(dateFilter));
+  canvas.setSearchMatchContext({
+    active: hasSearchForDim,
+    query: textQuery,
+    matchedIds: hasSearchForDim ? new Set(matchedItems.map((it) => it?.id).filter(Boolean)) : null
+  });
   canvas.setItems(filtered);
   modals.setState({
     allItems: baseCatalog,
