@@ -511,6 +511,10 @@ body {
   display: none;
 }
 
+.collection-builder-bar.is-modal-hidden {
+  display: none !important;
+}
+
 .cb-summary-text {
   font-size: 0.72rem;
   font-weight: 600;

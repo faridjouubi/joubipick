@@ -792,10 +792,10 @@ export class Canvas {
         }
         ctx.drawImage(img, sx, sy, sw, sh, dstX, dstY, dstW, dstH);
       } else {
-        ctx.fillStyle = '#232730';
+        ctx.fillStyle = '#E8EAED';
         ctx.fillRect(-halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);
         if (w > 95) {
-          ctx.fillStyle = '#9AA0A6';
+          ctx.fillStyle = '#5F6368';
           ctx.font = '500 10px "Plus Jakarta Sans", -apple-system, sans-serif';
           const statusLabel = this.failedUrls.has(url) ? (item.title || 'UF sin señal') : 'Cargando UF…';
           this.drawFittedText(statusLabel, -halfW + 10, 4, w - 20);
@@ -902,7 +902,7 @@ export class Canvas {
       if (colBadge && (isFocal ? w > 115 : w > 46)) {
         const badgeBg = colBadge.kind === 'CC' ? '#007B83' : '#0B57D0';
         const colLabel = isFocal
-          ? `${colBadge.kind} · $${Number(colBadge.currentPriceUsd || 0).toFixed(0)}`
+          ? `${colBadge.kind} · $${Number(colBadge.currentPriceUsd || 0).toFixed(2)}`
           : colBadge.kind;
         ctx.font = '700 8.5px "Plus Jakarta Sans", -apple-system, sans-serif';
         const pillW = Math.min(w - 10, ctx.measureText(colLabel).width + 11);

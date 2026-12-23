@@ -111,6 +111,10 @@ import {
 } from '../domain/setupGuide.js';
 import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
+  buildCollectionActionConfirmation,
+  buildIndividualLicenseConfirmation
+} from '../domain/purchaseConfirmation.js';
+import {
   COLLECTION_LICENSE_LABELS,
   MAX_THIRD_PARTY_COLLECTION_DAYS,
   MAX_OWN_COLLECTION_DAYS,
@@ -298,6 +302,7 @@ export class ModalManager {
     this.aiHubAdFilter = 'all';
     this.aiHubTagScope = 'user';
     this.activeCollectionId = null;
+    this.pendingConfirm = null;
     this.pendingCollectionItems = [];
     this.collectionsFilter = 'all';
     this.collectionsVisibleCount = 20;
@@ -382,6 +387,7 @@ export class ModalManager {
     const prevAdCardScroll = this.floatingLayer?.querySelector('.ad-detail-card')?.scrollTop || 0;
 
     this.currentCardItem = target;
+    this.pendingConfirm = null;
     this.onNavigateCardItem?.(target);
     this.render();
 
@@ -454,6 +460,7 @@ export class ModalManager {
     this.btnEntry?.classList.toggle('is-open', this.activeOverlay === 'entrada');
     this.btnPick?.classList.toggle('is-open', this.activeOverlay === 'pick');
     if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
+    document.getElementById('collection-focus-bar')?.classList.toggle('is-modal-hidden', Boolean(this.activeOverlay));
     this.onSyncNotifFab?.();
   }
 
@@ -479,6 +486,7 @@ export class ModalManager {
     this.adReturnOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
+    this.pendingConfirm = null;
     this.vaultCameraDirty = false;
     this.floatingLayer.classList.remove('is-active');
     this.floatingLayer.innerHTML = '';
@@ -496,6 +504,7 @@ export class ModalManager {
     if (!item) return;
     this.adReturnOverlay = returnOverlay;
     this.currentCardItem = item;
+    this.pendingConfirm = null;
     this.activeOverlay = 'adDetail';
     this.floatingLayer.classList.add('is-active');
     this.syncBarStates();
@@ -509,6 +518,7 @@ export class ModalManager {
     }
     this.activeOverlay = mode;
     this.expandedBoxId = defaultExpanded;
+    this.pendingConfirm = null;
     if (item) this.currentCardItem = item;
     this.floatingLayer.classList.add('is-active');
     this.syncBarStates();
@@ -740,6 +750,7 @@ export class ModalManager {
 
   openCollectionDetail(collectionId) {
     this.activeCollectionId = collectionId || null;
+    this.pendingConfirm = null;
     this.open('collectionDetail');
   }
 
@@ -3481,7 +3492,11 @@ export class ModalManager {
     if (industries.length === 0) industries.push('Editorial, documental y archivo visual');
 
     const extraCultural = culturalTerms.filter((t) => !geoWords.has(t));
-    const hasCoords = Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng));
+    const hasCoords =
+      macro.lat !== null && macro.lat !== undefined && macro.lat !== '' &&
+      macro.lng !== null && macro.lng !== undefined && macro.lng !== '' &&
+      Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng)) &&
+      !(Math.abs(Number(macro.lat)) < 0.001 && Math.abs(Number(macro.lng)) < 0.001);
     const atlasPart = hasCoords ? `Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : '';
     const culturalParts = [geoText || 'Ubicación relativa pendiente', extraCultural.slice(0, 4).join(', '), atlasPart].filter(Boolean);
 
@@ -3585,7 +3600,7 @@ export class ModalManager {
         <div class="dim-tags-subnote dim-note-single-line">Tu dirección exacta nunca se comparte.</div>
       </div>
 
-      ${opondVal > 0 ? `
+      ${opondVal > 0.50 ? `
         <div class="dim-card-pdf control">
           <div class="dim-head-pdf">
             <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>6. Alerta de moderación (OPOND)</span></div>
@@ -3593,15 +3608,19 @@ export class ModalManager {
           </div>
           <div class="dim-tags-subnote dim-note-single-line">Contenido con restricción ética o privacidad reforzada.</div>
         </div>
+      ` : (opondVal > 0.25 ? `
+        <div style="font-size:0.70rem;background:#FEF7E0;color:#78350F;border:1px solid #EA8600;border-radius:10px;padding:5px 9px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+          <span>${this.ic('alert', { size: 13 })}</span><span>Revisión preventiva · Señal moderada (OPOND: ${opondVal.toFixed(2)})</span>
+        </div>
       ` : `
         <div style="font-size:0.70rem;background:#E6F4EA;color:#0D652D;border:1px solid #137333;border-radius:10px;padding:5px 9px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;">
           <span>${this.ic('shield', { size: 13 })}</span><span>Foto verificada · Sin alertas de seguridad</span>
         </div>
-      `}
+      `)}
 
       <div class="metrics-row-pdf" style="grid-template-columns:repeat(2,minmax(0,1fr));">
         <div class="metric-box-pdf">Puntuación: <strong>${Number(item.omega ?? 0).toFixed(2)}</strong></div>
-        <div class="metric-box-pdf">Valor sugerido: <strong>$${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</strong></div>
+        <div class="metric-box-pdf">Valor base (100%): <strong>$${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</strong></div>
       </div>
 
       <details class="jp-tech-details" style="margin-bottom:6px;">
@@ -3625,7 +3644,7 @@ export class ModalManager {
 
       ${reservingCollection ? `
         <div style="background:#EEF4FF;border:1px solid #0B57D0;border-radius:12px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;color:#041E49;">
-          <span><strong>Reservada en ${reservingCollection.kind} (${this.escAttr(reservingCollection.id)}):</strong> disponible en conjunto para preservar virginidad de licencias.</span>
+          <span><strong>Reservada en ${reservingCollection.kind} (${this.escAttr(reservingCollection.id)}):</strong> disponible en conjunto (${this.escAttr(COLLECTION_LICENSE_LABELS[reservingCollection.licenseType] || reservingCollection.licenseType)} · <strong>$${Number(reservingCollection.currentPriceUsd || 0).toFixed(2)} USD</strong> por ${reservingCollection.iduIds?.length || 0} UF).</span>
           <button type="button" class="vault-mini-btn" id="btn-6d-open-col">Ver conjunto</button>
         </div>
       ` : ''}
@@ -3665,20 +3684,32 @@ export class ModalManager {
         </div>` : ''}
         <div class="lic-row-pdf">
           ${!exclLocked ? `
-          <button type="button" class="lic-btn-pdf" data-type="total">
+          <button type="button" class="lic-btn-pdf" data-type="total" data-price="${totalPrice}">
             <span class="lic-type-pdf">Licencia comercial exclusiva</span>
             <span class="lic-price-pdf">$${totalPrice.toFixed(2)}</span>
           </button>
           ` : ''}
-          <button type="button" class="lic-btn-pdf" data-type="parcial">
+          <button type="button" class="lic-btn-pdf" data-type="parcial" data-price="${parcialPrice}">
             <span class="lic-type-pdf">Licencia comercial compartida</span>
             <span class="lic-price-pdf">$${parcialPrice.toFixed(2)}</span>
           </button>
-          <button type="button" class="lic-btn-pdf" data-type="contemplativa">
+          <button type="button" class="lic-btn-pdf" data-type="contemplativa" data-price="${contempPrice}">
             <span class="lic-type-pdf">Licencia recreativa</span>
             <span class="lic-price-pdf">$${contempPrice.toFixed(contempPrice > 0 && contempPrice < 0.05 ? 3 : 2)}</span>
           </button>
         </div>
+        ${this.pendingConfirm?.kind === 'license' && this.pendingConfirm.itemId === item.id ? `
+          <div class="jp-confirm-box" id="lic-confirm-box">
+            <div class="jp-confirm-title">${this.escAttr(this.pendingConfirm.title)}</div>
+            <div class="jp-confirm-summary">${this.escAttr(this.pendingConfirm.summaryLine)}</div>
+            <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.rightsLine)}</div>
+            <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.billingNote)}</div>
+            <div class="jp-confirm-actions">
+              <button type="button" class="vault-mini-btn secondary" id="lic-confirm-cancel">${this.escAttr(this.pendingConfirm.cancelLabel)}</button>
+              <button type="button" class="vault-mini-btn jp-confirm-exec" id="lic-confirm-exec">${this.escAttr(this.pendingConfirm.confirmLabel)}</button>
+            </div>
+          </div>
+        ` : ''}
       `;
       })()}
       ${this.renderFichaVisualFooter(item)}
@@ -3720,8 +3751,29 @@ export class ModalManager {
     stack.querySelectorAll('.lic-btn-pdf').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onSelectLicense?.(item, btn.dataset.type);
+        const priceUsd = Number(btn.dataset.price || 0);
+        const confirmSpec = buildIndividualLicenseConfirmation({
+          item,
+          licenseType: btn.dataset.type,
+          priceUsd
+        });
+        if (!confirmSpec) return;
+        this.pendingConfirm = confirmSpec;
+        this.render();
+        document.getElementById('lic-confirm-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
+    });
+    document.getElementById('lic-confirm-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.pendingConfirm = null;
+      this.render();
+    });
+    document.getElementById('lic-confirm-exec')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pending = this.pendingConfirm;
+      if (!pending || pending.kind !== 'license' || pending.itemId !== item.id) return;
+      this.pendingConfirm = null;
+      this.onSelectLicense?.(item, pending.licenseType);
     });
   }
 
@@ -5865,6 +5917,18 @@ export class ModalManager {
                 <button type="button" class="vault-mini-btn secondary" id="col-pp-reset-ref">Restaurar ref.</button>
               </div>
             ` : ''}
+            ${this.pendingConfirm?.kind === 'collection' && this.pendingConfirm.collectionId === col.id ? `
+              <div class="jp-confirm-box ${this.pendingConfirm.tone === 'accept' ? 'is-accept' : ''}" id="col-confirm-box">
+                <div class="jp-confirm-title">${this.escAttr(this.pendingConfirm.title)}</div>
+                <div class="jp-confirm-summary">${this.escAttr(this.pendingConfirm.summaryLine)}</div>
+                <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.rightsLine)}</div>
+                <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.billingNote)}</div>
+                <div class="jp-confirm-actions">
+                  <button type="button" class="vault-mini-btn secondary" id="col-confirm-cancel">${this.escAttr(this.pendingConfirm.cancelLabel)}</button>
+                  <button type="button" class="vault-mini-btn jp-confirm-exec" id="col-confirm-exec">${this.escAttr(this.pendingConfirm.confirmLabel)}</button>
+                </div>
+              </div>
+            ` : ''}
           </div>
         ` : ''}
 
@@ -5919,37 +5983,87 @@ export class ModalManager {
       this.render();
     };
 
+    const openColConfirm = (spec) => {
+      if (!spec) return;
+      this.pendingConfirm = spec;
+      this.render();
+      document.getElementById('col-confirm-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
     document.getElementById('col-offer-down')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'down' });
-      if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD (notificado a involucrados)`);
-      refreshAfterAction(res.collection || col);
+      openColConfirm(buildCollectionActionConfirmation({
+        action: 'offer_down',
+        collection: col,
+        amountUsd: downPreview.attemptedUsd
+      }));
     });
     document.getElementById('col-offer-up')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'up' });
-      if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD`);
-      refreshAfterAction(res.collection || col);
+      openColConfirm(buildCollectionActionConfirmation({
+        action: 'offer_up',
+        collection: col,
+        amountUsd: upPreview.amountUsd
+      }));
     });
     document.getElementById('col-buy-now')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
-      if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
-      refreshAfterAction(res.collection || col);
+      openColConfirm(buildCollectionActionConfirmation({
+        action: 'buy',
+        collection: col,
+        amountUsd: col.currentPriceUsd
+      }));
     });
 
     document.getElementById('col-pp-accept')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const res = respondToCollectionOffer(col.id, { action: 'accept', sponsorName: this.getProfileDisplayName() });
-      if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.('Oferta aceptada · conjunto vendido y liquidado');
-      refreshAfterAction(res.collection || col);
+      openColConfirm(buildCollectionActionConfirmation({
+        action: 'accept',
+        collection: col,
+        amountUsd: pendingOffer?.amountUsd || col.currentPriceUsd,
+        buyerName: pendingOffer?.buyerName || 'Comprador UFI'
+      }));
     });
+
+    document.getElementById('col-confirm-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.pendingConfirm = null;
+      this.render();
+    });
+    document.getElementById('col-confirm-exec')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pending = this.pendingConfirm;
+      if (!pending || pending.kind !== 'collection' || pending.collectionId !== col.id) return;
+      this.pendingConfirm = null;
+
+      if (pending.action === 'buy') {
+        const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
+        if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
+        this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
+        refreshAfterAction(res.collection || col);
+        return;
+      }
+      if (pending.action === 'accept') {
+        const res = respondToCollectionOffer(col.id, { action: 'accept', sponsorName: this.getProfileDisplayName() });
+        if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
+        this.onShowToast?.('Oferta aceptada · conjunto vendido y liquidado');
+        refreshAfterAction(res.collection || col);
+        return;
+      }
+      if (pending.action === 'offer_down' || pending.action === 'offer_up') {
+        const direction = pending.action === 'offer_up' ? 'up' : 'down';
+        const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction });
+        if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
+        this.onShowToast?.(direction === 'down'
+          ? `Oferta enviada: $${res.offeredUsd.toFixed(2)} USD (notificado a involucrados)`
+          : `Oferta enviada: $${res.offeredUsd.toFixed(2)} USD`);
+        refreshAfterAction(res.collection || col);
+      }
+    });
+
     document.getElementById('col-pp-reject')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'reject', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.('Oferta rechazada');
@@ -5957,6 +6071,7 @@ export class ModalManager {
     });
     document.getElementById('col-pp-counter-down')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'counter_down', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Contraoferta −10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
@@ -5964,6 +6079,7 @@ export class ModalManager {
     });
     document.getElementById('col-pp-counter-up')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'counter_up', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Contraoferta +10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
@@ -5971,6 +6087,7 @@ export class ModalManager {
     });
     document.getElementById('col-pp-reset-ref')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'reset_ref', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.('Precio restaurado al valor referencial');

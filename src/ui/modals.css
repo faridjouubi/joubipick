@@ -2330,3 +2330,49 @@ label.jp-guide-final {
   flex-direction: column;
   gap: 4px;
 }
+
+.jp-confirm-box {
+  background: #FEF7E0;
+  border: 1.5px solid #EA8600;
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.jp-confirm-box.is-accept {
+  background: #E6F4EA;
+  border-color: #137333;
+}
+
+.jp-confirm-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0F172A;
+}
+
+.jp-confirm-summary {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #1E293B;
+}
+
+.jp-confirm-note {
+  font-size: 0.68rem;
+  color: #475569;
+  line-height: 1.35;
+}
+
+.jp-confirm-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.jp-confirm-actions .jp-confirm-exec {
+  flex: 1;
+  justify-content: center;
+}
