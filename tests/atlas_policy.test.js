@@ -85,6 +85,8 @@ test('Atlas: partitionAtlasItems no inventa (0,0) ni Caracas y excluye bloqueada
   assert.equal(part.ownCount, 1);
   assert.equal(part.ufiCount, 1);
   assert.equal(part.unlocatedCount, 1);
+  assert.equal(part.unlocatedItems.length, 1);
+  assert.equal(part.unlocatedItems[0].id, 'UF-NO-LOC');
   assert.equal(part.excludedBlockedCount, 3);
   assert.equal(part.mapped[1].base.precision, 'city_hub');
 });

@@ -140,8 +140,10 @@ export class MapExplorer {
     this.userLocationMarker = null;
     this.hubMarkers = [];
     this.thumbMarkers = [];
+    this.gpuCountMarkers = [];
     this.ccMarkers = [];
     this.eventMarkers = [];
+    this._gpuListenersAttached = false;
 
     this.isOpenFlag = false;
     this.mode = 'search'; // 'search' | 'atlas'
@@ -187,6 +189,9 @@ export class MapExplorer {
 
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
+      <button type="button" class="map-locate-btn map-fitall-btn" id="jp-map-fit-all" title="Ver todas las UF del mosaico en el mapa" aria-label="Ver todas las UF del mosaico en el mapa">
+        ${renderInlineIcon('globe', { size: 17, color: 'currentColor' })}
+      </button>
       <button type="button" class="map-locate-btn" id="jp-map-locate" title="Ir a mi ubicación real" aria-label="Ir a mi ubicación real">
         ${renderInlineIcon('target', { size: 18, color: 'currentColor' })}
       </button>
@@ -211,8 +216,13 @@ export class MapExplorer {
     this.hintEl = this.layerEl.querySelector('#jp-map-hint');
     this.applyBtn = this.layerEl.querySelector('#jp-map-apply');
     this.backBtn = this.layerEl.querySelector('#jp-map-back');
+    this.fitAllBtn = this.layerEl.querySelector('#jp-map-fit-all');
     this.locateBtn = this.layerEl.querySelector('#jp-map-locate');
 
+    this.fitAllBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.fitAllMappedItems({ animate: true });
+    });
     this.locateBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.locateUser();
@@ -311,11 +321,11 @@ export class MapExplorer {
       });
 
       map.on('style.load', () => {
-        if (this.mapReady) {
-          this.setupGpuUfLayers();
-          this.syncGpuUfSource();
-          this.scheduleRenderDomOverlays(0);
-        }
+        this.mapReady = true;
+        this.setupGpuUfLayers();
+        this.renderCatalogHubs();
+        this.syncGpuUfSource();
+        this.scheduleRenderDomOverlays(0);
       });
 
       map.on('moveend', () => {
@@ -386,32 +396,9 @@ export class MapExplorer {
           ['>', ['get', 'ownCount'], 0], '#0B57D0',
           '#007B83'
         ],
-        'circle-radius': [
-          'step', ['zoom'],
-          ['step', ['get', 'point_count'], 9, 10, 11, 50, 13],
-          6,
-          ['step', ['get', 'point_count'], 12, 10, 15, 50, 18],
-          9.5,
-          ['step', ['get', 'point_count'], 15, 10, 18, 50, 21]
-        ],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 10, 7, 14, 11.5, 18],
         'circle-stroke-width': 2.2,
         'circle-stroke-color': '#FFFFFF'
-      }
-    });
-
-    map.addLayer({
-      id: 'uf-cluster-count',
-      type: 'symbol',
-      source: 'uf-points',
-      filter: ['has', 'point_count'],
-      layout: {
-        'text-field': ['get', 'point_count_abbreviated'],
-        'text-font': ['Noto Sans Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 2, 9, 8, 10.5, 11.5, 11.5],
-        'text-allow-overlap': true
-      },
-      paint: {
-        'text-color': '#FFFFFF'
       }
     });
 
@@ -422,44 +409,69 @@ export class MapExplorer {
       filter: ['!', ['has', 'point_count']],
       paint: {
         'circle-color': ['get', 'frameColor'],
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4, 7, 6.2, 11.5, 8.8],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4.5, 7, 7, 11.5, 9.5],
         'circle-stroke-width': 1.8,
         'circle-stroke-color': '#FFFFFF'
       }
     });
 
-    map.on('mouseenter', 'uf-clusters', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'uf-clusters', () => { map.getCanvas().style.cursor = ''; });
-    map.on('mouseenter', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = ''; });
-
-    map.on('click', 'uf-clusters', async (e) => {
-      const feature = e.features?.[0];
-      if (!feature) return;
-      const clusterId = feature.properties?.cluster_id;
-      const coords = feature.geometry?.coordinates;
-      const source = map.getSource('uf-points');
-      if (!source || !coords) return;
+    // Solo añadir capa de texto WebGL si el estilo activo provee fuentes (`glyphs`).
+    // En el respaldo raster (Esri) los conteos se renderizan vía DOM ligero en renderAtlasOverlays().
+    if (map.getStyle()?.glyphs) {
       try {
-        const nextZoom = await source.getClusterExpansionZoom(clusterId);
-        map.easeTo({ center: coords, zoom: Math.min(14, Number(nextZoom || 12) + 0.5), duration: 420 });
-      } catch {
-        map.easeTo({ center: coords, zoom: Math.min(14, map.getZoom() + 2), duration: 420 });
-      }
-    });
+        map.addLayer({
+          id: 'uf-cluster-count',
+          type: 'symbol',
+          source: 'uf-points',
+          filter: ['has', 'point_count'],
+          layout: {
+            'text-field': ['get', 'point_count_abbreviated'],
+            'text-font': ['Noto Sans Bold'],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 2, 9.5, 8, 11, 11.5, 12],
+            'text-allow-overlap': true
+          },
+          paint: {
+            'text-color': '#FFFFFF'
+          }
+        });
+      } catch {}
+    }
 
-    map.on('click', 'uf-unclustered-point', (e) => {
-      const feature = e.features?.[0];
-      if (!feature) return;
-      const coords = feature.geometry?.coordinates;
-      const id = feature.properties?.id;
-      if (map.getZoom() < 11.5 && coords) {
-        map.easeTo({ center: coords, zoom: 13, duration: 420 });
-        return;
-      }
-      const item = id ? this.itemsById.get(id) : null;
-      if (item) this.onSelectIdu?.(item);
-    });
+    if (!this._gpuListenersAttached) {
+      this._gpuListenersAttached = true;
+      map.on('mouseenter', 'uf-clusters', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'uf-clusters', () => { map.getCanvas().style.cursor = ''; });
+      map.on('mouseenter', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = ''; });
+
+      map.on('click', 'uf-clusters', async (e) => {
+        const feature = e.features?.[0];
+        if (!feature) return;
+        const clusterId = feature.properties?.cluster_id;
+        const coords = feature.geometry?.coordinates;
+        const source = map.getSource('uf-points');
+        if (!source || !coords) return;
+        try {
+          const nextZoom = await source.getClusterExpansionZoom(clusterId);
+          map.easeTo({ center: coords, zoom: Math.min(14.5, Number(nextZoom || 12) + 0.6), duration: 420 });
+        } catch {
+          map.easeTo({ center: coords, zoom: Math.min(14.5, map.getZoom() + 2), duration: 420 });
+        }
+      });
+
+      map.on('click', 'uf-unclustered-point', (e) => {
+        const feature = e.features?.[0];
+        if (!feature) return;
+        const coords = feature.geometry?.coordinates;
+        const id = feature.properties?.id;
+        if (map.getZoom() < 12 && coords) {
+          map.easeTo({ center: coords, zoom: 13.5, duration: 420 });
+          return;
+        }
+        const item = id ? this.itemsById.get(id) : null;
+        if (item) this.onSelectIdu?.(item);
+      });
+    }
   }
 
   clearMarkerList(list) {
@@ -561,6 +573,7 @@ export class MapExplorer {
 
   renderAtlasOverlays() {
     this.clearMarkerList(this.thumbMarkers);
+    this.clearMarkerList(this.gpuCountMarkers);
     this.clearMarkerList(this.ccMarkers);
     this.clearMarkerList(this.eventMarkers);
 
@@ -580,6 +593,28 @@ export class MapExplorer {
     if (map.getLayer('uf-clusters')) map.setLayoutProperty('uf-clusters', 'visibility', gpuVis);
     if (map.getLayer('uf-cluster-count')) map.setLayoutProperty('uf-cluster-count', 'visibility', gpuVis);
     if (map.getLayer('uf-unclustered-point')) map.setLayoutProperty('uf-unclustered-point', 'visibility', gpuVis);
+
+    // Respaldo de etiquetas numéricas sobre clusters WebGL cuando el estilo no tiene `glyphs` (ej. Esri raster)
+    if (showUf && !showThumbnails && !map.getLayer('uf-cluster-count')) {
+      try {
+        const renderedClusters = map.queryRenderedFeatures({ layers: ['uf-clusters'].filter((id) => Boolean(map.getLayer(id))) });
+        const seenClusterIds = new Set();
+        for (const feat of renderedClusters) {
+          const cid = feat.properties?.cluster_id;
+          const cnt = Number(feat.properties?.point_count || 0);
+          const coords = feat.geometry?.coordinates;
+          if (!cnt || cnt <= 1 || !coords || seenClusterIds.has(cid)) continue;
+          seenClusterIds.add(cid);
+          const lbl = document.createElement('div');
+          lbl.className = 'atlas-gpu-count-label';
+          lbl.textContent = String(feat.properties?.point_count_abbreviated || cnt);
+          const marker = new this.maplibregl.Marker({ element: lbl, anchor: 'center' })
+            .setLngLat(coords)
+            .addTo(map);
+          this.gpuCountMarkers.push(marker);
+        }
+      } catch {}
+    }
 
     if (showThumbnails) {
       const bounds = map.getBounds();
@@ -808,6 +843,9 @@ export class MapExplorer {
       { id: 'cc', icon: 'layers', label: `CP / CC (${this.atlasCollections.length})` },
       { id: 'events', icon: 'trophy', label: `Eventos (${this.atlasEvents.length})` }
     ];
+    if (part.unlocatedCount > 0) {
+      filters.push({ id: 'unlocated', icon: 'image', label: `Sin GPS (${part.unlocatedCount})` });
+    }
 
     this.atlasFiltersEl.style.display = 'flex';
     this.atlasFiltersEl.innerHTML = filters
@@ -821,7 +859,12 @@ export class MapExplorer {
     this.atlasFiltersEl.querySelectorAll('.atlas-filter-chip').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.atlasFilter = btn.dataset.af;
+        const nextFilter = btn.dataset.af;
+        if (nextFilter === 'unlocated') {
+          this.showClusterDrawer(part.unlocatedItems || [], 'UF del mosaico sin GPS macro');
+          return;
+        }
+        this.atlasFilter = nextFilter;
         this.hideAtlasDetail();
         this.renderAtlasFilterStrip();
         this.syncGpuUfSource();
@@ -1060,6 +1103,42 @@ export class MapExplorer {
     );
   }
 
+  fitAllMappedItems({ animate = true } = {}) {
+    if (!this.map) return;
+    const pts = [];
+    for (const entry of this.lastAtlasPartition?.mapped || []) {
+      pts.push([entry.base.lng, entry.base.lat]);
+    }
+    if (pts.length === 0) {
+      for (const ev of this.atlasEvents || []) {
+        const c = parseValidAtlasCoord(ev?.macro?.lat, ev?.macro?.lng);
+        if (c) pts.push([c.lng, c.lat]);
+      }
+    }
+    if (pts.length === 0) {
+      this.map.jumpTo({ center: [-64.5, 9.8], zoom: 5 });
+      return;
+    }
+    let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (const [lng, lat] of pts) {
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+    if (maxLng - minLng > 0.005 || maxLat - minLat > 0.005) {
+      this.map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
+        padding: { top: 120, bottom: 140, left: 46, right: 56 },
+        maxZoom: 12.2,
+        duration: animate ? 500 : 0
+      });
+    } else {
+      const targetZoom = this.focusedItem ? 13 : 12.2;
+      if (animate) this.map.flyTo({ center: [minLng, minLat], zoom: targetZoom, duration: 480 });
+      else this.map.jumpTo({ center: [minLng, minLat], zoom: targetZoom });
+    }
+  }
+
   open({
     mode = 'search',
     allItems = [],
@@ -1103,22 +1182,11 @@ export class MapExplorer {
       this.renderCatalogHubs();
       this.syncGpuUfSource();
 
-      if (this.mode === 'atlas' && this.focusedItem) {
-        const focusCoords = resolveBaseMacro(this.focusedItem);
-        if (focusCoords) {
-          this.map.jumpTo({ center: [focusCoords.lng, focusCoords.lat], zoom: 13 });
-          this.scheduleRenderDomOverlays(0);
-          return;
-        }
-      }
       if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
         this.placeSelectionMarker(this.currentLocation.lat, this.currentLocation.lng);
         this.map.jumpTo({ center: [this.currentLocation.lng, this.currentLocation.lat], zoom: 11 });
       } else if (this.mode === 'atlas') {
-        const firstMapped = this.lastAtlasPartition?.mapped?.[0]?.base;
-        const firstEvt = this.atlasEvents?.find((ev) => parseValidAtlasCoord(ev?.macro?.lat, ev?.macro?.lng));
-        const target = firstMapped || (firstEvt ? { lat: Number(firstEvt.macro.lat), lng: Number(firstEvt.macro.lng) } : { lat: 9.75, lng: -63.18 });
-        this.map.jumpTo({ center: [target.lng, target.lat], zoom: 6 });
+        this.fitAllMappedItems({ animate: false });
       }
       this.scheduleRenderDomOverlays(0);
     }).catch(() => {

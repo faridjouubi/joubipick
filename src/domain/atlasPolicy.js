@@ -112,6 +112,7 @@ export function resolveAtlasItemCoords(item, knownHubs = ATLAS_KNOWN_HUBS) {
 
 export function partitionAtlasItems(items = [], knownHubs = ATLAS_KNOWN_HUBS) {
   const mapped = [];
+  const unlocatedItems = [];
   let unlocatedCount = 0;
   let excludedBlockedCount = 0;
   let ownCount = 0;
@@ -125,6 +126,7 @@ export function partitionAtlasItems(items = [], knownHubs = ATLAS_KNOWN_HUBS) {
     const base = resolveAtlasItemCoords(item, knownHubs);
     if (!base) {
       unlocatedCount++;
+      unlocatedItems.push(item);
       continue;
     }
     mapped.push({ item, base });
@@ -132,7 +134,7 @@ export function partitionAtlasItems(items = [], knownHubs = ATLAS_KNOWN_HUBS) {
     else ufiCount++;
   }
 
-  return { mapped, unlocatedCount, excludedBlockedCount, ownCount, ufiCount };
+  return { mapped, unlocatedItems, unlocatedCount, excludedBlockedCount, ownCount, ufiCount };
 }
 
 export function buildAtlasCollectionMarkers(commercialCollections = [], catalogItems = [], knownHubs = ATLAS_KNOWN_HUBS) {
