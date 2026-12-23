@@ -11,6 +11,11 @@ import {
   countUniqueGalleries,
   computePresenceDotRadius
 } from '../domain/atlasPolicy.js';
+import {
+  isVisualGuideEnabled,
+  computeActiveGuideCue,
+  applyGuideCueDom
+} from '../domain/setupGuide.js';
 
 const KNOWN_HUBS = ATLAS_KNOWN_HUBS;
 const ESRI_LIGHT_GRAY_STYLE = {
@@ -181,6 +186,8 @@ export class MapExplorer {
     this.userProfile = 'PI';
     this.matchCount = 0;
     this.activeDetail = null;
+    this.isCreatingEvent = false;
+    this._mapGuideState = { el: null, sig: null };
     this.searchActive = false;
     this.focusedItem = null;
     this.focusedItemId = null;
@@ -710,15 +717,15 @@ export class MapExplorer {
 
     if (showUf && this.hintEl && !this.activeDetail) {
       const part = this.lastAtlasPartition;
-      const unlocNote = part.unlocatedCount > 0 ? ` · ${part.unlocatedCount} sin ubicación macro` : '';
+      const unlocNote = part.unlocatedCount > 0 ? ` · ${part.unlocatedCount} sin ubicación` : '';
       if (isUnfoldMode) {
-        this.hintEl.textContent = 'Imágenes desplegadas en su zona macro · toca cualquiera para ver su ficha 6D';
+        this.hintEl.textContent = 'Fotos en su zona · toca cualquiera para ver detalles';
       } else if (isPhotoTotals) {
-        this.hintEl.textContent = `Sumatorias de fotografías${unlocNote} · acércate o toca para desplegar imágenes`;
+        this.hintEl.textContent = `Grupos de fotos${unlocNote} · acércate o toca para desplegar`;
       } else if (isGalleryTotals) {
-        this.hintEl.textContent = `Totalización de galerías (G)${unlocNote} · acércate o toca para ver sumatorias de fotos`;
+        this.hintEl.textContent = `Grupos de galerías (G)${unlocNote} · acércate o toca uno para ver fotos`;
       } else {
-        this.hintEl.textContent = `${part.mapped.length} UF · presencia global JoubiPick${unlocNote} · acércate para ver galerías`;
+        this.hintEl.textContent = `${part.mapped.length} fotos en el mapa${unlocNote} · acércate para ver grupos`;
       }
     }
 
@@ -829,13 +836,13 @@ export class MapExplorer {
     const part = this.lastAtlasPartition;
     const filters = [
       { id: 'all', icon: 'globe', label: `Todo (${part.mapped.length})` },
-      { id: 'own', icon: 'camera', label: `Mis UF (${part.ownCount})` },
-      { id: 'ufi', icon: 'globe', label: `UFI terceros (${part.ufiCount})` },
-      { id: 'cc', icon: 'layers', label: `CP / CC (${this.atlasCollections.length})` },
+      { id: 'own', icon: 'camera', label: `Mías (${part.ownCount})` },
+      { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount})` },
+      { id: 'cc', icon: 'layers', label: `Colecciones (${this.atlasCollections.length})` },
       { id: 'events', icon: 'trophy', label: `Eventos (${this.atlasEvents.length})` }
     ];
     if (part.unlocatedCount > 0) {
-      filters.push({ id: 'unlocated', icon: 'image', label: `Sin GPS (${part.unlocatedCount})` });
+      filters.push({ id: 'unlocated', icon: 'image', label: `Sin mapa (${part.unlocatedCount})` });
     }
 
     this.atlasFiltersEl.style.display = 'flex';
@@ -966,11 +973,31 @@ export class MapExplorer {
     });
   }
 
+  applyMapGuideCue() {
+    if (!this.layerEl) return;
+    if (!this.isOpenFlag) {
+      this._mapGuideState = applyGuideCueDom(null, this.layerEl, this._mapGuideState);
+      return;
+    }
+    const overlay = this.isCreatingEvent
+      ? 'mapCreateEvent'
+      : (this.mode === 'search' ? 'mapSearch' : null);
+    const cue = computeActiveGuideCue({
+      enabled: isVisualGuideEnabled(),
+      overlay,
+      mapHasLocation: Boolean(parseValidAtlasCoord(this.currentLocation?.lat, this.currentLocation?.lng)),
+      mapEvtTitleInput: this.detailEl?.querySelector('#evt-title-in')?.value || ''
+    });
+    this._mapGuideState = applyGuideCueDom(cue, this.layerEl, this._mapGuideState);
+  }
+
   hideAtlasDetail() {
     this.activeDetail = null;
+    this.isCreatingEvent = false;
     this.detailEl.style.display = 'none';
     this.detailEl.innerHTML = '';
     this.bottomPanelEl.style.display = 'flex';
+    this.applyMapGuideCue();
   }
 
   openCreateEventPrompt() {
@@ -982,13 +1009,14 @@ export class MapExplorer {
     const lat = macroCoords.lat;
     const lng = macroCoords.lng;
 
+    this.isCreatingEvent = true;
     this.bottomPanelEl.style.display = 'none';
     this.detailEl.style.display = 'flex';
     this.detailEl.innerHTML = `
       <div class="atlas-detail-head">
         <div>
-          <span class="atlas-detail-badge">Perfil ${this.userProfile} · Nuevo punto en Atlas</span>
-          <div class="atlas-detail-title">Instalar evento, concurso o misión</div>
+          <span class="atlas-detail-badge">Nuevo evento en el mapa</span>
+          <div class="atlas-detail-title">Crear evento, concurso o misión</div>
         </div>
         <button type="button" class="g1-link-btn" id="evt-cancel">Cancelar</button>
       </div>
@@ -1000,15 +1028,23 @@ export class MapExplorer {
           <option value="Misión">Misión</option>
           <option value="Invitación">Invitación</option>
         </select>
-        <input id="evt-tags-in" class="entry-input" style="flex:1.3;" type="text" placeholder="Etiquetas (ej. urbano, noche)" />
+        <input id="evt-tags-in" class="entry-input" style="flex:1.3;" type="text" placeholder="Palabras clave (ej. urbano, noche)" />
       </div>
       <input id="evt-reward-in" class="entry-input" type="text" placeholder="Premio o reconocimiento (opcional, ej. 150 JPK)" />
       <input id="evt-desc-in" class="entry-input" type="text" placeholder="Descripción breve (opcional)" />
-      <div class="atlas-detail-meta">Ubicación macro (~1.1 km · geoExact: null): ${loc?.label || `${lat}, ${lng}`}</div>
-      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">Publicar en el Atlas y UFI</button>
+      <div class="atlas-detail-meta">Ubicación aproximada (nunca muestra tu dirección exacta)</div>
+      <details class="jp-tech-details">
+        <summary>Detalle de privacidad</summary>
+        <div class="jp-tech-details-body">
+          Coordenadas redondeadas a cuadrícula macro (~1.1 km · <code>geoExact: null</code>): ${loc?.label || `${lat}, ${lng}`} · Perfil ${this.userProfile}.
+        </div>
+      </details>
+      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">Publicar evento</button>
     `;
 
+    this.detailEl.querySelector('#evt-title-in')?.addEventListener('input', () => this.applyMapGuideCue());
     this.detailEl.querySelector('#evt-cancel')?.addEventListener('click', () => this.hideAtlasDetail());
+    this.applyMapGuideCue();
     this.detailEl.querySelector('#evt-submit')?.addEventListener('click', async () => {
       const title = this.detailEl.querySelector('#evt-title-in')?.value.trim();
       const kind = this.detailEl.querySelector('#evt-kind-in')?.value || 'Evento';
@@ -1167,6 +1203,7 @@ export class MapExplorer {
     this.hideAtlasDetail();
     this.renderAtlasFilterStrip();
     this.renderChipsAndSummary();
+    this.applyMapGuideCue();
 
     this.initMapIfNeeded().then(() => {
       if (!this.map || !this.isOpenFlag) return;
@@ -1197,6 +1234,7 @@ export class MapExplorer {
     }
     this.layerEl.classList.remove('is-active');
     this.layerEl.setAttribute('aria-hidden', 'true');
+    this.applyMapGuideCue();
   }
 
   isOpen() {
@@ -1485,5 +1523,6 @@ export class MapExplorer {
     }
     this.onPreviewLocation?.(loc);
     this.renderChipsAndSummary();
+    this.applyMapGuideCue();
   }
 }

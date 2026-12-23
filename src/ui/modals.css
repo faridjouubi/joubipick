@@ -2285,3 +2285,48 @@ label.jp-guide-final {
     animation: none;
   }
 }
+
+/* Bloque desplegable para conservar detalles técnicos y legales sin recargar la vista principal */
+.jp-tech-details {
+  background: #F8F9FA;
+  border: 1px solid #DADCE0;
+  border-radius: 10px;
+  padding: 6px 9px;
+  font-size: 0.70rem;
+  color: var(--md-text-secondary);
+  line-height: 1.42;
+}
+
+.jp-tech-details > summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--md-primary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  user-select: none;
+}
+
+.jp-tech-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.jp-tech-details > summary::after {
+  content: '▾';
+  font-size: 0.78rem;
+}
+
+.jp-tech-details[open] > summary::after {
+  content: '▴';
+}
+
+.jp-tech-details-body {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #E8EAED;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

@@ -123,12 +123,15 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_sensitive_or_opond',
-      badgeLabel: 'Bloqueada · Privada',
+      badgeLabel: isSensitiveDoc ? 'Foto privada (documento)' : 'Foto privada (bloqueada)',
       tone: 'blocked',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
       message: isSensitiveDoc
+        ? 'Solo tú puedes ver esta foto; nunca se muestra a otras personas.'
+        : 'Guardada solo en tu galería privada; no se muestra a terceros.',
+      technicalMessage: isSensitiveDoc
         ? 'Documento sensible detectado (OPOND > 0.50). Visible solo en tu galería para tu revisión: nunca se expone ni es aceptada por terceros en el UFI.'
         : 'UF bloqueada por control OPOND (> 0.50). Visible solo en tu galería: no se expone ni es aceptada por terceros en el UFI.'
     };
@@ -139,12 +142,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_minor_protection',
-      badgeLabel: 'Protección de menores · Privada',
+      badgeLabel: 'Foto privada (menores)',
       tone: 'minor',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
-      message: 'Resguardada exclusivamente en tu galería personal por protección de menores identificables. No se expone ni se comercializa en el UFI de terceros.'
+      message: 'Guardada solo para ti por seguridad; nunca se muestra ni se vende a otros.',
+      technicalMessage: 'Resguardada exclusivamente en tu galería personal por protección de menores identificables. No se expone ni se comercializa en el UFI de terceros.'
     };
   }
 
@@ -153,12 +157,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_not_commercializable',
-      badgeLabel: 'Solo galería local (Ω = 0)',
+      badgeLabel: 'Solo en tu galería',
       tone: 'local',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'No comercializable (Ω = 0.00). Permanece solo en tu galería local y no se publica en el UFI de terceros.'
+      message: 'Esta foto se conserva solo en tu galería y no se publica en el catálogo general.',
+      technicalMessage: 'No comercializable (Ω = 0.00). Permanece solo en tu galería local y no se publica en el UFI de terceros.'
     };
   }
 
@@ -167,12 +172,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'private_people_preference',
-      badgeLabel: 'Privada · Personas',
+      badgeLabel: 'Solo en tu galería (personas)',
       tone: 'local',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'Por tu preferencia de privacidad, esta UF con personas permanece solo en tu galería y no se envía al UFI.'
+      message: 'Por tu ajuste de privacidad, esta foto con personas solo la ves tú.',
+      technicalMessage: 'Por tu preferencia de privacidad, esta UF con personas permanece solo en tu galería y no se envía al UFI.'
     };
   }
 
@@ -181,12 +187,15 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: true,
       reason: 'ok_out_of_locality',
-      badgeLabel: radius > 0 ? `Escudo local (${radius} km)` : 'Visible en todo el UFI',
+      badgeLabel: radius > 0 ? 'Protegida en tu ciudad' : 'Visible para todos',
       tone: 'shield',
       bannerBg: '#E8F0FE',
       bannerBorder: '#0B57D0',
       bannerText: '#041E49',
       message: radius > 0
+        ? 'Quienes están cerca de ti o del lugar de la foto no la ven; personas en otras ciudades sí.'
+        : 'Visible libremente en toda la comunidad.',
+      technicalMessage: radius > 0
         ? `Escudo de proximidad doble activo (${radius} km): oculta en el servidor a terceros cercanos a la ubicación de la foto o a tu galería de origen. Visible libremente fuera de esas localidades.`
         : 'Visible libremente en todo el UFI (escudo de proximidad configurado en 0 km).'
     };
@@ -196,12 +205,15 @@ export function evaluateUfiPublicationEligibility(
     ...base,
     eligible: true,
     reason: 'ok_global',
-    badgeLabel: 'Visible en todo el UFI',
+    badgeLabel: 'Visible para todos',
     tone: 'ok',
     bannerBg: '#E6F4EA',
     bannerBorder: '#137333',
     bannerText: '#0D652D',
     message: containsPeople
+      ? 'Visible en tu ciudad y en todo el mundo según tu ajuste.'
+      : 'Apta y visible para toda la comunidad (tu dirección exacta nunca se comparte).',
+    technicalMessage: containsPeople
       ? 'Difusión local habilitada por el autor (eventos/comercio): visible en todo el UFI.'
       : 'Apta y visible libremente en todo el UFI (geoExact: null).'
   };

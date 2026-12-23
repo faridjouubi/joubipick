@@ -106,7 +106,8 @@ import { buildNotificationsAndNewsFeed, markNotificationsRead } from '../service
 import {
   isVisualGuideEnabled,
   setVisualGuideEnabled,
-  computeActiveGuideCue
+  computeActiveGuideCue,
+  applyGuideCueDom
 } from '../domain/setupGuide.js';
 import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
@@ -286,7 +287,9 @@ export class ModalManager {
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
     this.vaultCameraOpen = false;
+    this.vaultCameraDirty = false;
     this.vaultBackupOpen = false;
+    this._guideDomState = { el: null, sig: null };
     this.vaultCloudOpen = false;
     this.vaultLocalCloudCfgOpen = false;
     this.vaultOAuthDriveOpen = false;
@@ -475,6 +478,7 @@ export class ModalManager {
     this.adReturnOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
+    this.vaultCameraDirty = false;
     this.floatingLayer.classList.remove('is-active');
     this.floatingLayer.innerHTML = '';
     this.syncBarStates();
@@ -591,7 +595,15 @@ export class ModalManager {
       expandedBoxId: this.expandedBoxId,
       consentAccepted: Boolean(this.state.consent?.accepted),
       legalChecked: document.getElementById('chk-auth-legal')?.checked !== false,
+      authAiChecked: Boolean(document.getElementById('chk-auth-ai')?.checked),
+      authAiKeyInput: document.getElementById('inp-auth-ai-key')?.value,
+      authAiKeyValid: (() => {
+        const val = String(document.getElementById('inp-auth-ai-key')?.value || '').trim();
+        return val.startsWith('AIza') && val.length >= 20;
+      })(),
       userUploadCount: Number(this.state.userUploadCount || userItems.length || 0),
+      vaultCameraOpen: Boolean(this.vaultCameraOpen),
+      vaultCameraDirty: Boolean(this.vaultCameraDirty),
       vaultBackupOpen: this.vaultBackupOpen,
       vaultOAuthDriveOpen: this.vaultOAuthDriveOpen,
       vaultCloudOpen: this.vaultCloudOpen,
@@ -625,63 +637,26 @@ export class ModalManager {
       ufiConnected: Boolean(this.state.ufiGlobalStats?.connected),
       ccTitleInput: document.getElementById('cc-title-input')?.value,
       collectionBuilderActive: Boolean(this.state.collectionBuilderActive),
-      collectionSelectedCount: Number(this.state.collectionSelectedCount || 0)
+      collectionSelectedCount: Number(this.state.collectionSelectedCount || 0),
+      entryTextInput: document.getElementById('entry-search-input')?.value ?? this.state.textQuery ?? '',
+      voiceTermCount: extractContentKeywordsFromSpeech(this.state.textQuery || '').length,
+      drFrom: document.getElementById('dr-from-input')?.value || normalizeDateFilter(this.state.dateFilter || DEFAULT_DATE_FILTER).from,
+      drTo: document.getElementById('dr-to-input')?.value || normalizeDateFilter(this.state.dateFilter || DEFAULT_DATE_FILTER).to,
+      evcfgTitleInput: document.getElementById('evcfg-title')?.value,
+      colHasPendingOffer: (() => {
+        if (this.activeOverlay !== 'collectionDetail') return false;
+        const c = loadCommercialCollections().find((x) => x?.id === this.activeCollectionId);
+        return Boolean(c?.status === 'active' && c?.negotiation?.pendingOffer);
+      })(),
+      colIsSponsorPp: this.userProfile === 'PP' || canAccessMasterCounter(),
+      ogSessionActive: Boolean(getGovernanceSession()),
+      ogIsOwner: getGovernanceSession()?.role === GOVERNANCE_ROLES.OWNER,
+      ogHasKeyFile: Boolean(document.getElementById('og-key-file')?.files?.length),
+      certVerifyOpen: Boolean(document.getElementById('cert-verify-details')?.open),
+      certVerifyInput: document.getElementById('cert-verify-input')?.value
     });
 
-    const rawTarget = cue?.targetSelector ? document.querySelector(cue.targetSelector) : null;
-    const isCheckbox = rawTarget?.tagName === 'INPUT' && rawTarget.type === 'checkbox';
-    const visualTarget = isCheckbox ? (rawTarget.closest('label') || rawTarget) : rawTarget;
-    const sig = cue ? `${cue.targetSelector}|${cue.tone}|${cue.label || ''}|${cue.flow || ''}` : null;
-
-    if (
-      visualTarget &&
-      visualTarget === this._activeGuideEl &&
-      sig === this._activeGuideSig &&
-      document.contains(visualTarget) &&
-      (visualTarget.tagName !== 'INPUT' || !cue?.label || Boolean(visualTarget.parentElement?.querySelector('.jp-guide-input-pill')))
-    ) {
-      return;
-    }
-
-    document.querySelectorAll('.jp-guide-next, .jp-guide-final').forEach((el) => {
-      el.classList.remove('jp-guide-next', 'jp-guide-final');
-      delete el.dataset.guideLabel;
-    });
-    document.querySelectorAll('.jp-guide-input-pill').forEach((el) => el.remove());
-    document.querySelectorAll('.jp-guide-input-host').forEach((el) => el.classList.remove('jp-guide-input-host'));
-
-    if (!visualTarget) {
-      this._activeGuideEl = null;
-      this._activeGuideSig = null;
-      return;
-    }
-
-    this._activeGuideEl = visualTarget;
-    this._activeGuideSig = sig;
-    visualTarget.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
-
-    if (visualTarget.tagName === 'INPUT') {
-      if (cue.label) {
-        const parentEl = visualTarget.parentElement;
-        if (parentEl) {
-          parentEl.classList.add('jp-guide-input-host');
-          const pill = document.createElement('span');
-          pill.className = `jp-guide-input-pill ${cue.tone === 'final' ? 'is-final' : 'is-next'}`;
-          pill.setAttribute('aria-hidden', 'true');
-          pill.textContent = cue.label;
-          if (visualTarget.offsetParent === parentEl) {
-            pill.style.top = `${Math.max(-9, visualTarget.offsetTop - 9)}px`;
-            pill.style.right = `${Math.max(8, parentEl.clientWidth - (visualTarget.offsetLeft + visualTarget.offsetWidth) + 10)}px`;
-          } else {
-            pill.style.top = '-9px';
-            pill.style.right = '10px';
-          }
-          parentEl.appendChild(pill);
-        }
-      }
-    } else if (cue.label) {
-      visualTarget.dataset.guideLabel = cue.label;
-    }
+    this._guideDomState = applyGuideCueDom(cue, document, this._guideDomState);
   }
 
   async runAuthorizedDataTransfer(action, onApproved) {
@@ -773,10 +748,10 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · ${userItems.length} UF propia(s)</span></span></div>
-        <div class="auth-title">Mi Galería JoubiPick y Cámara</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Mi galería · ${userItems.length} foto(s)</span></span></div>
+        <div class="auth-title">Mis fotos y cámara</div>
         <div class="auth-lead">
-          Elige fotos de tu dispositivo o toma una captura directa. Todas las imágenes pasan automáticamente al análisis <strong>IDU</strong> y ficha <strong>6D</strong>.
+          Elige fotos de tu equipo o toma una ahora. JoubiPick las organiza y describe automáticamente.
         </div>
 
         <div class="vault-grid-actions">
@@ -801,7 +776,7 @@ export class ModalManager {
         </button>
 
         <button type="button" class="sub-fn-btn" id="vault-toggle-camcfg">
-          <span class="jp-btn-ic">${this.ic('settings')}<span>Configurar relación Cámara ↔ JoubiPick</span></span>
+          <span class="jp-btn-ic">${this.ic('settings')}<span>Opciones de cámara</span></span>
           <span style="color:var(--md-primary);font-weight:700;">${this.vaultCameraOpen ? '▴' : '▾'}</span>
         </button>
 
@@ -809,22 +784,22 @@ export class ModalManager {
           <div class="vault-cfg-box">
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-direct" ${cfg.directToVault !== false ? 'checked' : ''} />
-              <span><strong>Guardar capturas directo en Galeria JoubiPick:</strong> cada foto tomada se incorpora sin pasos extra.</span>
+              <span><strong>Guardar capturas directo en tu galería:</strong> cada foto se agrega sin pasos extra.</span>
             </label>
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-6d" ${cfg.autoAnalyze6D !== false ? 'checked' : ''} />
-              <span><strong>Análisis automático IDU + 5 POND + OPOND:</strong> disponible al instante incluso sin cobertura.</span>
+              <span><strong>Análisis automático al instante:</strong> funciona incluso sin internet.</span>
             </label>
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-native" ${cfg.watchNativeFolders !== false ? 'checked' : ''} />
-              <span><strong>Sincronizar carpeta cámara nativa (APK Android):</strong> preparado para captura automática en segundo plano.</span>
+              <span><strong>Detectar carpeta de cámara (app Android):</strong> sincroniza nuevas capturas automáticamente.</span>
             </label>
             <button type="button" class="g1-pill-btn" id="btn-save-camcfg" style="align-self:flex-end;">Guardar configuración</button>
           </div>
         ` : ''}
 
         <button type="button" class="sub-fn-btn" id="vault-open-aihub-btn">
-          <span class="jp-btn-ic">${this.ic('ai')}<span>${userItems.length} UF en tu galería · Ver análisis IA y listado AD</span></span>
+          <span class="jp-btn-ic">${this.ic('ai')}<span>${userItems.length} fotos guardadas · Ver análisis e IA</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
@@ -837,7 +812,7 @@ export class ModalManager {
               : (this.state.driveSyncStatus?.connected ? 'Drive conectado' : 'Opcional'));
           return `
             <button type="button" class="sub-fn-btn" id="vault-toggle-backup-panel">
-              <span class="jp-btn-ic">${this.ic('cloud')}<span>Respaldo en nube y cambio de equipo</span></span>
+              <span class="jp-btn-ic">${this.ic('cloud')}<span>Copia de seguridad y cambio de equipo</span></span>
               <span style="display:flex;align-items:center;gap:6px;">
                 <span style="background:#F1F3F4;color:#475569;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;">${this.escAttr(backupPill)}</span>
                 <span style="color:var(--md-primary);font-weight:700;">${this.vaultBackupOpen ? '▴' : '▾'}</span>
@@ -939,13 +914,19 @@ export class ModalManager {
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="jp-btn-ic" style="font-size:13px;font-weight:700;color:#1F2937;">
                   ${this.ic('folder', { size: 15, color: '#0B57D0' })}
-                  <span>Continuidad · Carpeta /JoubiPick/ (Sin OAuth · $0)</span>
+                  <span>Carpeta de respaldo /JoubiPick/</span>
                 </span>
                 <span style="${localBadgeStyle}border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">${this.escAttr(localBadgeText)}</span>
               </div>
               <div style="font-size:11.5px;color:#475569;line-height:1.45;">
-                Resguarda tus originales HD en <code>/originales/</code> y tu catálogo en <code>indice_ad_idu.json</code> en una carpeta que puedes sincronizar con <strong>Google Drive de escritorio, MEGA, Dropbox, OneDrive o Syncthing</strong>, sin Google Cloud Console ni restricciones de país, con puente automático al <strong>UFI</strong> (<code>geoExact: null</code>).
+                Guarda tus fotos originales y tu índice en una carpeta local o en tu nube (Drive, MEGA, Dropbox, OneDrive) sin cuentas extra.
               </div>
+              <details class="jp-tech-details">
+                <summary>Ver detalle técnico del respaldo</summary>
+                <div class="jp-tech-details-body">
+                  <div>Sin OAuth ($0): resguarda originales HD en <code>/originales/</code> y tu catálogo en <code>indice_ad_idu.json</code>, compatible con Google Drive de escritorio, MEGA, Dropbox, OneDrive o Syncthing, con puente automático al <strong>UFI</strong> (<code>geoExact: null</code>).</div>
+                </div>
+              </details>
               <div style="font-size:11px;color:#334155;">
                 ${localBusy ? `<strong>${this.escAttr(localSt.busyMessage || 'Sincronizando…')}</strong>` : `${localSyncText} · ${localOrigCount} original(es) · ${localIdxCount} UF en índice`}
               </div>
@@ -1098,8 +1079,12 @@ export class ModalManager {
       this.vaultCameraOpen = !this.vaultCameraOpen;
       this.render();
     });
+    document.getElementById('chk-cam-direct')?.addEventListener('change', () => { this.vaultCameraDirty = true; this.applyVisualGuideCue(); });
+    document.getElementById('chk-cam-6d')?.addEventListener('change', () => { this.vaultCameraDirty = true; this.applyVisualGuideCue(); });
+    document.getElementById('chk-cam-native')?.addEventListener('change', () => { this.vaultCameraDirty = true; this.applyVisualGuideCue(); });
     document.getElementById('btn-save-camcfg')?.addEventListener('click', async (e) => {
       e.stopPropagation();
+      this.vaultCameraDirty = false;
       await this.onSaveCameraConfig?.({
         directToVault: Boolean(document.getElementById('chk-cam-direct')?.checked),
         autoAnalyze6D: Boolean(document.getElementById('chk-cam-6d')?.checked),
@@ -1272,12 +1257,18 @@ export class ModalManager {
       tabBodyHtml = `
         <div class="ad-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span class="ad-section-title">1. Motor Gemini Vision (cuota gratuita)</span>
+            <span class="ad-section-title">1. Activa tu IA gratis (Google)</span>
             <span class="aihub-badge ${isAiReady ? 'is-ai' : 'is-local'}">${isAiReady ? 'IA Activa' : 'Clave pendiente'}</span>
           </div>
           <div style="font-size:0.7rem;color:var(--md-text-secondary);">
-            Modelo activo: <strong>${this.escAttr(aiCfg.model || 'gemini-2.5-flash')}</strong> · Tus originales HD jamás salen del dispositivo.
+            Tus fotos originales jamás salen de tu equipo.
           </div>
+          <details class="jp-tech-details" style="margin-top:4px;">
+            <summary>Ver detalle técnico del motor</summary>
+            <div class="jp-tech-details-body">
+              <div>Modelo activo: <strong>${this.escAttr(aiCfg.model || 'gemini-2.5-flash')}</strong> (cuota gratuita directa desde tu cuenta de Google AI Studio; solo se envía una copia reducida).</div>
+            </div>
+          </details>
           <div class="auth-ai-steps" style="margin-top:4px;">
             <a class="auth-step-btn auth-step-btn-create" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
               <span>Obtener clave gratis en Google AI Studio</span>
@@ -1300,7 +1291,7 @@ export class ModalManager {
 
         <div class="ad-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span class="ad-section-title">2. Cobertura y cola secuencial</span>
+            <span class="ad-section-title">2. Progreso de análisis</span>
             <span style="font-size:0.71rem;font-weight:700;color:var(--md-primary);">${userSummary.coveragePct}%</span>
           </div>
           <div class="aihub-progress-track">
@@ -1326,8 +1317,8 @@ export class ModalManager {
           <button type="button" class="pick-chip ${adFilter === 'ai' ? 'active' : ''}" data-aihub-filter="ai">Con IA (${userSummary.aiAnalyzedCount})</button>
           <button type="button" class="pick-chip ${adFilter === 'pending' ? 'active' : ''}" data-aihub-filter="pending">Pendientes (${userSummary.pendingAiCount})</button>
           ${showAuditChips ? `
-            <button type="button" class="pick-chip ${adFilter === 'low' ? 'active' : ''}" data-aihub-filter="low">Baja cob. (${userSummary.lowCoverageIds.length})</button>
-            <button type="button" class="pick-chip ${adFilter === 'opond' ? 'active' : ''}" data-aihub-filter="opond">OPOND (${userSummary.opondAlertIds.length})</button>
+            <button type="button" class="pick-chip ${adFilter === 'low' ? 'active' : ''}" data-aihub-filter="low">Pocas etiquetas (${userSummary.lowCoverageIds.length})</button>
+            <button type="button" class="pick-chip ${adFilter === 'opond' ? 'active' : ''}" data-aihub-filter="opond">Bloqueadas (${userSummary.opondAlertIds.length})</button>
           ` : ''}
         </div>
 
@@ -1361,8 +1352,8 @@ export class ModalManager {
                   </div>
                 </div>
                 <div class="vault-item-btns">
-                  <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">Ver 6D</button>
-                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">Análisis AD</button>` : ''}
+                  <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">Ver ficha</button>
+                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">Más datos</button>` : ''}
                   ${!hasAi ? `<button type="button" class="vault-mini-btn" data-aihub-run-ai="${it.id}">Analizar IA</button>` : ''}
                 </div>
               </div>
@@ -1378,14 +1369,14 @@ export class ModalManager {
       tabBodyHtml = `
         <div class="ad-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <span class="ad-section-title">Nube CJT · Etiquetas atómicas</span>
+            <span class="ad-section-title">Nube de palabras</span>
             <div style="display:flex;gap:4px;">
-              <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">Mi galería (${userItems.length})</button>
-              <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">Catálogo UFI (${allItems.length})</button>
+              <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">Mis fotos (${userItems.length})</button>
+              <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">Todas (${allItems.length})</button>
             </div>
           </div>
           <div style="font-size:0.69rem;color:var(--md-text-secondary);">
-            ${scopeSummary.uniqueTagCount} palabras atómicas únicas en ${scopeItemsCount} UF. Toca una etiqueta para filtrar el mosaico:
+            ${scopeSummary.uniqueTagCount} palabras únicas en ${scopeItemsCount} fotos. Toca una para filtrar:
           </div>
           <div class="ad-tags-wrap" style="max-height:145px;overflow-y:auto;">
             ${scopeSummary.topTags.length === 0
@@ -1433,10 +1424,10 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('ai')}<span>Joubi AI · Taxonomía atómica</span></span></div>
-        <div class="auth-title">Centro Joubi AI</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('ai')}<span>Asistente IA · Etiquetas</span></span></div>
+        <div class="auth-title">Asistente IA de fotos</div>
         <div style="font-size:0.73rem;color:var(--md-text-secondary);">
-          ${userSummary.totalItems} UF propias · ${userSummary.aiAnalyzedCount} con Gemini IA · ${userSummary.uniqueTagCount} etiquetas atómicas
+          ${userSummary.totalItems} fotos · ${userSummary.aiAnalyzedCount} analizadas con IA · ${userSummary.uniqueTagCount} palabras
         </div>
         ${placeholderItems.length > 0 ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.70rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 9px;">
@@ -1445,10 +1436,10 @@ export class ModalManager {
           </div>
         ` : ''}
 
-        <div class="aihub-tabs" role="tablist" aria-label="Secciones de Joubi AI">
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Motor IA</button>
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'ad' ? 'is-active' : ''}" data-aihub-tab="ad" aria-selected="${activeTab === 'ad'}">Listado AD (${userSummary.totalItems})</button>
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'cjt' ? 'is-active' : ''}" data-aihub-tab="cjt" aria-selected="${activeTab === 'cjt'}">Taxonomía CJT</button>
+        <div class="aihub-tabs" role="tablist" aria-label="Secciones de Asistente IA">
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Activar IA</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'ad' ? 'is-active' : ''}" data-aihub-tab="ad" aria-selected="${activeTab === 'ad'}">Mis fotos (${userSummary.totalItems})</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'cjt' ? 'is-active' : ''}" data-aihub-tab="cjt" aria-selected="${activeTab === 'cjt'}">Etiquetas</button>
         </div>
 
         ${tabBodyHtml}
@@ -1608,36 +1599,33 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Galeria JoubiPick · Autorizaciones</span></span></div>
-        <div class="auth-title">Activa tu Galería y Respaldo en la Nube</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Permisos y privacidad</span></span></div>
+        <div class="auth-title">Activa tu galería en 1 paso</div>
         <div class="auth-lead">
-          Al aprobar estas autorizaciones disfrutas todas las potencialidades de <strong>JoubiPick</strong>:
-          creación de la bóveda/carpeta <strong>Galeria JoubiPick</strong> en tu dispositivo, una carpeta en tu nube
-          para compartir y el registro de las miniaturas con sus <strong>IDU</strong> asociados para integrar la
-          <strong>Galería Fotográfica Universal (GFU)</strong> y operar aun fuera de cobertura.
+          Autoriza estos permisos para guardar tus fotos en tu equipo, organizarlas automáticamente y usar JoubiPick incluso sin internet.
         </div>
 
         <div class="auth-checks">
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-vault" ${consent.localVault !== false ? 'checked' : ''} />
-            <span><strong>Carpeta / Bóveda Galeria JoubiPick:</strong> almacenar miniaturas e IDU localmente en el dispositivo (${vaultMode}).</span>
+            <span><strong>Guardar mis fotos en este equipo:</strong> crea tu galería privada sin pasos extra.</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-cloud" ${consent.cloudBackupSync !== false ? 'checked' : ''} />
-            <span><strong>Carpeta en nube y respaldo GFU:</strong> respaldar miniaturas e IDU para compartir y mantener tus datos disponibles sin señal.</span>
+            <span><strong>Copia de respaldo para compartir:</strong> mantiene tus fotos y fichas disponibles sin señal.</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-geo" ${consent.locationGeo !== false ? 'checked' : ''} />
-            <span><strong>Ubicación relativa (GPS y metadatos EXIF):</strong> leer posición macro del dispositivo y de las capturas para el Atlas Fotográfico y ${renderDimIcon('cultural', { size: 12 })} Cultural (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK; usa EXIF o selector territorial en HTTP' : 'siempre manteniendo <code>geoExact: null</code>'}).</span>
+            <span><strong>Ubicación aproximada en el mapa:</strong> solo muestra zona o ciudad, nunca tu dirección exacta.</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
-            <span><strong>Consentimiento legal, mayoría de edad y mandato comercial:</strong> confirmo ser mayor de edad, poseer derechos legítimos sobre mis fotos, aceptar la privacidad por diseño (<code>geoExact: null</code>) y autorizar a JoubiPick y sus operadores verificados (PP) a incluir mis UF vírgenes en colecciones estratégicas (CP/CC) bajo piso protegido por singularidad (20%–80%) y reparto proporcional.</span>
+            <span><strong>Soy mayor de edad y dueño de mis fotos:</strong> confirmo mis derechos y autorizo a mostrarlas y ofrecer licencias en JoubiPick.</span>
           </label>
           <div class="auth-ai-guide">
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
               <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
-              <span><strong>Visión IA con tu cuota gratuita (Gemini):</strong> JoubiPick <strong>jamás recibe ni guarda</strong> tu archivo original HD; el análisis se envía directo desde tu dispositivo a tu propia cuenta de Google Gemini usando solo una imagen reducida.</span>
+              <span><strong>(Opcional) Activar IA gratuita de Google:</strong> describe tus fotos automáticamente sin enviar tus originales HD a JoubiPick.</span>
             </label>
             <div class="auth-ai-steps">
               <a
@@ -1678,12 +1666,15 @@ export class ModalManager {
         </div>
 
         <button type="button" class="sub-fn-btn" id="btn-auth-toggle-details">
-          <span>${this.authDetailsOpen ? 'Ocultar detalles legales e internacionales' : 'Ver detalles de autorización y normativas internacionales'}</span>
+          <span>${this.authDetailsOpen ? 'Ocultar detalle legal y técnico' : 'Ver detalle legal y técnico (RGPD, IDU, CP/CC)'}</span>
           <span style="color:var(--md-primary);font-weight:700;">${this.authDetailsOpen ? '▴' : '▾'}</span>
         </button>
 
         ${this.authDetailsOpen ? `
           <div class="auth-legal-panel">
+            <div class="auth-legal-item">
+              <strong>Mandato y alcance técnico:</strong> Al aprobar, las miniaturas y sus <strong>IDU</strong> integran la <strong>Galería Fotográfica Universal (GFU)</strong> en modo local (${vaultMode}). Autorizas a operadores verificados (PP) a incluir tus UF vírgenes en colecciones estratégicas (CP/CC) bajo piso protegido por singularidad (20%–80%) y reparto proporcional. Ubicación relativa GPS/EXIF siempre con <code>geoExact: null</code> (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK' : 'privacidad macro activa'}).
+            </div>
             <div class="auth-legal-item">
               <strong>1. Protección de Datos y Privacidad por Diseño:</strong> Alineado con el <strong>RGPD / GDPR</strong> (Reglamento UE 2016/679, Arts. 6, 7, 17, 20 y 25), el <strong>Convenio 108+</strong> del Consejo de Europa, directrices <strong>OCDE</strong> y <strong>CCPA/CPRA</strong>. Tu consentimiento es granular y revocable; puedes exportar tus datos o solicitar anonimización (<code>retirado_anonimizado</code>), y tu ubicación exacta residencial permanece aislada (<code>geoExact: null</code>).
             </div>
@@ -1701,7 +1692,7 @@ export class ModalManager {
 
         <div class="auth-actions">
           <button type="button" class="sub-fn-btn primary-md" id="btn-auth-approve">
-            ✓ 3. Aprobar y activar Galeria JoubiPick + Visión IA
+            ✓ Aprobar y activar mi galería
           </button>
           <div style="display:flex;gap:6px;">
             <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>Cargar mis fotos ahora</span></span></button>
@@ -1731,7 +1722,8 @@ export class ModalManager {
       }
     };
 
-    keyInput?.addEventListener('input', syncKeyStatus);
+    keyInput?.addEventListener('input', () => { syncKeyStatus(); this.applyVisualGuideCue(); });
+    document.getElementById('chk-auth-ai')?.addEventListener('change', () => this.applyVisualGuideCue());
     document.getElementById('chk-auth-legal')?.addEventListener('change', () => this.applyVisualGuideCue());
 
     document.getElementById('btn-auth-toggle-key')?.addEventListener('click', (e) => {
@@ -2069,13 +2061,13 @@ export class ModalManager {
       <div class="g1-hero-card">
         <div class="g1-hero-top">
           <div>
-            <div class="g1-hero-label">Plan actual</div>
+            <div class="g1-hero-label">Nivel actual</div>
             <div class="g1-hero-title">${planText.replace('Plus', '<span class="accent-plus">Plus</span>')}</div>
           </div>
           <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">Actualizar</button>
         </div>
         <div class="g1-hero-sub">
-          Acceso ${this.userProfile === 'PI' ? 'inicial (puedes aportar UF y comprar JPK)' : 'verificado'} · Saldo JPK activo · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
+          ${this.userProfile === 'PI' ? 'Puedes subir fotos y explorar el mapa' : 'Perfil verificado activo'} · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
         </div>
         ${this.userProfile === 'PI' ? `
           <div style="margin-top:8px;padding:7px 9px;background:#E8F0FE;color:#041E49;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;">
@@ -2094,33 +2086,40 @@ export class ModalManager {
 
       <div class="g1-cards-grid">
         <div class="g1-mini-card">
-          <div class="g1-mini-title">Galeria JoubiPick</div>
-          <div class="g1-ring">${this.state.userUploadCount || 0} UF</div>
-          <div class="g1-mini-sub">Carpeta y cámara</div>
+          <div class="g1-mini-title">Mis fotos</div>
+          <div class="g1-ring">${this.state.userUploadCount || 0}</div>
+          <div class="g1-mini-sub">Galería y cámara</div>
           <button type="button" class="g1-link-btn" id="g1-view-vault">Abrir</button>
         </div>
 
         <div class="g1-mini-card">
-          <div class="g1-mini-title">Almacenamiento</div>
-          <div class="g1-ring">${pct}% uso</div>
-          <div class="g1-mini-sub">${gpCount} UF en GP / CP${gpBreakdown} · ${usageDetail}</div>
-          <button type="button" class="g1-link-btn" id="g1-view-gp">Ver</button>
+          <div class="g1-mini-title">Espacio usado</div>
+          <div class="g1-ring">${pct}%</div>
+          <div class="g1-mini-sub">${usageDetail}</div>
+          <button type="button" class="g1-link-btn" id="g1-view-gp">Ver fotos</button>
         </div>
 
         <div class="g1-mini-card">
           <div class="g1-mini-title">Copia de seguridad</div>
-          <div class="g1-mini-metric" style="font-size:0.84rem;">${this.state.consent?.accepted ? 'Autorizada' : 'Pendiente'}</div>
-          <div class="g1-mini-sub">Galeria JoubiPick · ${this.state.userUploadCount || 0} UF tuyas</div>
-          <button type="button" class="g1-link-btn" id="g1-backup-btn">Autorizar / Exportar</button>
+          <div class="g1-mini-metric" style="font-size:0.84rem;">${this.state.consent?.accepted ? 'Activa' : 'Pendiente'}</div>
+          <div class="g1-mini-sub">${this.state.userUploadCount || 0} fotos tuyas</div>
+          <button type="button" class="g1-link-btn" id="g1-backup-btn">Guardar / Exportar</button>
         </div>
 
         <div class="g1-mini-card">
-          <div class="g1-mini-title">Lote de prueba</div>
+          <div class="g1-mini-title">Fotos de ejemplo</div>
           <div class="g1-mini-metric">${this.state.userUploadCount > 0 ? `${this.state.userUploadCount} propias` : `${this.state.activeUniqueCount || this.state.activeItems.length} demo`}</div>
-          <div class="g1-mini-sub">${this.state.userUploadCount > 0 ? 'Semillas reemplazadas' : 'Fotos de ejemplo'}</div>
+          <div class="g1-mini-sub">${this.state.userUploadCount > 0 ? 'Tus fotos activas' : 'Fotos guía'}</div>
           <button type="button" class="g1-link-btn" id="g1-clean-btn">${this.state.userUploadCount > 0 ? 'Limpiar lote' : 'Restablecer'}</button>
         </div>
       </div>
+      <details class="jp-tech-details" style="margin-top:8px;">
+        <summary>Ver detalles de cuenta (GP / CP / JPK)</summary>
+        <div class="jp-tech-details-body">
+          <div>Galería personal (GP / CP): <strong>${gpCount} UF</strong>${gpBreakdown}</div>
+          <div>Uso exacto: ${usageDetail} · Saldo JPK activo en Módulo Comercial.</div>
+        </div>
+      </details>
     `;
 
     this.floatingLayer.appendChild(stack);
@@ -2186,38 +2185,38 @@ export class ModalManager {
     const MENU_GROUPS = [
       {
         id: 'principal',
-        label: 'Principal · Almacenamiento y GP',
+        label: 'Mis fotos y galería',
         icon: 'folder',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: `Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
-          { label: 'Autorizaciones Galeria JoubiPick y Marco Legal', act: 'openAuth' },
+          { label: `Mis fotos y cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
+          { label: 'Permisos y privacidad', act: 'openAuth' },
           {
-            label: `Mosaico: Mi Galería Personal (GP) (${this.state.gpTotalCount ?? this.state.gpCount ?? 0})`,
+            label: `Ver solo mis fotos (${this.state.gpTotalCount ?? this.state.gpCount ?? 0})`,
             act: 'filterMyGallery',
             minProfile: 'PI',
             isActive: Boolean(this.state.onlyMyGallery)
           },
           {
-            label: `Mosaico: Solo Colecciones CP / CC (${this.state.collectionsItemsCount || 0})`,
+            label: `Ver solo colecciones (${this.state.collectionsItemsCount || 0})`,
             act: 'filterCollectionsMode',
             minProfile: 'PI',
             isActive: Boolean(this.state.onlyCollectionsMode)
           },
           {
-            label: 'Seguimiento cronológico (rango de fechas)',
+            label: 'Filtrar por fechas',
             act: 'openDateRange',
             minProfile: 'PI',
             isActive: isDateFilterActive(this.state.dateFilter) && normalizeDateFilter(this.state.dateFilter).mode === 'range'
           },
-          { label: 'Compartir enlace de mi GP', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
-          { label: 'Catálogo de colecciones (CP / CC)', act: 'openCollections' }
+          { label: 'Compartir mi galería', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
+          { label: 'Catálogo de colecciones', act: 'openCollections' }
         ]
       },
       {
         id: 'dimensiones',
-        label: 'Ponderaciones (5 POND + OPOND)',
+        label: 'Ordenar por estilo (5 criterios)',
         icon: 'layers',
         theme: 'theme-gold',
         profiles: ['PI', 'PE', 'PP'],
@@ -2225,26 +2224,26 @@ export class ModalManager {
       },
       {
         id: 'mercado',
-        label: 'Beneficios y mercado (JPK / VF)',
+        label: 'Precios y ganancias',
         icon: 'market',
         theme: 'theme-green',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: 'Cotizar UF central desde servidor', act: 'inspectCenter' },
-          { label: 'Crear / patrocinar CP o CC', act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
-          { label: 'Certificados de autenticidad UF / IDU', act: 'openCertificate', minProfile: 'PP', featureId: 'iduCertificates' }
+          { label: 'Calcular precio de la foto central', act: 'inspectCenter' },
+          { label: 'Crear una colección', act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
+          { label: 'Certificados de autenticidad', act: 'openCertificate', minProfile: 'PP', featureId: 'iduCertificates' }
         ]
       },
       {
         id: 'ai',
-        label: 'Joubi AI · Taxonomía atómica',
+        label: 'IA y etiquetas',
         icon: 'ai',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: 'Motor IA y cola de análisis (Gemini)', act: 'openAiHub', tab: 'engine' },
-          { label: 'Listado de AD analizados', act: 'openAiHub', tab: 'ad' },
-          { label: 'Taxonomía atómica (CJT) y auditoría', act: 'openAiHub', tab: 'cjt' }
+          { label: 'Activar y ejecutar IA', act: 'openAiHub', tab: 'engine' },
+          { label: 'Lista de mis fotos analizadas', act: 'openAiHub', tab: 'ad' },
+          { label: 'Nube de palabras', act: 'openAiHub', tab: 'cjt' }
         ]
       },
       {
@@ -2292,7 +2291,7 @@ export class ModalManager {
           const testMode = isProfileTestModeEnabled();
           const title = document.createElement('div');
           title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:4px;';
-          title.textContent = `Perfil activo: ${PROFILE_LABELS[this.userProfile] || this.userProfile}${verified.verifiedAt ? ` · Verificado (${verified.verifiedLevel})` : ' · Sin verificar'}`;
+          title.textContent = `Nivel actual: ${PROFILE_LABELS[this.userProfile] || this.userProfile}${verified.verifiedAt ? ' · Verificado' : ''}`;
           body.appendChild(title);
 
           if (this.userProfile !== 'PP') {
@@ -2333,15 +2332,14 @@ export class ModalManager {
           lifecycleBox.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:10px;background:#F1F3F4;border:1px solid #DADCE0;display:flex;flex-direction:column;gap:6px;font-size:0.72rem;color:#202124;';
           lifecycleBox.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span style="font-weight:700;">Estado de cuenta</span>
+              <span style="font-weight:700;">Estado</span>
               <span style="padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.68rem;background:${statusBg};color:${statusColor};">${this.escAttr(ACCOUNT_STATE_LABELS[inactEval.status] || inactEval.label)}</span>
             </div>
-            <div style="color:#5F6368;font-size:0.69rem;">Última actividad: ${this.escAttr(lastActDate)} · Inactivo a los ${inactEval.inactivityDays} d · En reposo a los ${inactEval.reposeDays} d</div>
             ${inactEval.status !== 'active' ? `<button type="button" class="sub-fn-btn" id="cfg-reactivate-account-btn" style="justify-content:center;background:#E6F4EA;color:#0D652D;border-color:#137333;">Reactivar cuenta ahora</button>` : ''}
             <div style="border-top:1px solid #DADCE0;padding-top:6px;display:flex;flex-direction:column;gap:4px;">
               <div style="display:flex;justify-content:space-between;font-size:0.69rem;">
-                <span style="font-weight:600;">${this.userProfile === 'PP' ? 'UF válidas en tu galería' : `Progreso hacia ${nextTier}`}</span>
-                <span style="font-weight:700;color:#0B57D0;">${this.userProfile === 'PP' ? `${validCount} UF · Nivel máximo` : `${validCount} / ${tierElig.requiredUfCount} UF válidas`}</span>
+                <span style="font-weight:600;">${this.userProfile === 'PP' ? 'Fotos aprobadas' : `Progreso hacia ${nextTier}`}</span>
+                <span style="font-weight:700;color:#0B57D0;">${this.userProfile === 'PP' ? `${validCount} fotos · Nivel máximo` : `${validCount} / ${tierElig.requiredUfCount} fotos aprobadas`}</span>
               </div>
               <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
                 <div style="height:100%;width:${this.userProfile === 'PP' ? 100 : tierElig.progressPct}%;background:${this.userProfile === 'PP' || tierElig.progressPct >= 100 ? '#137333' : '#0B57D0'};"></div>
@@ -2363,7 +2361,7 @@ export class ModalManager {
               downBtn.className = 'sub-fn-btn';
               downBtn.id = 'cfg-downgrade-pi-btn';
               downBtn.style.cssText = 'margin-top:6px;justify-content:center;color:#8C1D18;border-color:#F2B8B5;background:#FFFFFF;';
-              downBtn.textContent = 'Volver a perfil PI (regreso ordenado)';
+              downBtn.textContent = 'Cambiar a nivel Inicial (PI)';
               downBtn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 this.pendingDowngradeConfirm = true;
@@ -2441,29 +2439,16 @@ export class ModalManager {
             body.appendChild(govRow);
           }
 
-          const ownerGovBtn = document.createElement('button');
-          ownerGovBtn.type = 'button';
-          ownerGovBtn.className = 'sub-fn-btn';
-          ownerGovBtn.id = 'cfg-open-owner-gov';
-          ownerGovBtn.style.marginTop = '6px';
-          const govSession = getGovernanceSession();
-          ownerGovBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza y acceso de propietario${govSession ? ` (${govSession.role})` : ''}</span></span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
-          ownerGovBtn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            this.open('ownerGovernance');
-          });
-          body.appendChild(ownerGovBtn);
-
           const shieldKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
           const curScope = getUserDiffusionScope();
           const scopeWrap = document.createElement('div');
           scopeWrap.style.cssText = 'margin-top:6px;display:flex;flex-direction:column;gap:3px;';
           scopeWrap.innerHTML = `
-            <label for="cfg-diffusion-scope" style="font-size:0.67rem;font-weight:600;color:var(--md-text-secondary);">Visibilidad de fotos con personas (UFI)</label>
+            <label for="cfg-diffusion-scope" style="font-size:0.67rem;font-weight:600;color:var(--md-text-secondary);">Quién ve mis fotos con personas</label>
             <select id="cfg-diffusion-scope" class="auth-key-input" style="font-size:0.70rem;padding:6px 8px;">
-              <option value="${DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY}" ${curScope === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY ? 'selected' : ''}>Proteger en mi ciudad (${shieldKm} km · recomendado)</option>
-              <option value="${DIFFUSION_SCOPES.LOCAL_COMMERCIAL}" ${curScope === DIFFUSION_SCOPES.LOCAL_COMMERCIAL ? 'selected' : ''}>Permitir difusión local (eventos / comercio)</option>
-              <option value="${DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY}" ${curScope === DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY ? 'selected' : ''}>Solo mi galería (no publicar personas)</option>
+              <option value="${DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY}" ${curScope === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY ? 'selected' : ''}>Ocultar en mi ciudad (recomendado)</option>
+              <option value="${DIFFUSION_SCOPES.LOCAL_COMMERCIAL}" ${curScope === DIFFUSION_SCOPES.LOCAL_COMMERCIAL ? 'selected' : ''}>Mostrar también en mi ciudad</option>
+              <option value="${DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY}" ${curScope === DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY ? 'selected' : ''}>Solo yo (no publicar)</option>
             </select>
           `;
           scopeWrap.querySelector('#cfg-diffusion-scope')?.addEventListener('change', (ev) => {
@@ -2481,7 +2466,7 @@ export class ModalManager {
           const guideOn = isVisualGuideEnabled();
           const guideToggle = document.createElement('label');
           guideToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-primary);margin-top:6px;cursor:pointer;';
-          guideToggle.innerHTML = `<input type="checkbox" ${guideOn ? 'checked' : ''} /><span>Guía visual paso a paso (marcos rojo / verde)</span>`;
+          guideToggle.innerHTML = `<input type="checkbox" ${guideOn ? 'checked' : ''} /><span>Ayuda visual paso a paso (marcos rojo / verde)</span>`;
           guideToggle.querySelector('input')?.addEventListener('change', (ev) => {
             ev.stopPropagation();
             const next = setVisualGuideEnabled(Boolean(ev.target.checked));
@@ -2489,18 +2474,6 @@ export class ModalManager {
             this.applyVisualGuideCue();
           });
           body.appendChild(guideToggle);
-
-          if (isProfileTestModeAllowed()) {
-            const testToggle = document.createElement('label');
-            testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:6px;cursor:pointer;';
-            testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
-            testToggle.querySelector('input')?.addEventListener('change', (ev) => {
-              ev.stopPropagation();
-              setProfileTestMode(Boolean(ev.target.checked));
-              this.render();
-            });
-            body.appendChild(testToggle);
-          }
 
           if ((this.state.userUploadCount || 0) > 0) {
             const clearBtn = document.createElement('button');
@@ -2516,15 +2489,48 @@ export class ModalManager {
             body.appendChild(clearBtn);
           }
 
-          const stats = document.createElement('div');
-          stats.style.cssText = 'font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;';
+          const advDetails = document.createElement('details');
+          advDetails.className = 'jp-tech-details';
+          advDetails.style.marginTop = '8px';
           const serverLabel = this.state.serverConnected
             ? 'Servidor: Conectado (v3.1)'
             : (this.state.ufiGlobalStats?.connected
               ? `Nodo UFI: Conectado (${this.state.ufiGlobalStats.uniqueNodes || 1} nodos)`
               : 'Nodo UFI: Sin conexión');
-          stats.textContent = `${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${serverLabel}`;
-          body.appendChild(stats);
+          const govSession = getGovernanceSession();
+          advDetails.innerHTML = `
+            <summary>Opciones avanzadas y estado de cuenta</summary>
+            <div class="jp-tech-details-body" id="cfg-adv-body">
+              <div>Última actividad: ${this.escAttr(lastActDate)} · Inactivo a los ${inactEval.inactivityDays} d · En reposo a los ${inactEval.reposeDays} d</div>
+              <div>Escudo de proximidad local: ${shieldKm} km.</div>
+              <div>${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${serverLabel}</div>
+            </div>
+          `;
+          const advBody = advDetails.querySelector('#cfg-adv-body');
+          const ownerGovBtn = document.createElement('button');
+          ownerGovBtn.type = 'button';
+          ownerGovBtn.className = 'sub-fn-btn';
+          ownerGovBtn.id = 'cfg-open-owner-gov';
+          ownerGovBtn.style.marginTop = '4px';
+          ownerGovBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza y acceso de propietario${govSession ? ` (${govSession.role})` : ''}</span></span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
+          ownerGovBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.open('ownerGovernance');
+          });
+          advBody?.appendChild(ownerGovBtn);
+
+          if (isProfileTestModeAllowed()) {
+            const testToggle = document.createElement('label');
+            testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:4px;cursor:pointer;';
+            testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
+            testToggle.querySelector('input')?.addEventListener('change', (ev) => {
+              ev.stopPropagation();
+              setProfileTestMode(Boolean(ev.target.checked));
+              this.render();
+            });
+            advBody?.appendChild(testToggle);
+          }
+          body.appendChild(advDetails);
         } else if (group.isPonder) {
           body.innerHTML = this.renderPonderControlsHtml({ compact: true });
           this.bindPonderControls(body);
@@ -2646,7 +2652,7 @@ export class ModalManager {
       { id: 'texto', label: 'Texto' },
       { id: 'geo', label: 'Ubicación (Mapa)' },
       { id: 'fecha', label: 'Fecha / Plazo' },
-      { id: 'imagen', label: 'Imagen / UF' }
+      { id: 'imagen', label: 'Fotos / Cámara' }
     ];
 
     entryGroups.forEach((grp) => {
@@ -2691,7 +2697,7 @@ export class ModalManager {
           body.innerHTML = `
             <input id="entry-search-input" class="entry-input" type="text" placeholder="Buscar palabras (ej. camioneta verde bosque)..." value="${this.escAttr(this.state.textQuery)}" />
             <div style="display:flex;gap:6px;">
-              <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">Filtrar UFI</button>
+              <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">Buscar</button>
               <button type="button" class="sub-fn-btn" id="btn-entry-clear" style="width:auto;">Limpiar</button>
             </div>
           `;
@@ -2699,6 +2705,7 @@ export class ModalManager {
           setTimeout(() => {
             const inp = document.getElementById('entry-search-input');
             inp?.addEventListener('click', (ev) => ev.stopPropagation());
+            inp?.addEventListener('input', () => this.applyVisualGuideCue());
             inp?.addEventListener('keydown', (ev) => {
               if (ev.key === 'Enter') {
                 this.onSearchText?.(inp.value.trim());
@@ -2728,11 +2735,11 @@ export class ModalManager {
                 ${this.voiceState.error
                   ? `<span style="color:var(--md-error);">${this.escAttr(this.voiceState.error)}</span>`
                   : this.voiceState.listening
-                    ? (this.voiceState.interim ? `Escuchando: "${this.escAttr(this.voiceState.interim)}"` : 'Habla claro… extrae sustantivos, verbos y adjetivos sin conectores.')
+                    ? (this.voiceState.interim ? `Escuchando: "${this.escAttr(this.voiceState.interim)}"` : 'Habla normal y di qué buscas (ej. «playa al atardecer»).')
                     : (this.voiceState.transcript
                       ? `Voz capturada: "${this.escAttr(this.voiceState.transcript)}"`
                       : (voiceSupported
-                        ? 'Toca el micrófono y di qué buscas (ej. "camioneta verde en el bosque").'
+                        ? 'Habla normal y di qué buscas (ej. «playa al atardecer»).'
                         : 'Reconocimiento de voz disponible en Chrome, Edge o app Android.'))}
               </div>
               ${currentTerms.length > 0 ? `
@@ -2854,7 +2861,7 @@ export class ModalManager {
           rangeShortcut.type = 'button';
           rangeShortcut.className = 'sub-fn-btn';
           rangeShortcut.style.cssText = 'margin-top:6px;justify-content:space-between;font-size:0.72rem;';
-          rangeShortcut.innerHTML = `<span class="jp-btn-ic">${this.ic('sliders', { size: 13 })}<span>Rango preciso (obra, clínico, ambiental)</span></span><span>→</span>`;
+          rangeShortcut.innerHTML = `<span class="jp-btn-ic">${this.ic('sliders', { size: 13 })}<span>Elegir fechas exactas</span></span><span>→</span>`;
           rangeShortcut.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.open('dateRange');
@@ -2999,10 +3006,16 @@ export class ModalManager {
           <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
         </div>
       </div>
-      <div class="pick-help-guide">
-        <div>• <strong>Número a la derecha:</strong> cuántas UF del foco actual contienen esa etiqueta.</div>
-        <div>• <strong>Tocar una o más (✓):</strong> perfila y acota tu búsqueda en vivo sobre el mosaico.</div>
-        <div>• <strong>Listo / Limpiar:</strong> cierra conservando el perfilado o quita los filtros elegidos.</div>
+      <div class="pick-help-guide" style="display:flex;flex-direction:column;gap:4px;">
+        <div>Toca una o varias palabras para filtrar las fotos.</div>
+        <details class="jp-tech-details">
+          <summary>¿Cómo funciona?</summary>
+          <div class="jp-tech-details-body">
+            <div>• <strong>Número a la derecha:</strong> cuántas UF del foco actual contienen esa etiqueta.</div>
+            <div>• <strong>Tocar una o más (✓):</strong> perfila y acota tu búsqueda en vivo sobre el mosaico.</div>
+            <div>• <strong>Listo / Limpiar:</strong> cierra conservando el perfilado o quita los filtros elegidos.</div>
+          </div>
+        </details>
       </div>
       ${activeSelected.length > 0 ? `
         <div class="pick-active-strip" id="pick-active-strip">
@@ -3105,7 +3118,7 @@ export class ModalManager {
     card.style.cssText = 'max-width:350px;max-height:calc(100vh - 140px);overflow-y:auto;';
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Catálogo UFI · Convocatorias</span></span></div>
+        <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Concursos y eventos</span></span></div>
         <button type="button" class="vault-mini-btn secondary" id="cat-open-notifs" title="Abrir Notificaciones y Novedades">
           <span class="jp-btn-ic">${this.ic('bell', { size: 12 })}<span>${feed.totalUnread > 0 ? feed.totalUnread : 'Avisos'}</span></span>
         </button>
@@ -3501,32 +3514,31 @@ export class ModalManager {
         <div class="float-box-head" style="padding:10px 14px;">
           <span class="md-head-dot"></span>
           <span class="float-box-label" style="font-weight:700;">${item.title}</span>
-          <span class="float-box-meta">IDU: ${item.id}</span>
         </div>
         <div class="float-box-body" style="flex-direction:row;gap:6px;padding:8px 12px;">
           <button type="button" class="sub-fn-btn ${saved ? 'tonal-md' : 'primary-md'}" id="btn-save-cp" style="flex:1;justify-content:center;">
-            ${saved ? '★ En tu GP' : '☆ Guardar en GP'}
+            ${saved ? '★ Guardada' : '☆ Guardar'}
           </button>
           <button type="button" class="sub-fn-btn" id="btn-share-idu" style="width:auto;padding:9px 14px;justify-content:center;">
-            Compartir UF
+            Compartir
           </button>
-          ${this.adAccessPoints.card6d ? `<button type="button" class="sub-fn-btn" id="btn-open-ad-6d" style="width:auto;padding:9px 12px;justify-content:center;">AD</button>` : ''}
+          ${this.adAccessPoints.card6d ? `<button type="button" class="sub-fn-btn" id="btn-open-ad-6d" style="width:auto;padding:9px 12px;justify-content:center;">Más datos</button>` : ''}
         </div>
       </div>
 
       <div class="dim-card-pdf social">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('social', { size: 20, circular: true })}<span>1. Social</span></div>
-          <span class="dim-score-badge">Social: ${Number(dims.social ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('social', { size: 20, circular: true })}<span>1. Qué muestra (Social)</span></div>
+          <span class="dim-score-badge">${Number(dims.social ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.socialTerms.join(', ') || 'Sin etiquetas descriptivas'}</div>
-        <div class="dim-tags-subnote dim-note-single-line">Sujetos y contexto (${cardData.totalTagsCount} términos)${cardData.dateStr ? ` · Galería ${cardData.dateStr}` : ''}</div>
+        <div class="dim-tags-subnote dim-note-single-line">${cardData.totalTagsCount} palabras detectadas${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}</div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('tecnica', { size: 20, circular: true })}<span>2. Técnica</span></div>
-          <span class="dim-score-badge">Técnica: ${Number(dims.tecnica ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('tecnica', { size: 20, circular: true })}<span>2. Calidad (Técnica)</span></div>
+          <span class="dim-score-badge">${Number(dims.tecnica ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-desc-pdf">
           ${(() => {
@@ -3536,50 +3548,61 @@ export class ModalManager {
           })()}
           ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
         </div>
-        <div class="dim-tags-subnote dim-note-single-line">Parámetros ópticos, formato y calidad de captura.</div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('artistica', { size: 20, circular: true })}<span>3. Artística</span></div>
-          <span class="dim-score-badge">Artística: ${Number(dims.artistica ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('artistica', { size: 20, circular: true })}<span>3. Estilo (Artística)</span></div>
+          <span class="dim-score-badge">${Number(dims.artistica ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.artisticTerms.join(', ')}</div>
-        <div class="dim-tags-subnote dim-note-single-line">Composición, estética y expresividad de autor.</div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('comercial', { size: 20, circular: true })}<span>4. Comercial</span></div>
-          <span class="dim-score-badge">Comercial: ${Number(dims.comercial ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('comercial', { size: 20, circular: true })}<span>4. Uso posible (Comercial)</span></div>
+          <span class="dim-score-badge">${Number(dims.comercial ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.industries.join(' · ')}</div>
-        <div class="dim-tags-subnote dim-note-single-line">Industrias de interés y potencial de licenciamiento.</div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('cultural', { size: 20, circular: true })}<span>5. Cultural</span></div>
-          <span class="dim-score-badge">Cultural: ${Number(dims.cultural ?? 0).toFixed(2)} UVF</span>
+          <div class="dim-title-group">${renderDimIcon('cultural', { size: 20, circular: true })}<span>5. Zona aproximada (Cultural)</span></div>
+          <span class="dim-score-badge">${Number(dims.cultural ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.culturalLine}</div>
-        <div class="dim-tags-subnote dim-note-single-line">Ubicación relativa (${geoSourceLabel} · geoExact protegido).</div>
+        <div class="dim-tags-subnote dim-note-single-line">Tu dirección exacta nunca se comparte.</div>
       </div>
 
-      <div class="dim-card-pdf control">
-        <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>6. OPOND · Penalización</span></div>
-          <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)} UVF</span>
+      ${opondVal > 0 ? `
+        <div class="dim-card-pdf control">
+          <div class="dim-head-pdf">
+            <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>6. Alerta de moderación (OPOND)</span></div>
+            <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)}</span>
+          </div>
+          <div class="dim-tags-subnote dim-note-single-line">Contenido con restricción ética o privacidad reforzada.</div>
         </div>
-        <div class="dim-tags-subnote dim-note-single-line">Ponderación negativa, inapropiada, ilícita (0.00 = legítimo).</div>
+      ` : `
+        <div style="font-size:0.70rem;background:#E6F4EA;color:#0D652D;border:1px solid #137333;border-radius:10px;padding:5px 9px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+          <span>${this.ic('shield', { size: 13 })}</span><span>Foto verificada · Sin alertas de seguridad</span>
+        </div>
+      `}
+
+      <div class="metrics-row-pdf" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+        <div class="metric-box-pdf">Puntuación: <strong>${Number(item.omega ?? 0).toFixed(2)}</strong></div>
+        <div class="metric-box-pdf">Valor sugerido: <strong>$${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</strong></div>
       </div>
 
-      <div class="metrics-row-pdf">
-        <div class="metric-box-pdf">Ω (UVF): ${Number(item.omega ?? 0).toFixed(2)}</div>
-        <div class="metric-box-pdf">Clúster Kc: ${item.clusterKc ?? 1}</div>
-        <div class="metric-box-pdf">JPK: ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)}</div>
-        <div class="metric-box-pdf">VF: $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
-      </div>
+      <details class="jp-tech-details" style="margin-bottom:6px;">
+        <summary>Ver detalle técnico y legal (IDU · 6D · Ω · Kc)</summary>
+        <div class="jp-tech-details-body">
+          <div><strong>IDU:</strong> <code>${this.escAttr(item.id)}</code> · <strong>Origen zona:</strong> ${this.escAttr(geoSourceLabel)} (<code>geoExact: null</code>)</div>
+          <div><strong>Ω (UVF):</strong> ${Number(item.omega ?? 0).toFixed(2)} · <strong>Clúster Kc:</strong> ${item.clusterKc ?? 1} · <strong>JPK:</strong> ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)} · <strong>VF:</strong> $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
+          <div><strong>OPOND:</strong> ${opondVal.toFixed(2)} UVF (0.00 = legítimo).</div>
+          <div><strong>Propiedad y gestión de la UF:</strong> Esta Unidad Fotográfica (UF) y sus derechos permanecen bajo titularidad exclusiva del usuario y su cuenta. El usuario autoriza a <strong>JoubiPick</strong> a gestionar, indexar y valorar técnicamente el Análisis Dimensional (<strong>AD</strong>) e <strong>IDU</strong> bajo privacidad por diseño (<code>geoExact: null</code>).</div>
+        </div>
+      </details>
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
         <button type="button" class="vault-mini-btn secondary" id="btn-6d-learn-eco" style="flex:1;justify-content:center;font-size:0.68rem;">
@@ -3692,16 +3715,13 @@ export class ModalManager {
     });
   }
 
-  renderFichaVisualFooter(item, heading = 'Imagen de respaldo y titularidad de la UF') {
+  renderFichaVisualFooter(item, heading = 'Imagen de respaldo') {
     const imgSrc = item?.thumbnailUrl || item?.mediaUrl || '';
     const title = this.escAttr(item?.title || item?.id || 'UF');
     return `
       <div class="ficha-visual-wrap">
         <div class="ad-section-title">${this.escAttr(heading)}</div>
         ${imgSrc ? `<img class="ficha-visual-img" src="${this.escAttr(imgSrc)}" alt="${title}" loading="lazy" />` : ''}
-        <div class="ficha-trust-note">
-          <strong>Propiedad y gestión de la UF:</strong> Esta Unidad Fotográfica (UF) y sus derechos de propiedad permanecen bajo titularidad exclusiva del usuario y su cuenta. El usuario autoriza a <strong>JoubiPick</strong> a gestionar, indexar y valorar técnicamente la información inherente al Análisis Dimensional (<strong>AD</strong>) e <strong>IDU</strong> bajo privacidad por diseño (<code>geoExact: null</code>).
-        </div>
       </div>
     `;
   }
@@ -3775,23 +3795,23 @@ export class ModalManager {
     card.style.maxHeight = 'calc(100vh - 148px)';
     card.style.overflowY = 'auto';
     card.innerHTML = `
-      <div class="auth-badge">Ecosistema UFI · Menú Comercial (${this.userProfile})</div>
-      <div class="auth-title" style="font-size:0.95rem;">Mercado, Eventos y Exploración</div>
+      <div class="auth-badge">Mercado, eventos y ayuda (${this.userProfile})</div>
+      <div class="auth-title" style="font-size:0.95rem;">¿Qué quieres hacer?</div>
       <div style="display:flex;flex-direction:column;gap:7px;">
         <button type="button" class="sub-fn-btn" id="bm-open-commercial">
-          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial y Compra JPK</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Saldo y mercado</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-events">
-          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla' : 'Crear / Patrocinar Concursos y Misiones'}</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Concursos, eventos y valla' : 'Concursos y eventos'}</span></span>
           <span>${canManageContests ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-guide">
-          <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía, Leyenda, Glosario y FAQ</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía y ayuda</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-about">
-          <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>Sobre JoubiPick · Misión y Visión</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>Sobre JoubiPick</span></span>
           <span>›</span>
         </button>
         ${canAccessMasterCounter() ? `
@@ -4090,75 +4110,50 @@ export class ModalManager {
       if (saved && typeof saved === 'object') commState = { ...commState, ...saved };
     } catch {}
 
+    const canFederate = evaluateFeatureAccess(this.userProfile, 'ufiNodeFederation').allowed;
+    const needsUfiSetup = canFederate && !ufiStats.connected;
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="ad-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Módulo Comercial · Valores de Referencia</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">Economía UFI, Saldo y Operaciones</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Saldo y mercado</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">Tu saldo y movimientos</div>
 
         <div class="ad-section">
-          <div class="ad-section-title">1. Indicadores del Universo Fotográfico (UFI)</div>
-          <div class="ad-kv-grid">
-            <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
-            <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
-            <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
-            <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
-          </div>
-          ${(() => {
-            if (!evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed) return '';
-            const nodes = Number(ufiStats.uniqueNodes || 0);
-            if (totalUfiEstimate >= 4000 || nodes >= 50) {
-              return `<div style="margin-top:7px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
-                ${this.ic('alert', { size: 13 })} <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
-              </div>`;
-            }
-            if (totalUfiEstimate >= 2000 || nodes >= 15) {
-              return `<div style="margin-top:7px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:6px 8px;">
-                ${this.ic('alert', { size: 13 })} <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
-              </div>`;
-            }
-            return `<div style="margin-top:7px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:5px 8px;">
-              ✓ <strong>Monitor de escala Fase 4:</strong> capacidad piloto saludable. Alerta automática al superar <strong>2.000 AD / 15 nodos</strong> (aviso) o <strong>4.000 AD / 50 nodos</strong> (activar D1 + R2).
-            </div>`;
-          })()}
-        </div>
-
-        <div class="ad-section">
-          <div class="ad-section-title">2. Valores y Conversiones Oficiales</div>
-          <div class="ad-kv-grid">
-            <div>Paridad JPK: <strong>1 JPK = 1 USDT = 1 USDC</strong></div>
-            <div>Paquete inicial: <strong>5 USDT/USDC (5 JPK)</strong></div>
-            <div>Retiro mínimo autor: <strong>20 USDT/USDC</strong></div>
-            <div>Redes óptimas: <strong>BEP-20 · Polygon · Binance Pay</strong></div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
-            <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
-              <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Núcleo Económico (7 diap.)</span></span>
-            </button>
-            <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
-              <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Ecualizador de Valor UF</span></span>
-            </button>
-          </div>
-        </div>
-
-        <div class="ad-section">
-          <div class="ad-section-title">3. Tu Saldo y Operaciones en Curso</div>
+          <div class="ad-section-title">1. Tu saldo</div>
           <div class="ad-kv-grid">
             <div>Saldo disponible: <strong>${Number(commState.balanceJpk || 0).toFixed(2)} JPK</strong></div>
             <div>En curso: <strong>${commState.pendingOps.length}</strong></div>
-            <div>Histórico total: <strong>${commState.history.length}</strong></div>
+            <div>Movimientos: <strong>${commState.history.length}</strong></div>
             <div>Revisión compra: <strong>24–48 h</strong></div>
           </div>
           ${commState.pendingOps.length > 0 ? `
             <div style="font-size:0.72rem;margin-top:6px;display:flex;flex-direction:column;gap:4px;">
               ${commState.pendingOps.map((op) => `<div>• <strong>${this.escAttr(op.idu || 'IDU')}</strong> · ${this.escAttr(op.license || 'Recreativa')} · <em>${this.escAttr(op.status || 'En revisión')}</em></div>`).join('')}
             </div>
-          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Sin operaciones en curso. Las compras por IDU, liberaciones y liquidaciones aparecerán aquí con su estado en tiempo real.</div>`}
+          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Aún no tienes operaciones en curso.</div>`}
         </div>
 
         <div class="ad-section">
-          <div class="ad-section-title">4. Histórico de Operaciones</div>
+          <div class="ad-section-title">2. Equivalencias y retiros</div>
+          <div class="ad-kv-grid">
+            <div>Equivalencia: <strong>1 JPK = \$1 USD</strong></div>
+            <div>Recarga inicial: <strong>5 USDT/USDC</strong></div>
+            <div>Retiro mínimo: <strong>20 USDT/USDC</strong></div>
+            <div>Redes: <strong>BEP-20 · Polygon</strong></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
+            <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
+              <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Cómo funciona (7 diap.)</span></span>
+            </button>
+            <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
+              <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simulador de precios</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Historial</div>
           ${commState.history.length > 0 ? `
             <div style="font-size:0.72rem;display:flex;flex-direction:column;gap:4px;max-height:110px;overflow-y:auto;">
               ${commState.history.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date || '')} · <strong>${this.escAttr(h.type || 'Operación')}</strong> · ${this.escAttr(String(h.amountJpk ?? 0))} JPK (${this.escAttr(h.status || 'Cerrada')})</div>`).join('')}
@@ -4166,23 +4161,49 @@ export class ModalManager {
           ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no registras operaciones cerradas.</div>`}
         </div>
 
-        ${evaluateFeatureAccess(this.userProfile, 'ufiNodeFederation').allowed ? `
-          <div class="ad-section">
-            <div class="ad-section-title">5. Nodo Índice Global UFI (Federación · Solo PP)</div>
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
-              <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
-                <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
-                <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
-              </label>
-              <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+        <details class="jp-tech-details" ${needsUfiSetup ? 'open' : ''}>
+          <summary>Información de red y opciones de operador</summary>
+          <div class="jp-tech-details-body">
+            <div class="ad-kv-grid">
+              <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
+              <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
+              <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
+              <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
             </div>
+            ${(() => {
+              if (!evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed) return '';
+              const nodes = Number(ufiStats.uniqueNodes || 0);
+              if (totalUfiEstimate >= 4000 || nodes >= 50) {
+                return `<div style="margin-top:5px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
+                  ${this.ic('alert', { size: 13 })} <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
+                </div>`;
+              }
+              if (totalUfiEstimate >= 2000 || nodes >= 15) {
+                return `<div style="margin-top:5px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:6px 8px;">
+                  ${this.ic('alert', { size: 13 })} <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
+                </div>`;
+              }
+              return `<div style="margin-top:5px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:5px 8px;">
+                ✓ <strong>Monitor de escala Fase 4:</strong> capacidad piloto saludable. Alerta automática al superar <strong>2.000 AD / 15 nodos</strong> o <strong>4.000 AD / 50 nodos</strong>.
+              </div>`;
+            })()}
+            ${canFederate ? `
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid #DADCE0;">
+                <div style="font-weight:700;color:var(--md-text-primary);">Nodo Índice Global UFI (Federación · Solo PP)</div>
+                <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
+                <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
+                  <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
+                  <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
+                </label>
+                <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+              </div>
+            ` : ''}
           </div>
-        ` : ''}
+        </details>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar 5 USDT/USDC</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar USDT/USDC' : `<span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Retirar (PE)</span></span>`}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar' : `<span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Retirar (PE)</span></span>`}</button>
           <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
@@ -4327,6 +4348,7 @@ export class ModalManager {
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
 
+    document.getElementById('evcfg-title')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('evcfg-save-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const kind = document.getElementById('evcfg-kind')?.value || 'Patrocinado';
@@ -4471,32 +4493,35 @@ export class ModalManager {
         </div>
 
         <div class="ad-section">
-          <div class="ad-section-title">1. Normativa y bases del concurso</div>
+          <div class="ad-section-title">1. Reglas básicas</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            ${slide.rules ? `<div><strong>Bases específicas:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
-            <div>• <strong>Autenticidad:</strong> cada UF participa mediante su huella criptográfica única (<code>IDU-SHA</code>) sin duplicados ni copias externas.</div>
-            <div>• <strong>Privacidad y titularidad:</strong> el autor conserva el archivo HD original en su dispositivo (<code>geoExact: null</code>) y autoriza a JoubiPick a mostrar su ficha 6D al patrocinante.</div>
-            <div>• <strong>Decisión final:</strong> JoubiPick presenta de forma transparente la evaluación comparativa 6D de las fichas participantes; <strong>el patrocinante determina el resultado final</strong> según las bases planteadas.</div>
+            ${slide.rules ? `<div><strong>Bases:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
+            <div>• Solo fotos originales sin duplicados.</div>
+            <div>• Conservas tus archivos HD y tus derechos de autor.</div>
+            <div>• El organizador elige al ganador según las bases.</div>
           </div>
-        </div>
-
-        <div class="ad-section">
-          <div class="ad-section-title">2. Evaluación comparativa de fichas para el patrocinante (${ranking.length})</div>
-          ${ranking.length === 0 ? `
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay fichas que coincidan con las palabras clave de esta convocatoria. Participa subiendo o tomando una foto.</div>
-          ` : `
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:155px;overflow-y:auto;font-size:0.70rem;">
-              ${ranking.map((r, i) => `
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:5px 7px;border-radius:8px;border:1px solid var(--md-outline);">
-                  <div style="min-width:0;">
-                    <strong>#${i + 1} ${this.escAttr(r.title)}</strong> ${r.aiDone ? '<span style="color:#0D652D;">✓ IA</span>' : '<span style="color:#B06000;">⏳ Pre-IA</span>'}
-                    <div style="color:var(--md-text-secondary);">*Soc ${r.social.toFixed(2)} · /Téc ${r.tecnica.toFixed(2)} · +Art ${r.artistica.toFixed(2)} · #Cul ${r.cultural.toFixed(2)}</div>
-                  </div>
-                  <strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(3)}</strong>
+          <details class="jp-tech-details" style="margin-top:6px;">
+            <summary>Ver criterios técnicos y evaluación 6D</summary>
+            <div class="jp-tech-details-body">
+              <div>• <strong>Autenticidad:</strong> huella criptográfica única (<code>IDU-SHA</code>) sin duplicados ni copias externas.</div>
+              <div>• <strong>Privacidad y titularidad:</strong> el original HD permanece en tu dispositivo (<code>geoExact: null</code>) y compartes tu ficha 6D con el patrocinante.</div>
+              ${ranking.length === 0 ? `
+                <div>Aún no hay fichas coincidentes con las palabras clave de esta convocatoria.</div>
+              ` : `
+                <div style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;font-size:0.69rem;margin-top:4px;">
+                  ${ranking.map((r, i) => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:5px 7px;border-radius:8px;border:1px solid var(--md-outline);">
+                      <div style="min-width:0;">
+                        <strong>#${i + 1} ${this.escAttr(r.title)}</strong> ${r.aiDone ? '<span style="color:#0D652D;">✓ IA</span>' : '<span style="color:#B06000;">⏳ Pre-IA</span>'}
+                        <div style="color:var(--md-text-secondary);">*Soc ${r.social.toFixed(2)} · /Téc ${r.tecnica.toFixed(2)} · +Art ${r.artistica.toFixed(2)} · #Cul ${r.cultural.toFixed(2)}</div>
+                      </div>
+                      <strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(3)}</strong>
+                    </div>
+                  `).join('')}
                 </div>
-              `).join('')}
+              `}
             </div>
-          `}
+          </details>
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -4549,41 +4574,47 @@ export class ModalManager {
         ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>Motivo:</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
 
         <div class="ad-section" id="up-threshold-section">
-          <div class="ad-section-title">Requisito de UF válidas</div>
+          <div class="ad-section-title">Fotos aprobadas requeridas</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
             <span id="up-threshold-label">Progreso hacia ${initElig.targetProfile}</span>
-            <strong id="up-threshold-count" style="color:${initElig.allowed ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} UF válidas</strong>
+            <strong id="up-threshold-count" style="color:${initElig.allowed ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} fotos aprobadas</strong>
           </div>
           <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
             <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.allowed ? '#137333' : '#0B57D0'};"></div>
           </div>
-          <div style="font-size:0.69rem;color:var(--md-text-secondary);line-height:1.35;">
-            Solo suman UF propias comercializables con Ω &gt; 0 y OPOND ≤ 0.50; los documentos bloqueados no suman.
-          </div>
-          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.allowed ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount} UF)</button>
+          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.allowed ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
         </div>
 
         <div class="ad-section">
-          <div class="ad-section-title">Qué desbloqueas al verificar tu perfil</div>
+          <div class="ad-section-title">Beneficios</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
-            <div>• <strong>Como PI (actual):</strong> ya puedes aportar UF al UFI, usar cámara/IA y comprar JPK y licencias sin fricción.</div>
-            <div>• <strong>Con PE (Especial verificado):</strong> retiras tus ganancias a USDT/USDC (≥ 20 USDT), exportas respaldo offline, compartes GP/CP, ves Análisis AD de cualquier UF y patrocinas concursos/misiones.</div>
-            <div>• <strong>Con PP (Profesional / Operador):</strong> emites certificados criptográficos IDU, gestionas la Valla Comercial (<code>PATROCINADO</code>, 1–2 vallas, reportes) y administras el Nodo Índice Global UFI.</div>
+            <div>• <strong>Inicial (PI):</strong> sube fotos, usa la IA y explora el mapa.</div>
+            <div>• <strong>Especial (PE):</strong> retira ganancias, exporta tu copia y crea concursos.</div>
+            <div>• <strong>Profesional (PP):</strong> emite certificados, gestiona campañas y colecciones.</div>
           </div>
         </div>
 
+        <details class="jp-tech-details">
+          <summary>Ver requisitos y detalles técnicos</summary>
+          <div class="jp-tech-details-body">
+            <div>Solo suman UF propias comercializables con Ω &gt; 0 y OPOND ≤ 0.50; los documentos bloqueados no suman.</div>
+            <div>Retiros USDT/USDC (≥ 20 USDT) por redes BEP-20 / Polygon. Archivos HD siempre bajo tu custodia (<code>geoExact: null</code>).</div>
+            <div>PP incluye certificados ECDSA P-256, Valla Comercial (<code>PATROCINADO</code>) y federación con el Nodo Índice Global UFI.</div>
+          </div>
+        </details>
+
         <div class="ad-section">
-          <div class="ad-section-title">Datos de verificación soberana</div>
+          <div class="ad-section-title">Tus datos</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="up-target-level" class="auth-key-input">
-              <option value="PE" ${target === 'PE' ? 'selected' : ''}>PE · Usuario Especial Verificado</option>
-              <option value="PP" ${target === 'PP' ? 'selected' : ''}>PP · Usuario Profesional / Patrocinante</option>
+              <option value="PE" ${target === 'PE' ? 'selected' : ''}>PE · Especial verificado</option>
+              <option value="PP" ${target === 'PP' ? 'selected' : ''}>PP · Profesional / Patrocinante</option>
             </select>
-            <input id="up-display-name" type="text" class="auth-key-input" placeholder="Nombre o alias público verificado..." value="${this.escAttr(verified.displayName || '')}" />
-            <input id="up-contact" type="text" class="auth-key-input" placeholder="Correo electrónico o billetera USDT/USDC (BEP-20/Polygon)..." value="${this.escAttr(verified.contact || '')}" />
+            <input id="up-display-name" type="text" class="auth-key-input" placeholder="Tu nombre público..." value="${this.escAttr(verified.displayName || '')}" />
+            <input id="up-contact" type="text" class="auth-key-input" placeholder="Correo electrónico o billetera..." value="${this.escAttr(verified.contact || '')}" />
             <label style="display:flex;align-items:flex-start;gap:7px;font-size:0.71rem;cursor:pointer;">
               <input type="checkbox" id="up-terms-chk" checked />
-              <span>Confirmo mi identidad de cuenta y acepto los términos comerciales soberanos de JoubiPick (archivos HD siempre bajo mi custodia, <code>geoExact: null</code>).</span>
+              <span>Confirmo mis datos y acepto las condiciones de JoubiPick (mis fotos originales siempre son mías).</span>
             </label>
           </div>
         </div>
@@ -4822,6 +4853,7 @@ export class ModalManager {
       }
     });
 
+    document.getElementById('og-key-file')?.addEventListener('change', () => this.applyVisualGuideCue());
     document.getElementById('og-unlock')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const file = document.getElementById('og-key-file')?.files?.[0];
@@ -5255,7 +5287,7 @@ export class ModalManager {
                 <span style="display:inline-block;background:${elig.bannerBorder};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(elig.badgeLabel)}</span>
                 <span>Personas: <strong>${elig.containsPeople ? 'Sí' : 'No'}</strong> · Menores: <strong>${elig.containsMinor ? 'Sí' : 'No'}</strong> · Doc. sensible: <strong>${elig.isSensitiveDoc ? 'Sí' : 'No'}</strong></span>
               </div>
-              <div>${this.escAttr(elig.message)}</div>
+              <div>${this.escAttr(elig.technicalMessage || elig.message)}</div>
             </div>`;
           })()}
         </div>
@@ -5427,8 +5459,8 @@ export class ModalManager {
             </div>
           </div>
           <div class="vault-item-btns">
-            <button type="button" class="vault-mini-btn" data-col-focus-btn="${this.escAttr(col.id)}">En mosaico</button>
-            <button type="button" class="vault-mini-btn secondary" data-col-open="${this.escAttr(col.id)}">Mesa oferta</button>
+            <button type="button" class="vault-mini-btn" data-col-focus-btn="${this.escAttr(col.id)}">Ver fotos</button>
+            <button type="button" class="vault-mini-btn secondary" data-col-open="${this.escAttr(col.id)}">Ofertar</button>
           </div>
         </div>
       `;
@@ -5440,10 +5472,10 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Catálogo continuo · CP y CC (${allCols.length})</span></span></div>
-        <div class="auth-title">Colecciones Comerciales UFI</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Colecciones · ${allCols.length}</span></span></div>
+        <div class="auth-title">Colecciones de fotos</div>
         <div style="font-size:0.71rem;color:var(--md-text-secondary);line-height:1.38;">
-          Toca cualquier tarjeta para cargar sus UF/AD en el mosaico, revisar sus fichas y ofertar <strong>+10% / −10%</strong>.
+          Toca una colección para ver sus fotos en el mosaico, ofertar o comprar.
         </div>
 
         <button type="button" class="sub-fn-btn ${canCreate ? 'primary-md' : 'tonal-md'}" id="cols-new-btn" style="justify-content:center;">
@@ -5574,15 +5606,18 @@ export class ModalManager {
             ${items.slice(0, 12).map((it) => (it.thumbnailUrl || it.mediaUrl) ? `<img class="col-thumb-mini" src="${it.thumbnailUrl || it.mediaUrl}" alt="${this.escAttr(it.title || it.id)}" />` : '').join('')}
           </div>
 
-          <div class="ad-section">
-            <div class="ad-kv-grid">
-              <div>UF vírgenes: <strong>${items.length}</strong></div>
-              <div>Singularidad S̄: <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
-              <div>Valor ref. (V_ref): <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
-              <div>Comisión din.: <strong>$${econ.previewSettlement.protocolCommissionUsd.toFixed(2)}</strong></div>
+          <details class="jp-tech-details">
+            <summary>Ver desglose económico y reparto</summary>
+            <div class="jp-tech-details-body">
+              <div class="ad-kv-grid">
+                <div>UF vírgenes: <strong>${items.length}</strong></div>
+                <div>Singularidad S̄: <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
+                <div>Valor ref. (V_ref): <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
+                <div>Comisión din.: <strong>$${econ.previewSettlement.protocolCommissionUsd.toFixed(2)}</strong></div>
+              </div>
+              <div style="font-size:0.69rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorText}</div>
             </div>
-            <div style="font-size:0.69rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorText}</div>
-          </div>
+          </details>
 
           <label style="font-size:0.71rem;font-weight:700;">Título del conjunto</label>
           <input id="cc-title-input" class="entry-input" type="text" placeholder="Ej. 60 tomas de Pastor Belga en parque" value="${this.escAttr(curTitle)}" />
@@ -5780,28 +5815,25 @@ export class ModalManager {
 
         <div class="ad-section">
           <div class="ad-kv-grid">
-            <div>Patrocinante: <strong>${this.escAttr(col.sponsorName)}</strong></div>
-            <div>UF en lote: <strong>${col.iduIds?.length || 0} (vírgenes)</strong></div>
-            <div>Valor ref.: <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
+            <div>Organiza: <strong>${this.escAttr(col.sponsorName)}</strong></div>
+            <div>Fotos: <strong>${col.iduIds?.length || 0}</strong></div>
             <div>Precio actual: <strong>$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong></div>
-            <div>Singularidad S̄: <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
             <div>Licencia: <strong>${this.escAttr(COLLECTION_LICENSE_LABELS[col.licenseType] || col.licenseType)}</strong></div>
           </div>
-          <div style="font-size:0.68rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorLabel}</div>
         </div>
 
         ${col.status === 'active' ? `
           <div class="ad-section">
-            <div class="ad-section-title">Mesa de oferta y regateo (+10% / −10% sobre total previo)</div>
+            <div class="ad-section-title">Ofertar o comprar</div>
             ${pendingOffer ? `
               <div style="font-size:0.71rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:9px;padding:6px 8px;">
                 Oferta activa de <strong>${this.escAttr(pendingOffer.buyerName)}</strong>: <strong>$${Number(pendingOffer.amountUsd).toFixed(2)} USD</strong>
               </div>
             ` : ''}
             <div class="col-neg-row">
-              <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Ofertar −10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
-              <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Ofertar +10% ($${upPreview.amountUsd.toFixed(2)})</button>
-              <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ya ($${Number(col.currentPriceUsd).toFixed(2)})</button>
+              <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Bajar 10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
+              <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Subir 10% ($${upPreview.amountUsd.toFixed(2)})</button>
+              <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ahora ($${Number(col.currentPriceUsd).toFixed(2)})</button>
             </div>
             ${isSponsorPp ? `
               <div style="font-size:0.68rem;font-weight:700;color:var(--md-text-secondary);margin-top:4px;">Respuesta del patrocinante PP:</div>
@@ -5816,18 +5848,23 @@ export class ModalManager {
           </div>
         ` : ''}
 
-        <div class="ad-section">
-          <div class="ad-section-title">${col.status === 'sold' ? 'Liquidación cerrada (USDT / USDC)' : 'Simulación de reparto transparente'}</div>
-          <div class="ad-kv-grid">
-            <div>Bruto: <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
-            <div>Comisión dinámica: <strong>$${Number(previewSplit.protocolCommissionUsd || 0).toFixed(2)}</strong></div>
-            <div>Curaduría PP (${previewSplit.curatorFeePct || 0}%): <strong>$${Number(previewSplit.curatorFeeUsd || 0).toFixed(2)}</strong></div>
-            <div>Neto autores: <strong>$${Number(previewSplit.authorsNetUsd || 0).toFixed(2)}</strong></div>
+        <details class="jp-tech-details">
+          <summary>Ver desglose económico y reparto</summary>
+          <div class="jp-tech-details-body">
+            <div class="ad-kv-grid">
+              <div>Valor ref.: <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
+              <div>Singularidad S̄: <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
+              <div>Bruto: <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
+              <div>Comisión dinámica: <strong>$${Number(previewSplit.protocolCommissionUsd || 0).toFixed(2)}</strong></div>
+              <div>Curaduría PP (${previewSplit.curatorFeePct || 0}%): <strong>$${Number(previewSplit.curatorFeeUsd || 0).toFixed(2)}</strong></div>
+              <div>Neto autores: <strong>$${Number(previewSplit.authorsNetUsd || 0).toFixed(2)}</strong></div>
+            </div>
+            <div style="font-size:0.68rem;color:#0B57D0;font-weight:600;">${floorLabel}</div>
+            <div style="font-size:0.67rem;color:var(--md-text-secondary);">
+              Reparto proporcional por VF: ${(previewSplit.authorPayouts || []).map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : this.escAttr(p.ownerKey)} (${p.itemCount} UF · ${p.sharePct}% = $${p.amountUsd.toFixed(2)})`).join(' · ')}
+            </div>
           </div>
-          <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:3px;">
-            Reparto proporcional por VF: ${(previewSplit.authorPayouts || []).map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : this.escAttr(p.ownerKey)} (${p.itemCount} UF · ${p.sharePct}% = $${p.amountUsd.toFixed(2)})`).join(' · ')}
-          </div>
-        </div>
+        </details>
 
         <div class="ad-section">
           <div class="ad-section-title">Historial de negociación</div>
@@ -6077,6 +6114,7 @@ export class ModalManager {
         e.stopPropagation();
         this.close();
       });
+      this.applyVisualGuideCue();
     };
 
     paint();
@@ -6133,7 +6171,7 @@ export class ModalManager {
 
       card.innerHTML = `
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">
-          ${this.ic('shield', { size: 13 })}<span>Certificado de Autenticidad UF / IDU (ECDSA P-256)</span>
+          ${this.ic('shield', { size: 13 })}<span>Certificado de autenticidad</span>
         </div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(sf.title || sf.idu)}</div>
 
@@ -6166,26 +6204,28 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Prueba criptográfica portable</div>
-          <div class="ad-kv-grid">
-            <div>Nodo emisor: <strong>${this.escAttr(sf.nodeId)}</strong></div>
-            <div>Emitido (UTC): <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
-            <div>Huella H_orig: <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>
-            <div>Hash Ficha: <code>${this.escAttr(String(sf.fichaHash || '').slice(0, 16))}…</code></div>
+        <details class="jp-tech-details">
+          <summary>Ver datos criptográficos (ECDSA P-256)</summary>
+          <div class="jp-tech-details-body">
+            <div class="ad-kv-grid">
+              <div>Nodo emisor: <strong>${this.escAttr(sf.nodeId)}</strong></div>
+              <div>Emitido (UTC): <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
+              <div>Huella H_orig: <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>
+              <div>Hash Ficha: <code>${this.escAttr(String(sf.fichaHash || '').slice(0, 16))}…</code></div>
+            </div>
+            <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:2px;word-break:break-all;">
+              <strong>Firma ECDSA:</strong> <code>${this.escAttr(String(sf.signature || '').slice(0, 56))}…</code>
+            </div>
           </div>
-          <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:4px;word-break:break-all;">
-            <strong>Firma ECDSA:</strong> <code>${this.escAttr(String(sf.signature || '').slice(0, 56))}…</code>
-          </div>
-        </div>
+        </details>
 
         <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;">
-          <button type="button" class="sub-fn-btn primary-md" id="cert-dl-png" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Descargar PNG</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="cert-dl-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">JSON firmado</button>
+          <button type="button" class="sub-fn-btn primary-md" id="cert-dl-png" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Descargar imagen</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="cert-dl-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Comprobante JSON</button>
           <button type="button" class="sub-fn-btn" id="cert-copy-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Copiar JSON</button>
         </div>
 
-        <details style="margin-top:7px;background:var(--md-surface-variant);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;font-size:0.71rem;">
+        <details id="cert-verify-details" style="margin-top:7px;background:var(--md-surface-variant);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;font-size:0.71rem;">
           <summary style="cursor:pointer;font-weight:700;">Verificar certificado JSON externo</summary>
           <textarea id="cert-verify-input" class="entry-input" rows="3" placeholder="Pega aquí el JSON firmado de un certificado o ficha portable…" style="width:100%;margin-top:6px;font-size:0.68rem;font-family:Consolas,monospace;"></textarea>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;">
@@ -6240,6 +6280,8 @@ export class ModalManager {
         this.onShowToast?.('Usa "JSON firmado" para descargar el certificado');
       });
 
+      stack.querySelector('#cert-verify-details')?.addEventListener('toggle', () => this.applyVisualGuideCue());
+      stack.querySelector('#cert-verify-input')?.addEventListener('input', () => this.applyVisualGuideCue());
       stack.querySelector('#cert-verify-btn')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         const rawText = stack.querySelector('#cert-verify-input')?.value || '';

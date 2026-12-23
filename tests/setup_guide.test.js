@@ -128,3 +128,50 @@ test('Secuencias Visión IA, Perfil PE/PP, Nodo UFI y Colecciones CP/CC', () => 
   assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'collectionCreate', ccTitleInput: 'A' }).targetSelector, '#cc-title-input');
   assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'collectionCreate', ccTitleInput: 'Flota Sur' }).tone, 'final');
 });
+
+test('Cobertura ampliada: auth IA, cámara, entrada, fechas, eventos, oferta CP/CC, gobernanza, certificado, mapa y builder', () => {
+  // Auth con IA marcada sin clave -> guía al paso 1 (crear clave) -> paso 2 (input) -> válido (aprobar)
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'auth', consentAccepted: false, legalChecked: true, authAiChecked: true, authAiKeyValid: false, authAiKeyInput: '' }).targetSelector, '#btn-auth-create-key');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'auth', consentAccepted: false, legalChecked: true, authAiChecked: true, authAiKeyValid: false, authAiKeyInput: 'bad' }).targetSelector, '#inp-auth-ai-key');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'auth', consentAccepted: false, legalChecked: true, authAiChecked: true, authAiKeyValid: true }).targetSelector, '#btn-auth-approve');
+
+  // Vault cámara con cambios sin guardar
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'vault', vaultCameraOpen: true, vaultCameraDirty: true }).targetSelector, '#btn-save-camcfg');
+
+  // Entrada texto y voz
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'entrada', expandedBoxId: 'texto', entryTextInput: '' }).targetSelector, '#entry-search-input');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'entrada', expandedBoxId: 'texto', entryTextInput: 'playa' }).targetSelector, '#btn-entry-search');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'entrada', expandedBoxId: 'audio', voiceTermCount: 0 }).targetSelector, '#btn-voice-mic');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'entrada', expandedBoxId: 'audio', voiceTermCount: 2 }).targetSelector, '#btn-voice-apply');
+
+  // Rango de fechas
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'dateRange', drFrom: '', drTo: '' }).targetSelector, '#dr-from-input');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'dateRange', drFrom: '2026-12-01', drTo: '' }).targetSelector, '#dr-apply-btn');
+
+  // Eventos / Valla
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'eventsConfig', evcfgTitleInput: 'Hi' }).targetSelector, '#evcfg-title');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'eventsConfig', evcfgTitleInput: 'Concurso Norte' }).targetSelector, '#evcfg-save-btn');
+
+  // Mesa de oferta CP/CC
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'collectionDetail', colHasPendingOffer: true, colIsSponsorPp: true }).targetSelector, '#col-pp-accept');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'collectionDetail', colHasPendingOffer: true, colIsSponsorPp: false }), null);
+
+  // Gobernanza de propietario
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'ownerGovernance', ogSessionActive: false, ogHasKeyFile: false }).targetSelector, '#og-key-file');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'ownerGovernance', ogSessionActive: false, ogHasKeyFile: true }).targetSelector, '#og-unlock');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'ownerGovernance', ogSessionActive: true, ogIsOwner: true }).targetSelector, '#og-sign-apply');
+
+  // Certificado verificación JSON
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'certificate', certVerifyOpen: true, certVerifyInput: '' }).targetSelector, '#cert-verify-input');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'certificate', certVerifyOpen: true, certVerifyInput: '{"ok":1}' }).targetSelector, '#cert-verify-btn');
+
+  // Mapa búsqueda y creación de evento
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'mapSearch', mapHasLocation: false }).targetSelector, '#jp-map-search');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'mapSearch', mapHasLocation: true }).targetSelector, '#jp-map-apply');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'mapCreateEvent', mapEvtTitleInput: '' }).targetSelector, '#evt-title-in');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: 'mapCreateEvent', mapEvtTitleInput: 'Maratón' }).targetSelector, '#evt-submit');
+
+  // Constructor CP/CC con < 2 fotos vs >= 2 fotos
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: null, collectionBuilderActive: true, collectionSelectedCount: 1 }).targetSelector, '#collection-builder-bar');
+  assert.equal(computeActiveGuideCue({ enabled: true, overlay: null, collectionBuilderActive: true, collectionSelectedCount: 2 }).targetSelector, '#cb-publish-btn');
+});

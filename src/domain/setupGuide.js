@@ -44,6 +44,13 @@ export function computeActiveGuideCue(ctx = {}) {
       if (ctx.legalChecked === false) {
         return { targetSelector: '#chk-auth-legal', tone: 'next', label: 'Paso 1/2', flow: 'auth' };
       }
+      if (ctx.authAiChecked === true && ctx.authAiKeyValid === false) {
+        const keyStr = String(ctx.authAiKeyInput || '').trim();
+        if (!keyStr) {
+          return { targetSelector: '#btn-auth-create-key', tone: 'next', label: 'Paso 1/3', flow: 'auth' };
+        }
+        return { targetSelector: '#inp-auth-ai-key', tone: 'next', label: 'Paso 2/3', flow: 'auth' };
+      }
       return { targetSelector: '#btn-auth-approve', tone: 'final', label: 'Finalizar', flow: 'auth' };
     }
     if (userUploadCount === 0) {
@@ -54,6 +61,9 @@ export function computeActiveGuideCue(ctx = {}) {
 
   // 2. Mi Galería JoubiPick, Cámara y Respaldo en nube / cambio de equipo
   if (overlay === 'vault') {
+    if (ctx.vaultCameraOpen === true && ctx.vaultCameraDirty === true) {
+      return { targetSelector: '#btn-save-camcfg', tone: 'final', label: 'Guardar', flow: 'camera' };
+    }
     const localSt = ctx.localContinuityStatus || {};
     const localSyncAt = localSt.lastSyncAt || null;
     const driveSt = ctx.driveSyncStatus || {};
@@ -187,7 +197,89 @@ export function computeActiveGuideCue(ctx = {}) {
     return { targetSelector: '#cc-publish-submit', tone: 'final', label: 'Finalizar', flow: 'collection' };
   }
 
-  // 7. Menú principal superior izquierdo
+  // 7. Entrada (búsqueda por texto o voz)
+  if (overlay === 'entrada') {
+    if (ctx.expandedBoxId === 'texto') {
+      if (!String(ctx.entryTextInput || '').trim()) {
+        return { targetSelector: '#entry-search-input', tone: 'next', label: 'Escribe', flow: 'search' };
+      }
+      return { targetSelector: '#btn-entry-search', tone: 'final', label: 'Buscar', flow: 'search' };
+    }
+    if (ctx.expandedBoxId === 'audio') {
+      if (Number(ctx.voiceTermCount || 0) === 0) {
+        return { targetSelector: '#btn-voice-mic', tone: 'next', label: 'Hablar', flow: 'voice' };
+      }
+      return { targetSelector: '#btn-voice-apply', tone: 'final', label: 'Buscar', flow: 'voice' };
+    }
+    return null;
+  }
+
+  // 8. Filtro por rango de fechas
+  if (overlay === 'dateRange') {
+    if (!ctx.drFrom && !ctx.drTo) {
+      return { targetSelector: '#dr-from-input', tone: 'next', label: 'Desde', flow: 'date' };
+    }
+    return { targetSelector: '#dr-apply-btn', tone: 'final', label: 'Aplicar', flow: 'date' };
+  }
+
+  // 9. Crear concurso / evento / campaña en Valla
+  if (overlay === 'eventsConfig') {
+    if (String(ctx.evcfgTitleInput || '').trim().length < 3) {
+      return { targetSelector: '#evcfg-title', tone: 'next', label: 'Paso 1/2', flow: 'events' };
+    }
+    return { targetSelector: '#evcfg-save-btn', tone: 'final', label: 'Guardar', flow: 'events' };
+  }
+
+  // 10. Mesa de oferta CP / CC (oferta activa para patrocinante PP)
+  if (overlay === 'collectionDetail') {
+    if (ctx.colHasPendingOffer === true && ctx.colIsSponsorPp === true) {
+      return { targetSelector: '#col-pp-accept', tone: 'final', label: 'Aceptar', flow: 'collectionOffer' };
+    }
+    return null;
+  }
+
+  // 11. Gobernanza de propietario (llave)
+  if (overlay === 'ownerGovernance') {
+    if (!ctx.ogSessionActive) {
+      if (!ctx.ogHasKeyFile) {
+        return { targetSelector: '#og-key-file', tone: 'next', label: 'Paso 1/2', flow: 'governance' };
+      }
+      return { targetSelector: '#og-unlock', tone: 'final', label: 'Entrar', flow: 'governance' };
+    }
+    if (ctx.ogIsOwner) {
+      return { targetSelector: '#og-sign-apply', tone: 'final', label: 'Firmar', flow: 'governance' };
+    }
+    return null;
+  }
+
+  // 12. Verificar certificado externo (PP)
+  if (overlay === 'certificate') {
+    if (ctx.certVerifyOpen === true) {
+      if (!String(ctx.certVerifyInput || '').trim()) {
+        return { targetSelector: '#cert-verify-input', tone: 'next', label: 'Pegar JSON', flow: 'certificate' };
+      }
+      return { targetSelector: '#cert-verify-btn', tone: 'final', label: 'Verificar', flow: 'certificate' };
+    }
+    return null;
+  }
+
+  // 13. Mapa de búsqueda de ubicación
+  if (overlay === 'mapSearch') {
+    if (!ctx.mapHasLocation) {
+      return { targetSelector: '#jp-map-search', tone: 'next', label: 'Buscar sitio', flow: 'mapSearch' };
+    }
+    return { targetSelector: '#jp-map-apply', tone: 'final', label: 'Aplicar', flow: 'mapSearch' };
+  }
+
+  // 14. Instalar evento / concurso desde el Atlas
+  if (overlay === 'mapCreateEvent') {
+    if (String(ctx.mapEvtTitleInput || '').trim().length < 3) {
+      return { targetSelector: '#evt-title-in', tone: 'next', label: 'Paso 1/2', flow: 'mapEvent' };
+    }
+    return { targetSelector: '#evt-submit', tone: 'final', label: 'Publicar', flow: 'mapEvent' };
+  }
+
+  // 15. Menú principal superior izquierdo
   if (overlay === 'menu') {
     if (!consentAccepted) {
       if (ctx.expandedBoxId !== 'principal') {
@@ -204,10 +296,13 @@ export function computeActiveGuideCue(ctx = {}) {
     return null;
   }
 
-  // 8. Lienzo / Mosaico principal
+  // 16. Lienzo / Mosaico principal
   if (!overlay) {
-    if (ctx.collectionBuilderActive && Number(ctx.collectionSelectedCount || 0) >= 2) {
-      return { targetSelector: '#cb-publish-btn', tone: 'next', label: 'Siguiente', flow: 'collection' };
+    if (ctx.collectionBuilderActive) {
+      if (Number(ctx.collectionSelectedCount || 0) >= 2) {
+        return { targetSelector: '#cb-publish-btn', tone: 'next', label: 'Siguiente', flow: 'collection' };
+      }
+      return { targetSelector: '#collection-builder-bar', tone: 'next', label: 'Elige 2+ fotos', flow: 'collection' };
     }
     if (!consentAccepted) {
       return { targetSelector: '#btn-top-back', tone: 'next', label: 'Paso 1', flow: 'auth' };
@@ -218,4 +313,66 @@ export function computeActiveGuideCue(ctx = {}) {
   }
 
   return null;
+}
+
+/**
+ * Aplica o limpia el marco rojo/verde y su micro-etiqueta dentro de un contenedor DOM.
+ * Reutilizado por ModalManager (`document`) y MapExplorer (`#map-layer`).
+ */
+export function applyGuideCueDom(cue, root = (typeof document !== 'undefined' ? document : null), prevState = null) {
+  if (!root) return { el: null, sig: null };
+
+  const rawTarget = cue?.targetSelector ? root.querySelector(cue.targetSelector) : null;
+  const isCheckbox = rawTarget?.tagName === 'INPUT' && rawTarget.type === 'checkbox';
+  const visualTarget = isCheckbox ? (rawTarget.closest('label') || rawTarget) : rawTarget;
+  const sig = cue ? `${cue.targetSelector}|${cue.tone}|${cue.label || ''}|${cue.flow || ''}` : null;
+
+  if (
+    prevState &&
+    visualTarget &&
+    visualTarget === prevState.el &&
+    sig === prevState.sig &&
+    (typeof document === 'undefined' || document.contains(visualTarget)) &&
+    (visualTarget.tagName !== 'INPUT' || !cue?.label || Boolean(visualTarget.parentElement?.querySelector('.jp-guide-input-pill')))
+  ) {
+    return prevState;
+  }
+
+  root.querySelectorAll('.jp-guide-next, .jp-guide-final').forEach((el) => {
+    el.classList.remove('jp-guide-next', 'jp-guide-final');
+    delete el.dataset.guideLabel;
+  });
+  root.querySelectorAll('.jp-guide-input-pill').forEach((el) => el.remove());
+  root.querySelectorAll('.jp-guide-input-host').forEach((el) => el.classList.remove('jp-guide-input-host'));
+
+  if (!visualTarget) {
+    return { el: null, sig: null };
+  }
+
+  visualTarget.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
+
+  if (visualTarget.tagName === 'INPUT') {
+    if (cue.label) {
+      const parentEl = visualTarget.parentElement;
+      if (parentEl) {
+        parentEl.classList.add('jp-guide-input-host');
+        const pill = parentEl.ownerDocument.createElement('span');
+        pill.className = `jp-guide-input-pill ${cue.tone === 'final' ? 'is-final' : 'is-next'}`;
+        pill.setAttribute('aria-hidden', 'true');
+        pill.textContent = cue.label;
+        if (visualTarget.offsetParent === parentEl) {
+          pill.style.top = `${Math.max(-9, visualTarget.offsetTop - 9)}px`;
+          pill.style.right = `${Math.max(8, parentEl.clientWidth - (visualTarget.offsetLeft + visualTarget.offsetWidth) + 10)}px`;
+        } else {
+          pill.style.top = '-9px';
+          pill.style.right = '10px';
+        }
+        parentEl.appendChild(pill);
+      }
+    }
+  } else if (cue.label) {
+    visualTarget.dataset.guideLabel = cue.label;
+  }
+
+  return { el: visualTarget, sig };
 }
