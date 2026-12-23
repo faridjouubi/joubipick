@@ -2514,7 +2514,7 @@ export class ModalManager {
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 'float-box-head';
-      head.dataset.menuGroup = group.id;
+      head.dataset.entryGroup = grp.id;
       head.innerHTML = `
         <span class="md-head-dot"></span>
         <span class="float-box-label">${grp.label}</span>
