@@ -1,4 +1,4 @@
-const CACHE_NAME = 'joubipick-v17';
+const CACHE_NAME = 'joubipick-v18';
 const ASSETS = [
   './',
   './index.html',

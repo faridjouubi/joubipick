@@ -1,5 +1,3 @@
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { renderInlineIcon } from './icons.js';
 import {
   ATLAS_KNOWN_HUBS,
@@ -10,6 +8,42 @@ import {
 } from '../domain/atlasPolicy.js';
 
 const KNOWN_HUBS = ATLAS_KNOWN_HUBS;
+const OPENFREEMAP_BRIGHT_STYLE = 'https://tiles.openfreemap.org/styles/bright';
+const ESRI_LIGHT_GRAY_FALLBACK_STYLE = {
+  version: 8,
+  name: 'JoubiPick Light Fallback',
+  sources: {
+    'esri-light-base': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      attribution: '&copy; Esri'
+    },
+    'esri-light-labels': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256
+    }
+  },
+  layers: [
+    { id: 'esri-light-base-layer', type: 'raster', source: 'esri-light-base', minzoom: 0, maxzoom: 19 },
+    { id: 'esri-light-labels-layer', type: 'raster', source: 'esri-light-labels', minzoom: 0, maxzoom: 19 }
+  ]
+};
+
+let _maplibrePromise = null;
+async function loadMapLibre() {
+  if (!_maplibrePromise) {
+    _maplibrePromise = (async () => {
+      const [mod] = await Promise.all([
+        import('maplibre-gl'),
+        import('maplibre-gl/dist/maplibre-gl.css')
+      ]);
+      return mod.default || mod;
+    })();
+  }
+  return _maplibrePromise;
+}
 
 function normalizeText(value) {
   return normalizeAtlasText(value);
@@ -19,12 +53,9 @@ function resolveBaseMacro(item) {
   return resolveAtlasItemCoords(item, KNOWN_HUBS);
 }
 
-/**
- * Ubica cada UF sobre su anclaje terrestre real (sin cruzar al mar):
- * micro-dispersión acotada a <= 0.0038° (~400 m) alrededor de la ciudad/sector/EXIF.
- */
 function resolveMacroCoordinates(item, localIndex = 0, baseOverride = null) {
   const base = baseOverride || resolveBaseMacro(item);
+  if (!base) return null;
   if (localIndex <= 0) return { lat: base.lat, lng: base.lng };
   const angle = localIndex * 2.39996;
   const radius = Math.min(0.0038, 0.00055 * Math.sqrt(localIndex));
@@ -62,8 +93,9 @@ function buildLocationSpec({ name = '', street = '', sector = '', city = '', reg
 }
 
 /**
- * Vista Unificada de Mapa Interactivo y Atlas Fotográfico (Leaflet + OpenStreetMap + Photon/Nominatim).
- * Servicios 100% gratuitos sin clave de pago.
+ * Vista Unificada de Mapa Interactivo y Atlas Fotográfico (MapLibre GL JS WebGL + OpenFreeMap Bright).
+ * Carga diferida (lazy import) para mantener liviano el arranque del mosaico principal.
+ * Servicios 100% gratuitos sin clave de pago y estética blanca sólida Material Design 3.
  */
 export class MapExplorer {
   constructor(layerEl, {
@@ -94,18 +126,27 @@ export class MapExplorer {
     this.onClearLocation = onClearLocation;
     this.onShowToast = onShowToast;
 
+    this.maplibregl = null;
     this.map = null;
+    this.mapInitPromise = null;
+    this.mapReady = false;
+    this.usedFallbackStyle = false;
     this.mapHost = null;
+
     this.selectedMarker = null;
     this.userLocationMarker = null;
-    this.hubLayer = null;
-    this.atlasLayer = null;
+    this.hubMarkers = [];
+    this.thumbMarkers = [];
+    this.ccMarkers = [];
+    this.eventMarkers = [];
 
     this.isOpenFlag = false;
     this.mode = 'search'; // 'search' | 'atlas'
     this.atlasFilter = 'all'; // 'all' | 'own' | 'ufi' | 'cc' | 'events'
     this.lastAtlasPartition = { mapped: [], unlocatedCount: 0, excludedBlockedCount: 0, ownCount: 0, ufiCount: 0 };
-    this._osmFallbackActive = false;
+    this.itemsById = new Map();
+    this.renderDebounceTimer = null;
+
     this.searchTimer = null;
     this.abortCtrl = null;
     this.currentLocation = null;
@@ -117,6 +158,9 @@ export class MapExplorer {
     this.userProfile = 'PI';
     this.matchCount = 0;
     this.activeDetail = null;
+    this.searchActive = false;
+    this.focusedItem = null;
+    this.focusedItemId = null;
 
     this.buildDom();
   }
@@ -127,9 +171,11 @@ export class MapExplorer {
 
       <div class="map-top-panel">
         <div class="map-search-box">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F6368" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          ${renderInlineIcon('search', { size: 16, color: '#5F6368' })}
           <input id="jp-map-search" class="map-search-input" type="text" placeholder="Escribe sitio, calle, ciudad o país…" autocomplete="off" />
-          <button type="button" id="jp-map-clear-input" class="map-clear-btn" aria-label="Limpiar búsqueda" style="display:none;">✕</button>
+          <button type="button" id="jp-map-clear-input" class="map-clear-btn" aria-label="Limpiar búsqueda" style="display:none;">
+            ${renderInlineIcon('close', { size: 13, color: '#5F6368' })}
+          </button>
         </div>
         <div id="jp-map-suggestions" class="map-suggestions" style="display:none;"></div>
         <div id="jp-atlas-filters" class="atlas-filter-strip" style="display:none;"></div>
@@ -139,15 +185,11 @@ export class MapExplorer {
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
       <button type="button" class="map-locate-btn" id="jp-map-locate" title="Ir a mi ubicación real" aria-label="Ir a mi ubicación real">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3.5"/>
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
-          <circle cx="12" cy="12" r="8" stroke-opacity="0.35"/>
-        </svg>
+        ${renderInlineIcon('target', { size: 18, color: 'currentColor' })}
       </button>
 
       <div class="map-bottom-panel" id="jp-map-bottom">
-        <div class="map-hint" id="jp-map-hint">Navega o toca un punto del mapa para sumar la ubicación a tu búsqueda</div>
+        <div class="map-hint" id="jp-map-hint">Cargando mapa vectorial…</div>
         <div class="map-bottom-actions">
           <button type="button" class="sub-fn-btn" id="jp-map-back" style="width:auto;padding:10px 16px;">Volver al mosaico</button>
           <button type="button" class="sub-fn-btn primary-md" id="jp-map-apply" style="flex:1;">Ver mosaico</button>
@@ -218,61 +260,241 @@ export class MapExplorer {
     });
   }
 
-  initMapIfNeeded() {
+  recomputePartition() {
+    this.lastAtlasPartition = partitionAtlasItems(this.allItems, KNOWN_HUBS);
+    this.itemsById = new Map();
+    for (const entry of this.lastAtlasPartition.mapped) {
+      if (entry.item?.id) this.itemsById.set(entry.item.id, entry.item);
+    }
+  }
+
+  async initMapIfNeeded() {
     if (this.map) return;
+    if (this.mapInitPromise) return this.mapInitPromise;
 
-    this.map = L.map(this.mapHost, {
-      zoomControl: false,
-      attributionControl: true,
-      preferCanvas: true
-    }).setView([15, -35], 3);
+    this.mapInitPromise = (async () => {
+      const maplibregl = await loadMapLibre();
+      this.maplibregl = maplibregl;
 
-    L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+      const map = new maplibregl.Map({
+        container: this.mapHost,
+        style: OPENFREEMAP_BRIGHT_STYLE,
+        center: [-64.5, 9.8], // [lng, lat]
+        zoom: 4,
+        minZoom: 1.5,
+        maxZoom: 18,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        attributionControl: { compact: true }
+      });
 
-    const voyagerLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd',
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
-    }).addTo(this.map);
+      this.map = map;
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
-    let tileErrCount = 0;
-    voyagerLayer.on('tileerror', () => {
-      tileErrCount++;
-      if (!this._osmFallbackActive && tileErrCount >= 3 && this.map) {
-        this._osmFallbackActive = true;
-        this.map.removeLayer(voyagerLayer);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; OpenStreetMap'
-        }).addTo(this.map);
+      map.on('error', () => {
+        if (!this.mapReady && !this.usedFallbackStyle && this.map) {
+          this.usedFallbackStyle = true;
+          this.map.setStyle(ESRI_LIGHT_GRAY_FALLBACK_STYLE);
+        }
+      });
+
+      map.on('load', () => {
+        this.mapReady = true;
+        this.setupGpuUfLayers();
+        this.renderCatalogHubs();
+        this.syncGpuUfSource();
+        this.scheduleRenderDomOverlays(0);
+      });
+
+      map.on('style.load', () => {
+        if (this.mapReady) {
+          this.setupGpuUfLayers();
+          this.syncGpuUfSource();
+          this.scheduleRenderDomOverlays(0);
+        }
+      });
+
+      map.on('moveend', () => {
+        if (this.mode === 'atlas') this.scheduleRenderDomOverlays(70);
+      });
+
+      map.on('zoomend', () => {
+        if (this.mode === 'atlas') this.scheduleRenderDomOverlays(50);
+      });
+
+      map.on('click', async (e) => {
+        this.suggestionsEl.style.display = 'none';
+        if (this.activeDetail) {
+          this.hideAtlasDetail();
+          return;
+        }
+        // Evitar disparar selección de mapa cuando el clic fue sobre un cluster o punto UF
+        if (this.mode === 'atlas' && this.map.getLayer('uf-clusters')) {
+          const hits = this.map.queryRenderedFeatures(e.point, {
+            layers: ['uf-clusters', 'uf-unclustered-point'].filter((id) => Boolean(this.map.getLayer(id)))
+          });
+          if (hits.length > 0) return;
+        }
+        const { lat, lng } = e.lngLat;
+        this.placeSelectionMarker(lat, lng);
+        this.hintEl.textContent = 'Identificando sitio, calle o ciudad…';
+        const loc = await this.reverseGeocode(lat, lng);
+        this.selectLocation(loc, false);
+      });
+    })();
+
+    return this.mapInitPromise;
+  }
+
+  setupGpuUfLayers() {
+    const map = this.map;
+    if (!map || map.getSource('uf-points')) return;
+
+    map.addSource('uf-points', {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+      cluster: true,
+      clusterMaxZoom: 11,
+      clusterRadius: 44,
+      clusterProperties: {
+        ownCount: ['+', ['case', ['==', ['get', 'isOwn'], 1], 1, 0]]
       }
     });
 
-    this.hubLayer = L.layerGroup().addTo(this.map);
-    this.atlasLayer = L.layerGroup().addTo(this.map);
-
-    this.map.on('zoomend moveend', () => {
-      if (this.mode === 'atlas') this.renderAtlasMarkers();
+    map.addLayer({
+      id: 'uf-clusters',
+      type: 'circle',
+      source: 'uf-points',
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': ['case', ['>', ['get', 'ownCount'], 0], '#0B57D0', '#007B83'],
+        'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 100, 23],
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': '#FFFFFF'
+      }
     });
 
-    this.map.on('click', async (e) => {
-      this.suggestionsEl.style.display = 'none';
-      if (this.activeDetail) {
-        this.hideAtlasDetail();
+    map.addLayer({
+      id: 'uf-cluster-count',
+      type: 'symbol',
+      source: 'uf-points',
+      filter: ['has', 'point_count'],
+      layout: {
+        'text-field': ['get', 'point_count_abbreviated'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': 11,
+        'text-allow-overlap': true
+      },
+      paint: {
+        'text-color': '#FFFFFF'
+      }
+    });
+
+    map.addLayer({
+      id: 'uf-unclustered-point',
+      type: 'circle',
+      source: 'uf-points',
+      filter: ['!', ['has', 'point_count']],
+      paint: {
+        'circle-color': ['case', ['==', ['get', 'isOwn'], 1], '#0B57D0', '#007B83'],
+        'circle-radius': 7,
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#FFFFFF'
+      }
+    });
+
+    map.on('mouseenter', 'uf-clusters', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'uf-clusters', () => { map.getCanvas().style.cursor = ''; });
+    map.on('mouseenter', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'uf-unclustered-point', () => { map.getCanvas().style.cursor = ''; });
+
+    map.on('click', 'uf-clusters', async (e) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const clusterId = feature.properties?.cluster_id;
+      const coords = feature.geometry?.coordinates;
+      const source = map.getSource('uf-points');
+      if (!source || !coords) return;
+      try {
+        const nextZoom = await source.getClusterExpansionZoom(clusterId);
+        map.easeTo({ center: coords, zoom: Math.min(14, Number(nextZoom || 12) + 0.5), duration: 420 });
+      } catch {
+        map.easeTo({ center: coords, zoom: Math.min(14, map.getZoom() + 2), duration: 420 });
+      }
+    });
+
+    map.on('click', 'uf-unclustered-point', (e) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const coords = feature.geometry?.coordinates;
+      const id = feature.properties?.id;
+      if (map.getZoom() < 11.5 && coords) {
+        map.easeTo({ center: coords, zoom: 13, duration: 420 });
         return;
       }
-      const { lat, lng } = e.latlng;
-      this.placeSelectionMarker(lat, lng);
-      this.hintEl.textContent = 'Identificando sitio, calle o ciudad…';
-      const loc = await this.reverseGeocode(lat, lng);
-      this.selectLocation(loc, false);
+      const item = id ? this.itemsById.get(id) : null;
+      if (item) this.onSelectIdu?.(item);
     });
   }
 
+  clearMarkerList(list) {
+    while (list.length > 0) {
+      const m = list.pop();
+      try { m.remove(); } catch {}
+    }
+  }
+
+  syncGpuUfSource() {
+    const map = this.map;
+    if (!map || !this.mapReady) return;
+    const source = map.getSource('uf-points');
+    if (!source) return;
+
+    const showUf = this.mode === 'atlas' && (this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi');
+    const features = [];
+
+    if (showUf) {
+      const anchorCounts = new Map();
+      for (const { item, base } of this.lastAtlasPartition.mapped) {
+        const isOwn = Boolean(item.isUserUpload);
+        if (this.atlasFilter === 'own' && !isOwn) continue;
+        if (this.atlasFilter === 'ufi' && isOwn) continue;
+        const anchorKey = `${base.lat.toFixed(2)},${base.lng.toFixed(2)}`;
+        const localIdx = anchorCounts.get(anchorKey) || 0;
+        anchorCounts.set(anchorKey, localIdx + 1);
+        const coords = resolveMacroCoordinates(item, localIdx, base);
+        if (!coords) continue;
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [coords.lng, coords.lat] },
+          properties: { id: item.id, isOwn: isOwn ? 1 : 0 }
+        });
+      }
+    }
+
+    source.setData({ type: 'FeatureCollection', features });
+    const vis = showUf ? 'visible' : 'none';
+    if (map.getLayer('uf-clusters')) map.setLayoutProperty('uf-clusters', 'visibility', vis);
+    if (map.getLayer('uf-cluster-count')) map.setLayoutProperty('uf-cluster-count', 'visibility', vis);
+    if (map.getLayer('uf-unclustered-point')) {
+      const ptVis = showUf && map.getZoom() < 11.5 ? 'visible' : 'none';
+      map.setLayoutProperty('uf-unclustered-point', 'visibility', ptVis);
+    }
+  }
+
+  scheduleRenderDomOverlays(delayMs = 70) {
+    clearTimeout(this.renderDebounceTimer);
+    if (delayMs <= 0) {
+      this.renderAtlasOverlays();
+      return;
+    }
+    this.renderDebounceTimer = setTimeout(() => this.renderAtlasOverlays(), delayMs);
+  }
+
   renderCatalogHubs() {
-    if (!this.hubLayer) return;
-    this.hubLayer.clearLayers();
-    if (this.mode === 'atlas') return;
+    this.clearMarkerList(this.hubMarkers);
+    if (!this.map || !this.maplibregl || this.mode === 'atlas') return;
 
     const citiesInCatalog = new Set(
       this.allItems.map((it) => normalizeText(it.geografia?.macro?.ciudad)).filter(Boolean)
@@ -280,16 +502,14 @@ export class MapExplorer {
 
     KNOWN_HUBS.forEach((hub) => {
       if (!citiesInCatalog.has(normalizeText(hub.city))) return;
-      const circle = L.circleMarker([hub.lat, hub.lng], {
-        radius: 8,
-        color: '#0B57D0',
-        weight: 2,
-        fillColor: '#D3E3FD',
-        fillOpacity: 0.9
-      });
-      circle.bindTooltip(`${hub.city}, ${hub.country}`, { direction: 'top' });
-      circle.on('click', (ev) => {
-        L.DomEvent.stopPropagation(ev);
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'atlas-icon-pin';
+      el.title = `${hub.city}, ${hub.country}`;
+      el.style.cssText = 'width:26px;height:26px;border-radius:50%;background:#0B57D0;';
+      el.innerHTML = renderInlineIcon('pin', { size: 13, color: '#FFFFFF' });
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
         const loc = buildLocationSpec({
           city: hub.city,
           region: hub.region,
@@ -299,232 +519,168 @@ export class MapExplorer {
         });
         this.selectLocation(loc, true);
       });
-      circle.addTo(this.hubLayer);
+      const marker = new this.maplibregl.Marker({ element: el })
+        .setLngLat([hub.lng, hub.lat])
+        .addTo(this.map);
+      this.hubMarkers.push(marker);
     });
   }
 
-  renderAtlasMarkers() {
-    if (!this.atlasLayer) return;
-    this.atlasLayer.clearLayers();
-    if (this.mode !== 'atlas') return;
+  renderAtlasOverlays() {
+    this.clearMarkerList(this.thumbMarkers);
+    this.clearMarkerList(this.ccMarkers);
+    this.clearMarkerList(this.eventMarkers);
 
-    const partition = partitionAtlasItems(this.allItems, KNOWN_HUBS);
-    this.lastAtlasPartition = partition;
+    const map = this.map;
+    if (!map || !this.maplibregl || !this.mapReady || this.mode !== 'atlas') return;
 
+    const zoom = map.getZoom();
     const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi';
     const showCc = this.atlasFilter === 'all' || this.atlasFilter === 'cc';
     const showEvents = this.atlasFilter === 'all' || this.atlasFilter === 'events';
-    const zoom = this.map ? this.map.getZoom() : 3;
+    const showThumbnails = showUf && zoom >= 11.5;
 
-    if (showUf) {
-      const bounds = this.map ? this.map.getBounds()?.pad(0.25) : null;
-      const showThumbnails = zoom >= 12;
+    if (map.getLayer('uf-unclustered-point')) {
+      map.setLayoutProperty('uf-unclustered-point', 'visibility', showUf && !showThumbnails ? 'visible' : 'none');
+    }
+
+    if (showThumbnails) {
+      const bounds = map.getBounds();
+      const padLng = Math.abs(bounds.getEast() - bounds.getWest()) * 0.15;
+      const padLat = Math.abs(bounds.getNorth() - bounds.getSouth()) * 0.15;
+      const minLng = bounds.getWest() - padLng;
+      const maxLng = bounds.getEast() + padLng;
+      const minLat = bounds.getSouth() - padLat;
+      const maxLat = bounds.getNorth() + padLat;
 
       const anchorCounts = new Map();
-      const clusters = new Map();
-      const cellPx = showThumbnails ? 44 : 38;
+      const cells = new Map();
+      const cellPx = 44;
 
-      for (let idx = 0; idx < partition.mapped.length; idx++) {
-        const { item, base } = partition.mapped[idx];
+      for (const { item, base } of this.lastAtlasPartition.mapped) {
         const isOwn = Boolean(item.isUserUpload);
         if (this.atlasFilter === 'own' && !isOwn) continue;
         if (this.atlasFilter === 'ufi' && isOwn) continue;
+        if (base.lng < minLng || base.lng > maxLng || base.lat < minLat || base.lat > maxLat) continue;
 
         const anchorKey = `${base.lat.toFixed(2)},${base.lng.toFixed(2)}`;
         const localIdx = anchorCounts.get(anchorKey) || 0;
         anchorCounts.set(anchorKey, localIdx + 1);
-
         const coords = resolveMacroCoordinates(item, localIdx, base);
-        if (bounds && !bounds.contains([coords.lat, coords.lng])) continue;
+        if (!coords) continue;
 
-        const pt = this.map ? this.map.latLngToContainerPoint([coords.lat, coords.lng]) : { x: 0, y: 0 };
+        const pt = map.project([coords.lng, coords.lat]);
         const cellKey = `${Math.floor(pt.x / cellPx)}_${Math.floor(pt.y / cellPx)}`;
-        let cluster = clusters.get(cellKey);
-        if (!cluster) {
-          cluster = { lat: coords.lat, lng: coords.lng, label: base.label, items: [], hasOwn: false };
-          clusters.set(cellKey, cluster);
+        let cell = cells.get(cellKey);
+        if (!cell) {
+          cell = { lat: coords.lat, lng: coords.lng, label: base.label, items: [] };
+          cells.set(cellKey, cell);
         }
-        cluster.items.push(item);
-        if (isOwn) cluster.hasOwn = true;
+        cell.items.push(item);
       }
 
       let renderedThumbs = 0;
-      for (const cl of clusters.values()) {
-        const count = cl.items.length;
-        if (!showThumbnails || renderedThumbs >= 60) {
-          const pointColor = cl.hasOwn ? '#0B57D0' : '#007B83';
-          if (count === 1) {
-            const dot = L.circleMarker([cl.lat, cl.lng], {
-              radius: zoom <= 6 ? 5 : 6,
-              color: '#FFFFFF',
-              weight: 1.8,
-              opacity: 1,
-              fillColor: pointColor,
-              fillOpacity: 0.96
-            });
-            dot.on('click', (ev) => {
-              L.DomEvent.stopPropagation(ev);
-              if (zoom < 12) this.map.flyTo([cl.lat, cl.lng], 13, { duration: 0.6 });
-              else this.onSelectIdu?.(cl.items[0]);
-            });
-            dot.addTo(this.atlasLayer);
-          } else {
-            const size = count >= 500 ? 34 : count >= 50 ? 28 : 24;
-            const icon = L.divIcon({
-              className: 'atlas-marker-wrap',
-              html: `<div class="atlas-cluster-dot ${cl.hasOwn ? 'is-own' : ''}" style="width:${size}px;height:${size}px;">${count}</div>`,
-              iconSize: [size, size],
-              iconAnchor: [size / 2, size / 2]
-            });
-            const m = L.marker([cl.lat, cl.lng], { icon });
-            m.on('click', (ev) => {
-              L.DomEvent.stopPropagation(ev);
-              if (zoom < 13) this.map.flyTo([cl.lat, cl.lng], 13, { duration: 0.6 });
-              else this.showClusterDrawer(cl.items, cl.label);
-            });
-            m.addTo(this.atlasLayer);
-          }
-          continue;
-        }
-
+      for (const cl of cells.values()) {
+        if (renderedThumbs >= 45) break;
         renderedThumbs++;
+        const count = cl.items.length;
         const focusedInCluster = this.focusedItemId ? cl.items.find((x) => x.id === this.focusedItemId) : null;
         const lead = focusedInCluster || cl.items[0];
         const isSelectedFocus = Boolean(focusedInCluster);
         const thumb = lead.thumbnailUrl || lead.mediaUrl;
         const badgeHtml = count > 1 ? `<span class="atlas-thumb-count">${count}</span>` : '';
         const selectedTagHtml = isSelectedFocus ? '<span class="atlas-selected-tag">Seleccionada</span>' : '';
-        const icon = L.divIcon({
-          className: 'atlas-marker-wrap',
-          html: `<div style="position:relative;">${selectedTagHtml}<div class="atlas-thumb-marker ${isSelectedFocus ? 'is-selected-focus' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div></div>`,
-          iconSize: isSelectedFocus ? [58, 58] : [42, 42],
-          iconAnchor: isSelectedFocus ? [29, 29] : [21, 21]
-        });
 
-        const marker = L.marker([cl.lat, cl.lng], { icon, zIndexOffset: isSelectedFocus ? 2000 : 0 });
-        marker.on('click', (ev) => {
-          L.DomEvent.stopPropagation(ev);
+        const wrap = document.createElement('div');
+        wrap.style.position = 'relative';
+        wrap.innerHTML = `${selectedTagHtml}<div class="atlas-thumb-marker ${lead.isUserUpload ? 'is-gp' : ''} ${isSelectedFocus ? 'is-selected-focus' : ''}" title="${lead.title || lead.id}"><img src="${thumb}" alt="${lead.title || ''}" />${badgeHtml}</div>`;
+        wrap.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           if (count > 1) this.showClusterDrawer(cl.items, cl.label);
           else this.onSelectIdu?.(lead);
         });
-        marker.addTo(this.atlasLayer);
-      }
 
-      if (this.hintEl && !this.activeDetail) {
-        const unlocNote = partition.unlocatedCount > 0 ? ` · ${partition.unlocatedCount} sin ubicación macro` : '';
-        if (this.searchActive) {
-          this.hintEl.textContent = showThumbnails
-            ? `Búsqueda: ${partition.mapped.length} UF en el Atlas${unlocNote} · toca una miniatura para ver 6D`
-            : `Búsqueda: ${partition.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
-        } else {
-          this.hintEl.textContent = showThumbnails
-            ? 'Toca una miniatura AD o grupo para abrir su ficha 6D'
-            : `${partition.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
-        }
+        const marker = new this.maplibregl.Marker({ element: wrap })
+          .setLngLat([cl.lng, cl.lat])
+          .addTo(map);
+        this.thumbMarkers.push(marker);
       }
     }
 
-    // Registro de cajas en pantalla para colapsar etiquetas superpuestas a puntos de color
-    const placedBoxes = [];
-    const overlapsExisting = (pt, w, h) => {
-      const halfW = w / 2;
-      const halfH = h / 2;
-      for (const b of placedBoxes) {
-        if (Math.abs(pt.x - b.x) < (halfW + b.halfW + 6) && Math.abs(pt.y - b.y) < (halfH + b.halfH + 4)) {
-          return true;
-        }
+    if (showUf && this.hintEl && !this.activeDetail) {
+      const part = this.lastAtlasPartition;
+      const unlocNote = part.unlocatedCount > 0 ? ` · ${part.unlocatedCount} sin ubicación macro` : '';
+      if (this.searchActive) {
+        this.hintEl.textContent = showThumbnails
+          ? `Búsqueda: ${part.mapped.length} UF en el Atlas${unlocNote} · toca una miniatura para ver 6D`
+          : `Búsqueda: ${part.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
+      } else {
+        this.hintEl.textContent = showThumbnails
+          ? 'Toca una miniatura AD o grupo para abrir su ficha 6D'
+          : `${part.mapped.length} UF en el Atlas${unlocNote} · acércate para ver miniaturas`;
       }
-      return false;
-    };
-    const eventColorFor = (evt) => {
-      const k = String(evt?.kind || '').toLowerCase();
-      if (k.includes('concurso')) return '#9334E6';
-      if (k.includes('mision') || k.includes('misión')) return '#137333';
-      if (k.includes('promo') || k.includes('comercial')) return '#D93025';
-      return '#EA8600';
-    };
+    }
 
     if (showCc) {
-      this.atlasCollections.forEach((col) => {
-        const lat = Number(col.macro?.lat);
-        const lng = Number(col.macro?.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-        const pt = this.map ? this.map.latLngToContainerPoint([lat, lng]) : null;
-        const shouldCollapse = !pt || zoom <= 5 || overlapsExisting(pt, 140, 28);
-        if (shouldCollapse) {
-          const dot = L.circleMarker([lat, lng], {
-            radius: 6.5,
-            color: '#FFFFFF',
-            weight: 2,
-            fillColor: '#0B57D0',
-            fillOpacity: 0.96
-          });
-          dot.bindTooltip(`CC · ${col.title.replace(/^CC · /, '')}`, { direction: 'top', opacity: 0.92 });
-          dot.on('click', (ev) => {
-            L.DomEvent.stopPropagation(ev);
-            this.showAtlasDetail({ kind: 'CC', data: col });
-          });
-          dot.addTo(this.atlasLayer);
-          return;
+      const compact = zoom < 7;
+      for (const col of this.atlasCollections) {
+        const coords = parseValidAtlasCoord(col.macro?.lat, col.macro?.lng);
+        if (!coords) continue;
+        const el = document.createElement('button');
+        el.type = 'button';
+        const shortTitle = String(col.title || col.kind || 'CP').replace(/^(CC|CP)\s*·\s*/i, '').slice(0, 18);
+        if (compact) {
+          el.className = 'atlas-icon-pin';
+          el.style.cssText = 'width:28px;height:28px;border-radius:50%;background:#137333;';
+          el.title = `${col.kind || 'CP'} · ${col.title || ''}`;
+          el.innerHTML = renderInlineIcon('layers', { size: 14, color: '#FFFFFF' });
+        } else {
+          el.className = 'atlas-pill-marker is-cc';
+          el.innerHTML = `${renderInlineIcon('layers', { size: 12, color: '#FFFFFF' })}<span>${col.kind || 'CP'} · ${shortTitle}</span>`;
         }
-
-        placedBoxes.push({ x: pt.x, y: pt.y, halfW: 70, halfH: 14 });
-        const icon = L.divIcon({
-          className: 'atlas-marker-wrap',
-          html: `<div class="atlas-pill-marker is-cc">CC · ${col.title.replace(/^CC · /, '')}</div>`,
-          iconSize: [140, 28],
-          iconAnchor: [70, 14]
-        });
-        const marker = L.marker([lat, lng], { icon });
-        marker.on('click', (ev) => {
-          L.DomEvent.stopPropagation(ev);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           this.showAtlasDetail({ kind: 'CC', data: col });
         });
-        marker.addTo(this.atlasLayer);
-      });
+        const marker = new this.maplibregl.Marker({ element: el })
+          .setLngLat([coords.lng, coords.lat])
+          .addTo(map);
+        this.ccMarkers.push(marker);
+      }
     }
 
     if (showEvents) {
-      this.atlasEvents.forEach((evt) => {
-        const lat = Number(evt.macro?.lat);
-        const lng = Number(evt.macro?.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      const compact = zoom < 7;
+      for (const evt of this.atlasEvents) {
+        const coords = parseValidAtlasCoord(evt.macro?.lat, evt.macro?.lng);
+        if (!coords) continue;
+        const k = String(evt?.kind || '').toLowerCase();
+        const isContest = k.includes('concurso');
+        const isMission = k.includes('mision') || k.includes('misión') || k.includes('investig');
+        const bg = isContest ? '#7C3AED' : (isMission ? '#137333' : '#EA8600');
+        const iconName = isContest ? 'trophy' : (isMission ? 'target' : 'calendar');
 
-        const pt = this.map ? this.map.latLngToContainerPoint([lat, lng]) : null;
-        const shouldCollapse = !pt || zoom <= 6 || overlapsExisting(pt, 124, 28);
-        if (shouldCollapse) {
-          const fillColor = eventColorFor(evt);
-          const dot = L.circleMarker([lat, lng], {
-            radius: 6.5,
-            color: '#FFFFFF',
-            weight: 2,
-            fillColor,
-            fillOpacity: 0.96
-          });
-          dot.bindTooltip(`${evt.organizerRole || 'PE'} · ${evt.kind || 'Evento'}`, { direction: 'top', opacity: 0.92 });
-          dot.on('click', (ev) => {
-            L.DomEvent.stopPropagation(ev);
-            this.showAtlasDetail({ kind: 'EVENT', data: evt });
-          });
-          dot.addTo(this.atlasLayer);
-          return;
+        const el = document.createElement('button');
+        el.type = 'button';
+        if (compact) {
+          el.className = 'atlas-icon-pin';
+          el.style.cssText = `width:28px;height:28px;border-radius:50%;background:${bg};`;
+          el.title = `${evt.organizerRole || 'PE'} · ${evt.kind || 'Evento'}: ${evt.title || ''}`;
+          el.innerHTML = renderInlineIcon(iconName, { size: 14, color: '#FFFFFF' });
+        } else {
+          el.className = 'atlas-pill-marker is-event';
+          el.style.background = bg;
+          el.innerHTML = `${renderInlineIcon(iconName, { size: 12, color: '#FFFFFF' })}<span>${evt.organizerRole || 'PE'} · ${evt.kind || 'Evento'}</span>`;
         }
-
-        placedBoxes.push({ x: pt.x, y: pt.y, halfW: 62, halfH: 14 });
-        const icon = L.divIcon({
-          className: 'atlas-marker-wrap',
-          html: `<div class="atlas-pill-marker is-event">${evt.organizerRole} · ${evt.kind}</div>`,
-          iconSize: [120, 28],
-          iconAnchor: [60, 14]
-        });
-        const marker = L.marker([lat, lng], { icon });
-        marker.on('click', (ev) => {
-          L.DomEvent.stopPropagation(ev);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           this.showAtlasDetail({ kind: 'EVENT', data: evt });
         });
-        marker.addTo(this.atlasLayer);
-      });
+        const marker = new this.maplibregl.Marker({ element: el })
+          .setLngLat([coords.lng, coords.lat])
+          .addTo(map);
+        this.eventMarkers.push(marker);
+      }
     }
   }
 
@@ -533,22 +689,22 @@ export class MapExplorer {
       this.atlasFiltersEl.style.display = 'none';
       return;
     }
-    const part = partitionAtlasItems(this.allItems, KNOWN_HUBS);
-    this.lastAtlasPartition = part;
+    const part = this.lastAtlasPartition;
     const filters = [
-      { id: 'all', label: `Todo (${part.mapped.length})` },
-      { id: 'own', label: `Mis UF (${part.ownCount})` },
-      { id: 'ufi', label: `UFI terceros (${part.ufiCount})` },
-      { id: 'cc', label: `CP / CC (${this.atlasCollections.length})` },
-      { id: 'events', label: `Eventos (${this.atlasEvents.length})` }
+      { id: 'all', icon: 'globe', label: `Todo (${part.mapped.length})` },
+      { id: 'own', icon: 'camera', label: `Mis UF (${part.ownCount})` },
+      { id: 'ufi', icon: 'globe', label: `UFI terceros (${part.ufiCount})` },
+      { id: 'cc', icon: 'layers', label: `CP / CC (${this.atlasCollections.length})` },
+      { id: 'events', icon: 'trophy', label: `Eventos (${this.atlasEvents.length})` }
     ];
 
     this.atlasFiltersEl.style.display = 'flex';
     this.atlasFiltersEl.innerHTML = filters
-      .map(
-        (f) =>
-          `<button type="button" class="atlas-filter-chip ${this.atlasFilter === f.id ? 'active' : ''}" data-af="${f.id}">${f.label}</button>`
-      )
+      .map((f) => {
+        const isActive = this.atlasFilter === f.id;
+        const icColor = isActive ? '#FFFFFF' : '#5F6368';
+        return `<button type="button" class="atlas-filter-chip ${isActive ? 'active' : ''}" data-af="${f.id}">${renderInlineIcon(f.icon, { size: 13, color: icColor })}<span>${f.label}</span></button>`;
+      })
       .join('');
 
     this.atlasFiltersEl.querySelectorAll('.atlas-filter-chip').forEach((btn) => {
@@ -557,7 +713,8 @@ export class MapExplorer {
         this.atlasFilter = btn.dataset.af;
         this.hideAtlasDetail();
         this.renderAtlasFilterStrip();
-        this.renderAtlasMarkers();
+        this.syncGpuUfSource();
+        this.renderAtlasOverlays();
       });
     });
   }
@@ -673,8 +830,9 @@ export class MapExplorer {
 
   openCreateEventPrompt() {
     const loc = this.currentLocation;
-    const rawLat = loc?.lat ?? this.map?.getCenter()?.lat ?? 9.75;
-    const rawLng = loc?.lng ?? this.map?.getCenter()?.lng ?? -63.18;
+    const center = this.map?.getCenter();
+    const rawLat = loc?.lat ?? center?.lat ?? 9.75;
+    const rawLng = loc?.lng ?? center?.lng ?? -63.18;
     const macroCoords = parseValidAtlasCoord(rawLat, rawLng) || { lat: 9.75, lng: -63.18 };
     const lat = macroCoords.lat;
     const lng = macroCoords.lng;
@@ -736,21 +894,24 @@ export class MapExplorer {
         this.hideAtlasDetail();
         this.atlasFilter = 'all';
         this.renderAtlasFilterStrip();
-        this.renderAtlasMarkers();
+        this.renderAtlasOverlays();
       }
     });
   }
 
   placeSelectionMarker(lat, lng) {
-    if (!this.map || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    if (this.selectedMarker) this.map.removeLayer(this.selectedMarker);
-    this.selectedMarker = L.circleMarker([lat, lng], {
-      radius: 9,
-      color: '#FFFFFF',
-      weight: 3,
-      fillColor: '#0B57D0',
-      fillOpacity: 1
-    }).addTo(this.map);
+    if (!this.map || !this.maplibregl || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (this.selectedMarker) {
+      this.selectedMarker.setLngLat([lng, lat]);
+      return;
+    }
+    const el = document.createElement('div');
+    el.className = 'atlas-icon-pin';
+    el.style.cssText = 'width:30px;height:30px;border-radius:50%;background:#D93025;';
+    el.innerHTML = renderInlineIcon('pin', { size: 15, color: '#FFFFFF' });
+    this.selectedMarker = new this.maplibregl.Marker({ element: el })
+      .setLngLat([lng, lat])
+      .addTo(this.map);
   }
 
   locateUser() {
@@ -764,18 +925,20 @@ export class MapExplorer {
         this.locateBtn?.classList.remove('is-locating');
         const lat = Number(pos?.coords?.latitude);
         const lng = Number(pos?.coords?.longitude);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng) || !this.map) return;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || !this.map || !this.maplibregl) return;
 
-        if (this.userLocationMarker) this.map.removeLayer(this.userLocationMarker);
-        this.userLocationMarker = L.circleMarker([lat, lng], {
-          radius: 8,
-          color: '#FFFFFF',
-          weight: 2.5,
-          fillColor: '#3B82F6',
-          fillOpacity: 1
-        }).bindTooltip('Tu ubicación (solo visible para ti · no se comparte)', { direction: 'top' }).addTo(this.map);
+        if (!this.userLocationMarker) {
+          const el = document.createElement('div');
+          el.className = 'atlas-user-dot';
+          el.title = 'Tu ubicación (solo visible para ti · no se comparte)';
+          this.userLocationMarker = new this.maplibregl.Marker({ element: el })
+            .setLngLat([lng, lat])
+            .addTo(this.map);
+        } else {
+          this.userLocationMarker.setLngLat([lng, lat]);
+        }
 
-        this.map.flyTo([lat, lng], 14, { duration: 0.75 });
+        this.map.flyTo({ center: [lng, lat], zoom: 14, duration: 650 });
         this.onShowToast?.('Mapa centrado en tu ubicación real');
       },
       () => {
@@ -813,37 +976,43 @@ export class MapExplorer {
     this.focusedItemId = focusedItem?.id || null;
     this.atlasFilter = 'all';
 
+    this.recomputePartition();
+
     this.isOpenFlag = true;
     this.layerEl.classList.add('is-active');
     this.layerEl.setAttribute('aria-hidden', 'false');
 
-    this.initMapIfNeeded();
     this.hideAtlasDetail();
-    this.renderCatalogHubs();
     this.renderAtlasFilterStrip();
-    this.renderAtlasMarkers();
     this.renderChipsAndSummary();
 
-    setTimeout(() => {
-      this.map?.invalidateSize();
+    this.initMapIfNeeded().then(() => {
+      if (!this.map || !this.isOpenFlag) return;
+      this.map.resize();
+      this.renderCatalogHubs();
+      this.syncGpuUfSource();
+
       if (this.mode === 'atlas' && this.focusedItem) {
         const focusCoords = resolveBaseMacro(this.focusedItem);
         if (focusCoords) {
-          this.map?.setView([focusCoords.lat, focusCoords.lng], 13);
-          this.renderAtlasMarkers();
+          this.map.jumpTo({ center: [focusCoords.lng, focusCoords.lat], zoom: 13 });
+          this.scheduleRenderDomOverlays(0);
           return;
         }
       }
       if (this.currentLocation?.lat != null && this.currentLocation?.lng != null) {
         this.placeSelectionMarker(this.currentLocation.lat, this.currentLocation.lng);
-        this.map?.setView([this.currentLocation.lat, this.currentLocation.lng], 11);
+        this.map.jumpTo({ center: [this.currentLocation.lng, this.currentLocation.lat], zoom: 11 });
       } else if (this.mode === 'atlas') {
         const firstMapped = this.lastAtlasPartition?.mapped?.[0]?.base;
         const firstEvt = this.atlasEvents?.find((ev) => parseValidAtlasCoord(ev?.macro?.lat, ev?.macro?.lng));
         const target = firstMapped || (firstEvt ? { lat: Number(firstEvt.macro.lat), lng: Number(firstEvt.macro.lng) } : { lat: 9.75, lng: -63.18 });
-        this.map?.setView([target.lat, target.lng], 6);
+        this.map.jumpTo({ center: [target.lng, target.lat], zoom: 6 });
       }
-    }, 60);
+      this.scheduleRenderDomOverlays(0);
+    }).catch(() => {
+      if (this.hintEl) this.hintEl.textContent = 'No se pudo cargar el motor del mapa vectorial';
+    });
   }
 
   close() {
@@ -866,19 +1035,23 @@ export class MapExplorer {
   }
 
   refreshAtlasData({ allItems, atlasCollections, atlasEvents } = {}) {
-    if (Array.isArray(allItems)) this.allItems = allItems;
+    if (Array.isArray(allItems)) {
+      this.allItems = allItems;
+      this.recomputePartition();
+    }
     if (Array.isArray(atlasCollections)) this.atlasCollections = atlasCollections;
     if (Array.isArray(atlasEvents)) this.atlasEvents = atlasEvents;
     if (this.mode === 'atlas' && this.isOpenFlag) {
-      this.renderAtlasMarkers();
       this.renderAtlasFilterStrip();
+      this.syncGpuUfSource();
+      this.scheduleRenderDomOverlays(0);
     }
   }
 
   renderChipsAndSummary() {
     if (this.mode === 'atlas') {
       this.chipsEl.innerHTML = '';
-      this.hintEl.textContent = 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CC / Evento para participar';
+      this.hintEl.textContent = 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CP/CC o Evento para participar';
       this.applyBtn.textContent =
         this.userProfile === 'PE' || this.userProfile === 'PP'
           ? `+ Instalar evento (${this.userProfile})`
@@ -914,8 +1087,8 @@ export class MapExplorer {
     this.chipsEl.querySelectorAll('button[data-clear="loc"]').forEach((b) => {
       b.addEventListener('click', () => {
         this.currentLocation = null;
-        if (this.selectedMarker && this.map) {
-          this.map.removeLayer(this.selectedMarker);
+        if (this.selectedMarker) {
+          this.selectedMarker.remove();
           this.selectedMarker = null;
         }
         this.onClearLocation?.();
@@ -1131,7 +1304,7 @@ export class MapExplorer {
       this.placeSelectionMarker(loc.lat, loc.lng);
       if (flyTo) {
         const zoom = loc.street || loc.sector ? 14 : loc.city ? 11 : 5;
-        this.map.flyTo([loc.lat, loc.lng], zoom, { duration: 0.75 });
+        this.map.flyTo({ center: [loc.lng, loc.lat], zoom, duration: 650 });
       }
     }
     this.onPreviewLocation?.(loc);
