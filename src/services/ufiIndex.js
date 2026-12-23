@@ -8,12 +8,13 @@ import { classifyDuplicateOrBurst } from './identity.js';
 
 const UFI_CFG_KEY = 'joubipick_ufi_node_config_v1';
 const MAX_THUMB_DATAURL_CHARS = 75000;
+export const DEFAULT_UFI_NODE_URL = 'https://joubipick-ufi-index.centro-integrado-pensamiento.workers.dev';
 
 export function getUfiNodeConfig() {
   const envUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_UFI_INDEX_URL) || '';
   const defaults = {
-    nodeUrl: String(envUrl || '').trim().replace(/\/+$/, ''),
-    autoPublish: false,
+    nodeUrl: String(envUrl || DEFAULT_UFI_NODE_URL).trim().replace(/\/+$/, ''),
+    autoPublish: true,
     mirrorUrls: []
   };
   try {
@@ -21,11 +22,12 @@ export function getUfiNodeConfig() {
       const raw = localStorage.getItem(UFI_CFG_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const storedUrl = String(parsed?.nodeUrl ?? '').trim().replace(/\/+$/, '');
         return {
           ...defaults,
           ...parsed,
-          nodeUrl: String(parsed?.nodeUrl ?? defaults.nodeUrl).trim().replace(/\/+$/, ''),
-          autoPublish: Boolean(parsed?.autoPublish),
+          nodeUrl: storedUrl || defaults.nodeUrl,
+          autoPublish: parsed?.autoPublish !== undefined ? Boolean(parsed.autoPublish) : defaults.autoPublish,
           mirrorUrls: Array.isArray(parsed?.mirrorUrls) ? parsed.mirrorUrls : []
         };
       }
@@ -124,6 +126,7 @@ export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250 } = {}) {
           id: ficha.idu,
           iduId: ficha.idu,
           ownerId: ficha.nodeId,
+          mediaUrl: ficha.mediaUrl || ficha.thumbnailUrl || null,
           isGlobalUfi: true,
           isUserUpload: false
         });

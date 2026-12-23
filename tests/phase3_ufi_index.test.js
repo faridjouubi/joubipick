@@ -3,11 +3,35 @@ import assert from 'node:assert/strict';
 import { createSovereignServer } from '../server/index.js';
 import { generateNodeKeyPair, buildPortableFicha, signPortableFicha } from '../src/services/signedFicha.js';
 import {
+  DEFAULT_UFI_NODE_URL,
+  getUfiNodeConfig,
   validateSignedFichaForUfi,
   publishSignedFichaToUfi,
   fetchGlobalUfiFeed,
   mergeLocalAndGlobalCatalog
 } from '../src/services/ufiIndex.js';
+
+test('Fase 3: Configuración UFI por defecto usa Nodo Cloudflare activo y respeta autoPublish explícito', () => {
+  const prevStorage = globalThis.localStorage;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  try {
+    const defCfg = getUfiNodeConfig();
+    assert.equal(defCfg.nodeUrl, DEFAULT_UFI_NODE_URL);
+    assert.equal(defCfg.autoPublish, true);
+
+    store.set('joubipick_ufi_node_config_v1', JSON.stringify({ nodeUrl: '', autoPublish: false }));
+    const overrideCfg = getUfiNodeConfig();
+    assert.equal(overrideCfg.nodeUrl, DEFAULT_UFI_NODE_URL);
+    assert.equal(overrideCfg.autoPublish, false);
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+});
 
 test('Fase 3: Fusión multiusuario UFI y rechazo de copias externas (primer registro prevalece)', () => {
   const localUserA = [

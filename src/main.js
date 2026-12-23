@@ -1164,7 +1164,8 @@ const aiQueue = new AiVisionQueue({
         forensicSignals: aligned.origin.forensicSignals,
         containsMinor: Boolean(aiRes.containsMinor),
         isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
-        englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : []
+        englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : [],
+        publishedToUfiAt: null
       }
     });
     updated.isUserUpload = true;
@@ -1625,6 +1626,7 @@ const modals = new ModalManager({
     }
     modals.setState({ consent: currentConsent, vaultInfo: currentVaultInfo, geoStatus: currentGeoStatus });
     const queuedAi = enqueuePendingAiGallery();
+    syncGlobalUfiIndex({ silent: true }).catch(() => {});
     const aiMsg = queuedAi > 0 ? ` · Cola Visión IA: ${queuedAi} UF` : '';
     showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}${aiMsg}`);
   },
@@ -3942,6 +3944,8 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
   }
 }
 
+let ufiSyncDebounceTimer = null;
+
 function scheduleContinuitySync() {
   if (isDriveSessionActive()) {
     scheduleCloudAndUfiSync();
@@ -3956,6 +3960,13 @@ function scheduleContinuitySync() {
         interactive: false,
         includeUfiBridge: localCfg.autoBridgeUfi !== false
       }).catch(() => {});
+    }, 4000);
+  }
+  if (Boolean(currentConsent?.accepted) && (getUfiNodeConfig().nodeUrl || serverConnected)) {
+    if (ufiSyncDebounceTimer) clearTimeout(ufiSyncDebounceTimer);
+    ufiSyncDebounceTimer = setTimeout(() => {
+      ufiSyncDebounceTimer = null;
+      syncGlobalUfiIndex({ silent: true }).catch(() => {});
     }, 4000);
   }
 }
@@ -4182,7 +4193,7 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
   }
 
   let publishedCount = 0;
-  if (cfg.autoPublish) {
+  if (cfg.autoPublish && Boolean(currentConsent?.accepted)) {
     try {
       const nodeIdentity = await getOrCreateLocalNodeIdentity();
       const candidates = baseCatalog.filter(
