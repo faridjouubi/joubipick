@@ -7,6 +7,8 @@
  * - Redondea coordenadas de eventos a cuadrícula macro (2 decimales, ~1.1 km, geoExact: null).
  */
 
+import { isEligibleForGreenFrame } from './mediaIntegrity.js';
+
 export const ATLAS_KNOWN_HUBS = Object.freeze([
   { city: 'Caracas', region: 'Capital', country: 'Venezuela', lat: 10.48, lng: -66.9 },
   { city: 'Maturín', region: 'Monagas', country: 'Venezuela', lat: 9.75, lng: -63.18 },
@@ -260,4 +262,109 @@ export function mergeAtlasEvents({ localConfigs = [], globalUfiEvents = [], guid
   }
 
   return { mappedEvents, unmappedEvents, allActiveEvents };
+}
+
+/**
+ * Resuelve el marco de color del Atlas idéntico al mosaico (`canvas.js`):
+ * 1. Azul (#3B82F6): UF seleccionada / foco actual
+ * 2. Amarillo (#F5B400): captura con cámara en vivo post-instalación + GPS
+ * 3. Rojo (#EF4444): GPS propio EXIF incrustado en el archivo
+ * 4. Púrpura (#A855F7): participante de Evento / Concurso / Misión
+ * 5. Verde (#22C55E): alta valoración + análisis IA + calidad HD/HD+ real
+ * 6. Cian (#06B6D4): representante de ráfaga
+ * 7. Base: Azul JoubiPick (#0B57D0) propias / Turquesa (#007B83) terceros UFI
+ */
+export function resolveAtlasFrameStyle(item = {}, { isSelected = false, vaultInstalledMs = 0 } = {}) {
+  if (isSelected) return { color: '#3B82F6', kind: 'selected', priority: 6 };
+  const src = item?.sourceMetadata || {};
+  const macro = item?.geografia?.macro || {};
+  const geoSrc = String(macro.source || '');
+  const hasOwnExifGps = geoSrc === 'exif_imagen';
+  const isLiveCamera = Boolean(src.fromCamera);
+  const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
+  const capturedMs = Number(src.capturedTimestampMs) || Date.parse(String(src.capturedOrIngestedDate || '')) || 0;
+  const isPostInstall = vaultInstalledMs > 0 && capturedMs > 0 && capturedMs >= (vaultInstalledMs - 60000);
+
+  if (hasLiveCameraGps && isPostInstall) {
+    return { color: '#F5B400', kind: 'live_camera', priority: 5 };
+  }
+  if (hasOwnExifGps) {
+    return { color: '#EF4444', kind: 'exif_gps', priority: 4 };
+  }
+  if (src.eventId || item?.eventId) {
+    return { color: '#A855F7', kind: 'event', priority: 3 };
+  }
+  if (isEligibleForGreenFrame(item)) {
+    return { color: '#22C55E', kind: 'green_hd', priority: 2 };
+  }
+  if ((item?._burstCount || 0) > 1 || Boolean(item?.burstGroupId || src.burstGroupId)) {
+    return { color: '#06B6D4', kind: 'burst', priority: 1 };
+  }
+  return item?.isUserUpload
+    ? { color: '#0B57D0', kind: 'own', priority: 0 }
+    : { color: '#007B83', kind: 'ufi', priority: 0 };
+}
+
+/**
+ * Calcula desplazamientos concéntricos en píxeles de pantalla proporcionales al zoom:
+ * - zoom < minUnfoldZoom: colapsado en (0, 0).
+ * - zoom >= minUnfoldZoom: despliega en anillos alrededor del punto real (índice 0 en (0, 0)),
+ *   sin desplazar el anclaje geográfico hacia el mar ni alterar `geoExact`.
+ */
+export function computeZoomProportionalSpread(
+  count,
+  zoom,
+  { minUnfoldZoom = 14.2, maxItems = 24 } = {}
+) {
+  const n = Math.min(Math.max(0, Math.floor(Number(count) || 0)), maxItems);
+  if (n <= 0) return [];
+  if (n === 1 || Number(zoom) < minUnfoldZoom) {
+    return [{ dx: 0, dy: 0 }];
+  }
+
+  const progress = Math.min(1, Math.max(0, (Number(zoom) - minUnfoldZoom) / 2.3));
+  const r1 = 38 + 12 * progress;
+  const r2 = r1 * 1.92;
+  const r3 = r1 * 2.82;
+  const ringCaps = [6, 12, Math.max(0, maxItems - 19)];
+  const ringRadii = [r1, r2, r3];
+
+  const offsets = [{ dx: 0, dy: 0 }];
+  let remaining = n - 1;
+  for (let ring = 0; ring < ringRadii.length && remaining > 0; ring++) {
+    const take = Math.min(remaining, ringCaps[ring]);
+    const radius = ringRadii[ring];
+    const phase = ring % 2 === 1 ? Math.PI / take : 0;
+    for (let i = 0; i < take; i++) {
+      const angle = (2 * Math.PI * i) / take + phase;
+      offsets.push({
+        dx: Math.round(Math.cos(angle) * radius * 10) / 10,
+        dy: Math.round(Math.sin(angle) * radius * 10) / 10
+      });
+    }
+    remaining -= take;
+  }
+  return offsets;
+}
+
+/**
+ * Agrupa puntos geográficos por celda de pantalla (`cellPx`) para unificar tanto UF
+ * como Eventos/Concursos/Misiones en zoom out y separarlos progresivamente en zoom in.
+ */
+export function clusterPointsByScreenGrid(entries = [], projectFn, cellPx = 42) {
+  const size = Math.max(8, Number(cellPx) || 42);
+  const buckets = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry) continue;
+    const pt = projectFn(entry);
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+    const key = `${Math.floor(pt.x / size)}_${Math.floor(pt.y / size)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { lat: entry.lat, lng: entry.lng, label: entry.label || '', entries: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.entries.push(entry);
+  }
+  return Array.from(buckets.values());
 }

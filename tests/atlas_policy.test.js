@@ -7,7 +7,10 @@ import {
   partitionAtlasItems,
   buildAtlasCollectionMarkers,
   normalizeAtlasEventRecord,
-  mergeAtlasEvents
+  mergeAtlasEvents,
+  resolveAtlasFrameStyle,
+  computeZoomProportionalSpread,
+  clusterPointsByScreenGrid
 } from '../src/domain/atlasPolicy.js';
 
 test('Atlas: parseValidAtlasCoord rechaza null, vacío, Null Island (0,0) y redondea a 2 decimales', () => {
@@ -136,4 +139,50 @@ test('Atlas: mergeAtlasEvents deduplica local + UFI, redondea macro y excluye pa
   assert.equal(norm.organizerRole, 'PE');
   assert.equal(norm.macro.lat, null);
   assert.equal(norm.geoExact, null);
+});
+
+test('Atlas: resolveAtlasFrameStyle aplica prioridades exactas de marcos del mosaico', () => {
+  const base = { id: 'X', isUserUpload: true, omega: 0.8, dimensions: { control: 0 } };
+  assert.equal(resolveAtlasFrameStyle(base, { isSelected: true }).color, '#3B82F6');
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    geografia: { macro: { source: 'exif_imagen' } },
+    sourceMetadata: { fromCamera: true, capturedTimestampMs: 100000 }
+  }, { vaultInstalledMs: 90000 }).color, '#F5B400');
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    geografia: { macro: { source: 'exif_imagen' } }
+  }).color, '#EF4444');
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    sourceMetadata: { eventId: 'evt-1' }
+  }).color, '#A855F7');
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    burstGroupId: 'BURST-1'
+  }).color, '#06B6D4');
+  assert.equal(resolveAtlasFrameStyle(base).color, '#0B57D0');
+  assert.equal(resolveAtlasFrameStyle({ ...base, isUserUpload: false }).color, '#007B83');
+});
+
+test('Atlas: computeZoomProportionalSpread y clusterPointsByScreenGrid escalan con el zoom', () => {
+  const collapsed = computeZoomProportionalSpread(10, 12.5);
+  assert.equal(collapsed.length, 1);
+  assert.deepEqual(collapsed[0], { dx: 0, dy: 0 });
+
+  const midSpread = computeZoomProportionalSpread(7, 14.5);
+  const fullSpread = computeZoomProportionalSpread(7, 16.5);
+  assert.equal(midSpread.length, 7);
+  assert.deepEqual(fullSpread[0], { dx: 0, dy: 0 });
+  assert.ok(Math.hypot(fullSpread[1].dx, fullSpread[1].dy) > Math.hypot(midSpread[1].dx, midSpread[1].dy));
+
+  const entries = [
+    { id: 'A', lat: 10.22, lng: -64.71 },
+    { id: 'B', lat: 10.22, lng: -64.71 },
+    { id: 'C', lat: 9.75, lng: -63.18 }
+  ];
+  const merged = clusterPointsByScreenGrid(entries, (e) => ({ x: e.lng * 2, y: e.lat * 2 }), 50);
+  assert.equal(merged.length, 1);
+  const split = clusterPointsByScreenGrid(entries, (e) => ({ x: e.lng * 200, y: e.lat * 200 }), 50);
+  assert.equal(split.length, 2);
 });
