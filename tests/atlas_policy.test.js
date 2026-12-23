@@ -10,7 +10,9 @@ import {
   mergeAtlasEvents,
   resolveAtlasFrameStyle,
   computeZoomProportionalSpread,
-  clusterPointsByScreenGrid
+  clusterPointsByScreenGrid,
+  resolveAtlasGalleryKey,
+  countUniqueGalleries
 } from '../src/domain/atlasPolicy.js';
 
 test('Atlas: parseValidAtlasCoord rechaza null, vacío, Null Island (0,0) y redondea a 2 decimales', () => {
@@ -187,4 +189,23 @@ test('Atlas: computeZoomProportionalSpread y clusterPointsByScreenGrid escalan c
   assert.equal(merged.length, 1);
   const split = clusterPointsByScreenGrid(entries, (e) => ({ x: e.lng * 200, y: e.lat * 200 }), 50);
   assert.equal(split.length, 2);
+});
+
+test('Atlas: resolveAtlasGalleryKey y countUniqueGalleries deduplican UF por galería', () => {
+  assert.equal(countUniqueGalleries([]), 0);
+  assert.equal(resolveAtlasGalleryKey({ isUserUpload: true }), 'self:local');
+  assert.equal(resolveAtlasGalleryKey({ isUserUpload: false }), 'ufi:peer');
+  assert.equal(resolveAtlasGalleryKey({ sourceMetadata: { ownerId: '  Owner-A ' }, nodeId: 'NODE-9' }), 'owner-a');
+  assert.equal(resolveAtlasGalleryKey({ nodeId: 'NODE-B' }), 'node-b');
+
+  const items = [
+    { id: '1', sourceMetadata: { ownerId: 'owner-a' } },
+    { id: '2', ownerId: 'OWNER-A' },
+    { id: '3', sourceMetadata: { nodeId: 'node-2' } },
+    { id: '4', nodeId: 'node-2' },
+    { id: '5', isUserUpload: true },
+    { id: '6', isUserUpload: true },
+    { id: '7', isUserUpload: false }
+  ];
+  assert.equal(countUniqueGalleries(items), 4);
 });

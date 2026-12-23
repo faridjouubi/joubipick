@@ -370,3 +370,28 @@ export function clusterPointsByScreenGrid(entries = [], projectFn, cellPx = 42) 
   }
   return Array.from(buckets.values());
 }
+
+/**
+ * Resuelve la clave normalizada de galería propietaria de una UF para contar
+ * cuántas galerías únicas (`N G`) están representadas en un cúmulo del Atlas.
+ */
+export function resolveAtlasGalleryKey(item) {
+  const src = item?.sourceMetadata || {};
+  const raw =
+    src.ownerId ||
+    item?.ownerId ||
+    src.nodeId ||
+    item?.nodeId ||
+    item?.galleryId ||
+    (item?.isUserUpload ? 'self:local' : 'ufi:peer');
+  return String(raw).trim().toLowerCase();
+}
+
+export function countUniqueGalleries(items = []) {
+  const keys = new Set();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item) continue;
+    keys.add(resolveAtlasGalleryKey(item));
+  }
+  return keys.size;
+}

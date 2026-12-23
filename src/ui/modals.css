@@ -1375,6 +1375,34 @@
   background: #EA8600;
 }
 
+.atlas-gallery-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2px solid #FFFFFF;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.atlas-event-tiny-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(32, 33, 36, 0.30);
+  padding: 0;
+  cursor: pointer;
+  display: block;
+}
+
 .atlas-filter-strip {
   display: flex;
   gap: 6px;
