@@ -79,23 +79,56 @@ export async function getOrCreateLocalNodeIdentity() {
   return generateNodeKeyPair();
 }
 
+export const PORTABLE_FICHA_METADATA_VERSION = 2;
+
+function pickSafeSourceMetadata(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  const strKeys = ['capturedOrIngestedDate', 'exifDateTimeOriginal', 'dateOrigin', 'aiAnalyzedAt', 'aiModel', 'aiDescription', 'mediaType', 'sourceChannel'];
+  for (const k of strKeys) {
+    if (typeof raw[k] === 'string' && raw[k].trim()) {
+      out[k] = k === 'aiDescription' ? raw[k].trim().slice(0, 600) : raw[k].trim().slice(0, 120);
+    }
+  }
+  if (Array.isArray(raw.aiIndustries) && raw.aiIndustries.length > 0) {
+    out.aiIndustries = raw.aiIndustries.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 64)).slice(0, 12);
+  }
+  if (Array.isArray(raw.forensicSignals) && raw.forensicSignals.length > 0) {
+    out.forensicSignals = raw.forensicSignals.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 64)).slice(0, 12);
+  }
+  if (Array.isArray(raw.englishTags) && raw.englishTags.length > 0) {
+    out.englishTags = raw.englishTags.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 40)).slice(0, 30);
+  }
+  if (raw.containsMinor === true) out.containsMinor = true;
+  if (raw.isSensitiveDocument === true) out.isSensitiveDocument = true;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 1, prevFichaHash = null } = {}) {
   const vf = Number(item?.vfUsd ?? item?.jpk ?? item?.priceUSDT ?? 0);
   const exclusiveLocked = Boolean(item?.exclusiveLocked || item?.hasPriorNonExclusiveSale || item?.exclusiveSold);
   const rawLic = item?.licenses || {};
+  const safeSourceMeta = pickSafeSourceMetadata(item?.sourceMetadata);
 
   return {
     schema: 'joubipick-ficha-v2',
+    metaVersion: PORTABLE_FICHA_METADATA_VERSION,
     developedBy: 'Centro Integrado de Pensamiento · C.I.P.',
     version: Math.max(1, Number(version) || 1),
     prevFichaHash: prevFichaHash || null,
     issuedAt: new Date().toISOString(),
+    createdAt: item?.createdAt || null,
     nodeId,
     idu: item?.id || item?.iduId || null,
     fileHash: item?.fileHash || item?.sourceMetadata?.fileHash || null,
     perceptualHash: item?.perceptualHash || item?.sourceMetadata?.perceptualHash || null,
     burstGroupId: item?.burstGroupId || item?.sourceMetadata?.burstGroupId || null,
     title: item?.title || item?.id || 'UF',
+    aspect: Number.isFinite(Number(item?.aspect)) ? Number(item.aspect) : null,
+    technicalCapApplied: Boolean(item?.technicalCapApplied),
+    technicalBreakdown: item?.technicalBreakdown && typeof item.technicalBreakdown === 'object'
+      ? { ...item.technicalBreakdown }
+      : null,
     dimensions: item?.dimensions || {},
     omega: Number(item?.omega ?? 0),
     jpk: Number((item?.jpk ?? vf).toFixed(4)),
@@ -120,6 +153,10 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
       }
     },
     tags: Array.isArray(item?.tags) ? item.tags : [],
+    atomicTagsByDimension: item?.atomicTagsByDimension && typeof item.atomicTagsByDimension === 'object'
+      ? item.atomicTagsByDimension
+      : null,
+    sourceMetadata: safeSourceMeta,
     geografia: item?.geografia ? { ...item.geografia, geoExact: null } : { macro: {}, geoExact: null },
     reservedData: { geoExact: null },
     thumbnailUrl: item?.thumbnailUrl || item?.mediaUrl || null

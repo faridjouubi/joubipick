@@ -151,9 +151,13 @@ export async function fetchGlobalUfiFeed(nodeUrl = '', { limit = 250 } = {}) {
  */
 export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
   const merged = [...localItems];
-  const existingIds = new Set(merged.map((it) => it?.id).filter(Boolean));
+  const existingIndexById = new Map();
+  merged.forEach((it, idx) => {
+    if (it?.id) existingIndexById.set(it.id, idx);
+  });
   const nodes = new Set();
   let addedFromGlobal = 0;
+  let updatedFromGlobal = 0;
   let conflictSkipped = 0;
 
   for (const it of merged) {
@@ -164,7 +168,26 @@ export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
     const gid = g?.id || g?.idu;
     if (!gid) continue;
     if (g.nodeId || g.ownerId) nodes.add(g.nodeId || g.ownerId);
-    if (existingIds.has(gid)) continue;
+    if (existingIndexById.has(gid)) {
+      const idx = existingIndexById.get(gid);
+      const existing = merged[idx];
+      const hasEnrichedMeta = Boolean(
+        g.technicalBreakdown ||
+        g.sourceMetadata?.aiDescription ||
+        (Array.isArray(g.sourceMetadata?.aiIndustries) && g.sourceMetadata.aiIndustries.length > 0)
+      );
+      if (existing && existing.isGlobalUfi && !existing.isUserUpload && hasEnrichedMeta) {
+        const prevEnriched = Boolean(
+          existing.technicalBreakdown &&
+          (existing.sourceMetadata?.aiDescription || (Array.isArray(existing.sourceMetadata?.aiIndustries) && existing.sourceMetadata.aiIndustries.length > 0))
+        );
+        if (!prevEnriched || Number(g.metaVersion || 0) > Number(existing.metaVersion || 0)) {
+          merged[idx] = { ...g, id: gid, iduId: gid, isGlobalUfi: true, isUserUpload: false };
+          updatedFromGlobal++;
+        }
+      }
+      continue;
+    }
 
     const dup = classifyDuplicateOrBurst(
       {
@@ -180,7 +203,7 @@ export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
       continue;
     }
 
-    existingIds.add(gid);
+    existingIndexById.set(gid, merged.length);
     merged.push({ ...g, id: gid, iduId: gid, isGlobalUfi: true });
     addedFromGlobal++;
   }
@@ -188,6 +211,7 @@ export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
   return {
     merged,
     addedFromGlobal,
+    updatedFromGlobal,
     conflictSkipped,
     globalNodesCount: nodes.size,
     globalTotalCount: merged.length

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeValuation } from '../server/economics.js';
 import {
+  PORTABLE_FICHA_METADATA_VERSION,
   generateNodeKeyPair,
   buildPortableFicha,
   signPortableFicha,
@@ -68,4 +69,39 @@ test('Fase 2: Ficha JSON portable firmada (ECDSA P-256) y detección de alteraci
   const badRes = await verifyPortableFicha(tampered);
   assert.equal(badRes.valid, false);
   assert.equal(badRes.reason, 'hash_alterado');
+});
+
+test('Fase 2: Ficha portable enriquecida (v2) preserva técnica/IA/fecha y aísla geoExact', async () => {
+  const identity = await generateNodeKeyPair();
+  const ficha = buildPortableFicha({
+    id: 'IDU-SHA-fedcba9876543210',
+    fileHash: 'b'.repeat(64),
+    title: 'Plataforma en campo',
+    omega: 0.72,
+    jpk: 12.5,
+    vfUsd: 12.5,
+    technicalBreakdown: { width: 1032, height: 581, megapixels: 0.6, fileSizeBytes: 58368, nitidez: 65, rangoDinamico: 96, resolucion: 25, limpieza: 85 },
+    sourceMetadata: {
+      capturedOrIngestedDate: '2026-06-24',
+      aiDescription: 'Vista aérea de plataforma en terreno rojizo.',
+      aiIndustries: ['periodismo', 'política'],
+      mediaType: 'foto_real',
+      forensicSignals: ['exif_present'],
+      secretLocalPath: 'C:/Users/Privado/foto.jpg'
+    },
+    geografia: { macro: { pais: 'Venezuela' }, geoExact: { lat: 9.7, lng: -63.1 } }
+  }, { nodeId: identity.nodeId, version: 1 });
+
+  assert.equal(ficha.metaVersion, PORTABLE_FICHA_METADATA_VERSION);
+  assert.equal(ficha.technicalBreakdown.width, 1032);
+  assert.equal(ficha.sourceMetadata.capturedOrIngestedDate, '2026-06-24');
+  assert.deepEqual(ficha.sourceMetadata.aiIndustries, ['periodismo', 'política']);
+  assert.equal(ficha.sourceMetadata.aiDescription, 'Vista aérea de plataforma en terreno rojizo.');
+  assert.equal(ficha.sourceMetadata.mediaType, 'foto_real');
+  assert.equal('secretLocalPath' in ficha.sourceMetadata, false);
+  assert.equal(ficha.geografia.geoExact, null);
+  assert.equal(ficha.reservedData.geoExact, null);
+
+  const signed = await signPortableFicha(ficha, identity);
+  assert.equal((await verifyPortableFicha(signed)).valid, true);
 });

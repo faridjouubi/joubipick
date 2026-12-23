@@ -32,7 +32,12 @@ import {
   classifyDuplicateOrBurst,
   applyBurstCollapseForMosaic
 } from './services/identity.js';
-import { getOrCreateLocalNodeIdentity, buildPortableFicha, signPortableFicha } from './services/signedFicha.js';
+import {
+  PORTABLE_FICHA_METADATA_VERSION,
+  getOrCreateLocalNodeIdentity,
+  buildPortableFicha,
+  signPortableFicha
+} from './services/signedFicha.js';
 import {
   getUfiNodeConfig,
   saveUfiNodeConfig,
@@ -4197,14 +4202,21 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     try {
       const nodeIdentity = await getOrCreateLocalNodeIdentity();
       const candidates = baseCatalog.filter(
-        (it) => Boolean(it.isUserUpload) && !it.isDerivative && !it.sourceMetadata?.publishedToUfiAt
+        (it) => Boolean(it.isUserUpload) && !it.isDerivative && (
+          !it.sourceMetadata?.publishedToUfiAt ||
+          Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
+        )
       );
       for (const item of candidates.slice(0, 25)) {
         const portable = buildPortableFicha(item, { nodeId: nodeIdentity.nodeId });
         const signed = await signPortableFicha(portable, nodeIdentity);
         const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
         if (pubRes.success) {
-          item.sourceMetadata = { ...(item.sourceMetadata || {}), publishedToUfiAt: new Date().toISOString() };
+          item.sourceMetadata = {
+            ...(item.sourceMetadata || {}),
+            publishedToUfiAt: new Date().toISOString(),
+            publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
+          };
           await saveVaultItem(item);
           publishedCount++;
         }
@@ -4221,7 +4233,7 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
   }
 
   const mergeRes = mergeLocalAndGlobalCatalog(baseCatalog, feedRes.items.map((raw) => new IDU(raw)));
-  if (mergeRes.addedFromGlobal > 0) {
+  if (mergeRes.addedFromGlobal > 0 || mergeRes.updatedFromGlobal > 0) {
     baseCatalog = mergeRes.merged;
     tiledDeskItems = buildDeskGrid(baseCatalog);
     refreshCanvas();

@@ -143,15 +143,22 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/feed') {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
-      const rawIndex = await env.UFI_INDEX.get('__manifest__', { type: 'json' });
-      const manifest = Array.isArray(rawIndex) ? rawIndex : [];
-      const slice = manifest.slice(0, limit);
-      const items = (await Promise.all(slice.map((id) => env.UFI_INDEX.get(`ficha:${id}`, { type: 'json' })))).filter(Boolean);
+      const allKeys = [];
+      let cursor;
+      do {
+        const page = await env.UFI_INDEX.list({ prefix: 'ficha:', limit: 1000, cursor });
+        if (Array.isArray(page.keys)) allKeys.push(...page.keys);
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor && allKeys.length < 5000);
+
+      allKeys.sort((a, b) => String(b.metadata?.issuedAt || '').localeCompare(String(a.metadata?.issuedAt || '')));
+      const slice = allKeys.slice(0, limit);
+      const items = (await Promise.all(slice.map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
       const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v1',
-        totalGlobalAd: manifest.length,
+        nodeVersion: 'ufi-index-v2',
+        totalGlobalAd: allKeys.length,
         uniqueNodes,
         items
       });
@@ -169,17 +176,13 @@ export default {
         return jsonResponse({ success: false, error: 'external_copy_conflict' }, 409);
       }
 
-      await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha));
-      const rawIndex = await env.UFI_INDEX.get('__manifest__', { type: 'json' });
-      const manifest = Array.isArray(rawIndex) ? rawIndex : [];
-      if (!manifest.includes(ficha.idu)) {
-        manifest.unshift(ficha.idu);
-        await env.UFI_INDEX.put('__manifest__', JSON.stringify(manifest.slice(0, 5000)));
-      }
+      const issuedAt = ficha.issuedAt || new Date().toISOString();
+      await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
+        metadata: { nodeId: ficha.nodeId, issuedAt }
+      });
       return jsonResponse({
         success: true,
-        idu: ficha.idu,
-        totalGlobalAd: manifest.length
+        idu: ficha.idu
       }, 201);
     }
 
