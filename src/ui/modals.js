@@ -122,7 +122,8 @@ import {
   respondToCollectionOffer,
   completeCollectionSale,
   findActiveCollectionForItem,
-  buildActiveCollectionIndex
+  buildActiveCollectionIndex,
+  isCollectionOwnedByNode
 } from '../services/collectionsEngine.js';
 
 export class ModalManager {
@@ -648,7 +649,14 @@ export class ModalManager {
         const c = loadCommercialCollections().find((x) => x?.id === this.activeCollectionId);
         return Boolean(c?.status === 'active' && c?.negotiation?.pendingOffer);
       })(),
-      colIsSponsorPp: this.userProfile === 'PP' || canAccessMasterCounter(),
+      colIsSponsorPp: (() => {
+        const activeCol = this.activeCollectionId
+          ? loadCommercialCollections().find((c) => c?.id === this.activeCollectionId)
+          : null;
+        if (!activeCol) return this.userProfile === 'PP' || canAccessMasterCounter();
+        return isCollectionOwnedByNode(activeCol, this.state.localNodeId)
+          || ((this.userProfile === 'PP' || canAccessMasterCounter()) && Boolean(activeCol.isSeedGuide));
+      })(),
       ogSessionActive: Boolean(getGovernanceSession()),
       ogIsOwner: getGovernanceSession()?.role === GOVERNANCE_ROLES.OWNER,
       ogHasKeyFile: Boolean(document.getElementById('og-key-file')?.files?.length),
@@ -5726,6 +5734,7 @@ export class ModalManager {
           sponsorId: this.userProfile,
           sponsorName,
           sponsorOwnerKey: 'self:local',
+          sponsorNodeId: this.state.localNodeId || '',
           durationDays,
           licenseType,
           initialPriceUsd: customStartPrice,
@@ -5759,7 +5768,10 @@ export class ModalManager {
       return;
     }
     this.activeCollectionId = col.id;
-    const isSponsorPp = this.userProfile === 'PP' || canAccessMasterCounter();
+    const isCreatorOfCollection = isCollectionOwnedByNode(col, this.state.localNodeId);
+    const isTestMode = isProfileTestModeEnabled();
+    const canActAsSponsor = isCreatorOfCollection || ((this.userProfile === 'PP' || canAccessMasterCounter()) && Boolean(col.isSeedGuide));
+    const canActAsBuyer = !isCreatorOfCollection || isTestMode;
     const daysLeft = col.status === 'active'
       ? Math.max(0, Math.ceil((Number(col.expiresAtMs || 0) - Date.now()) / 86400000))
       : 0;
@@ -5826,18 +5838,24 @@ export class ModalManager {
 
         ${col.status === 'active' ? `
           <div class="ad-section">
-            <div class="ad-section-title">Ofertar o comprar</div>
+            <div class="ad-section-title">${canActAsSponsor && !canActAsBuyer ? 'Gestión de tu colección' : 'Ofertar o comprar'}</div>
             ${pendingOffer ? `
               <div style="font-size:0.71rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:9px;padding:6px 8px;">
                 Oferta activa de <strong>${this.escAttr(pendingOffer.buyerName)}</strong>: <strong>$${Number(pendingOffer.amountUsd).toFixed(2)} USD</strong>
               </div>
             ` : ''}
-            <div class="col-neg-row">
-              <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Bajar 10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
-              <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Subir 10% ($${upPreview.amountUsd.toFixed(2)})</button>
-              <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ahora ($${Number(col.currentPriceUsd).toFixed(2)})</button>
-            </div>
-            ${isSponsorPp ? `
+            ${canActAsBuyer ? `
+              <div class="col-neg-row">
+                <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Bajar 10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Subir 10% ($${upPreview.amountUsd.toFixed(2)})</button>
+                <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ahora ($${Number(col.currentPriceUsd).toFixed(2)})</button>
+              </div>
+            ` : `
+              <div style="font-size:0.69rem;color:var(--md-text-secondary);background:#F8FAFC;border:1px solid var(--md-outline-variant,#E2E8F0);border-radius:8px;padding:6px 8px;line-height:1.35;">
+                Eres el organizador de esta colección. Los botones de oferta y compra solo aparecen a otros usuarios; aquí gestionas el precio y las ofertas recibidas.
+              </div>
+            `}
+            ${canActAsSponsor ? `
               <div style="font-size:0.68rem;font-weight:700;color:var(--md-text-secondary);margin-top:4px;">Respuesta del patrocinante PP:</div>
               <div class="col-neg-row">
                 ${pendingOffer ? '<button type="button" class="vault-mini-btn" id="col-pp-accept">Aceptar oferta</button>' : ''}
@@ -5895,8 +5913,8 @@ export class ModalManager {
     stack.querySelector('.auth-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     const buyerLabel = `${this.getProfileDisplayName()} (${this.userProfile})`;
-    const refreshAfterAction = () => {
-      this.onCollectionsUpdated?.(col);
+    const refreshAfterAction = (updatedCol = col) => {
+      this.onCollectionsUpdated?.(updatedCol);
       this.onSyncNotifFab?.();
       this.render();
     };
@@ -5906,21 +5924,21 @@ export class ModalManager {
       const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'down' });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD (notificado a involucrados)`);
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-offer-up')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction: 'up' });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Oferta enviada: $${res.offeredUsd.toFixed(2)} USD`);
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-buy-now')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
 
     document.getElementById('col-pp-accept')?.addEventListener('click', (e) => {
@@ -5928,35 +5946,35 @@ export class ModalManager {
       const res = respondToCollectionOffer(col.id, { action: 'accept', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.('Oferta aceptada · conjunto vendido y liquidado');
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-reject')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = respondToCollectionOffer(col.id, { action: 'reject', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.('Oferta rechazada');
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-counter-down')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = respondToCollectionOffer(col.id, { action: 'counter_down', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Contraoferta −10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-counter-up')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = respondToCollectionOffer(col.id, { action: 'counter_up', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.(`Contraoferta +10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-reset-ref')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const res = respondToCollectionOffer(col.id, { action: 'reset_ref', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
       this.onShowToast?.('Precio restaurado al valor referencial');
-      refreshAfterAction();
+      refreshAfterAction(res.collection || col);
     });
 
     document.getElementById('col-view-mosaic')?.addEventListener('click', (e) => {

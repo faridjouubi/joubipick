@@ -456,6 +456,7 @@ export function loadCommercialCollections(nowMs = Date.now()) {
     if (col && col.status === 'active' && Number(col.expiresAtMs || 0) > 0 && Number(col.expiresAtMs) <= nowMs) {
       col.status = 'expired';
       col.expiredAtIso = new Date(nowMs).toISOString();
+      col.updatedAtIso = col.expiredAtIso;
       changed = true;
       expiredNotifs.push({
         id: `col-exp-${col.id}-${nowMs}`,
@@ -491,6 +492,7 @@ export function createCommercialCollection(
     sponsorId = 'PP',
     sponsorName = 'Operador PP',
     sponsorOwnerKey = 'self:local',
+    sponsorNodeId = '',
     durationDays = 15,
     licenseType = 'exclusiva',
     initialPriceUsd = null,
@@ -556,6 +558,7 @@ export function createCommercialCollection(
     sponsorId,
     sponsorName,
     sponsorOwnerKey,
+    sponsorNodeId: String(sponsorNodeId || '').trim(),
     title: cleanTitle,
     description: String(description || '').trim(),
     licenseType,
@@ -577,6 +580,7 @@ export function createCommercialCollection(
     durationDays: clampedDays,
     createdAtMs: nowMs,
     createdAtIso: new Date(nowMs).toISOString(),
+    updatedAtIso: new Date(nowMs).toISOString(),
     expiresAtMs: nowMs + clampedDays * 86400000,
     expiresAtIso: new Date(nowMs + clampedDays * 86400000).toISOString(),
     status: 'active',
@@ -682,6 +686,7 @@ export function submitCollectionOffer(
   }
 
   const nowIso = new Date(nowMs).toISOString();
+  col.updatedAtIso = nowIso;
   col.currentPriceUsd = nextAmount;
   col.negotiation = col.negotiation || { pendingOffer: null, rounds: [] };
   col.negotiation.pendingOffer = {
@@ -744,6 +749,7 @@ export function respondToCollectionOffer(
   }
 
   if (action === 'reject') {
+    col.updatedAtIso = nowIso;
     col.negotiation.pendingOffer = null;
     col.negotiation.rounds.push({
       actor: sponsorName,
@@ -772,6 +778,7 @@ export function respondToCollectionOffer(
   }
 
   if (action === 'reset_ref') {
+    col.updatedAtIso = nowIso;
     col.currentPriceUsd = col.referenceTotalUsd;
     col.negotiation.pendingOffer = null;
     col.negotiation.rounds.push({
@@ -793,6 +800,7 @@ export function respondToCollectionOffer(
   });
   if (!step.allowed) return { ok: false, error: step.reason };
 
+  col.updatedAtIso = nowIso;
   col.currentPriceUsd = step.amountUsd;
   col.negotiation.pendingOffer = null;
   col.negotiation.rounds.push({
@@ -861,6 +869,7 @@ export function completeCollectionSale(
 
   col.status = 'sold';
   col.soldAtIso = nowIso;
+  col.updatedAtIso = nowIso;
   col.currentPriceUsd = agreedPrice;
   col.negotiation = col.negotiation || { pendingOffer: null, rounds: [] };
   col.negotiation.pendingOffer = null;
@@ -1102,6 +1111,10 @@ export function pruneOrphanCommercialCollections(validIduIds = [], { clearAllNon
       kept.push(col);
       continue;
     }
+    if (col.isGlobalUfi && !clearAllNonGuide) {
+      kept.push(col);
+      continue;
+    }
     if (clearAllNonGuide) {
       removedIds.add(col.id);
       continue;
@@ -1140,7 +1153,7 @@ export function pruneOrphanCommercialCollections(validIduIds = [], { clearAllNon
 export function filterExportableUserCollections(collections = [], validUserIduIds = []) {
   const userSet = validUserIduIds instanceof Set ? validUserIduIds : new Set(Array.from(validUserIduIds || []).filter(Boolean));
   return (Array.isArray(collections) ? collections : []).filter((col) => {
-    if (!col?.id || col.isSeedGuide) return false;
+    if (!col?.id || col.isSeedGuide || col.isGlobalUfi) return false;
     const ids = Array.isArray(col.iduIds) ? col.iduIds : [];
     return ids.some((id) => userSet.has(id));
   });
@@ -1175,6 +1188,7 @@ export function releaseCommercialCollectionsBySponsor({
       ...col,
       status: nextStatus,
       releasedAt: nowIso,
+      updatedAtIso: nowIso,
       releaseReason: reason
     };
   });
@@ -1189,4 +1203,138 @@ export function releaseCommercialCollectionsBySponsor({
     freedIduCount,
     releasedIds
   };
+}
+
+/**
+ * Determina si una colección comercial pertenece al nodo local actual.
+ * Evita confundir colecciones de otros patrocinantes PP con colecciones propias.
+ */
+export function isCollectionOwnedByNode(col, localNodeId = '') {
+  if (!col || col.isSeedGuide) return false;
+  const colNode = String(col.sponsorNodeId || '').trim();
+  const me = String(localNodeId || '').trim();
+  if (colNode && me) return colNode === me;
+  return Boolean(!col.isGlobalUfi && String(col.sponsorOwnerKey || '') === 'self:local');
+}
+
+function getCollectionTimestampMs(col) {
+  const raw = col?.updatedAtIso || col?.soldAtIso || col?.expiredAtIso || col?.releasedAt || col?.createdAtIso || '';
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function mergeSnapshotsPreservingThumbs(primaryCol, fallbackCol) {
+  const primarySnaps = Array.isArray(primaryCol?.itemSnapshots) ? primaryCol.itemSnapshots : [];
+  const fallbackSnaps = Array.isArray(fallbackCol?.itemSnapshots) ? fallbackCol.itemSnapshots : [];
+  if (fallbackSnaps.length === 0) return primarySnaps;
+  const thumbById = new Map();
+  for (const s of fallbackSnaps) {
+    if (s?.id && s.thumbnailUrl) thumbById.set(s.id, s.thumbnailUrl);
+  }
+  if (thumbById.size === 0) return primarySnaps;
+  return primarySnaps.map((s) => (
+    s && !s.thumbnailUrl && thumbById.has(s.id)
+      ? { ...s, thumbnailUrl: thumbById.get(s.id) }
+      : s
+  ));
+}
+
+function pickNewerCollection(a, b) {
+  if (a?.status === 'sold' && b?.status === 'active') {
+    return { winner: a, loser: b, winnerIsSecond: false };
+  }
+  if (b?.status === 'sold' && a?.status === 'active') {
+    return { winner: b, loser: a, winnerIsSecond: true };
+  }
+  const tsA = getCollectionTimestampMs(a);
+  const tsB = getCollectionTimestampMs(b);
+  if (tsB > tsA) return { winner: b, loser: a, winnerIsSecond: true };
+  if (tsA > tsB) return { winner: a, loser: b, winnerIsSecond: false };
+  const roundsA = Array.isArray(a?.negotiation?.rounds) ? a.negotiation.rounds.length : 0;
+  const roundsB = Array.isArray(b?.negotiation?.rounds) ? b.negotiation.rounds.length : 0;
+  if (roundsB > roundsA) return { winner: b, loser: a, winnerIsSecond: true };
+  return { winner: a, loser: b, winnerIsSecond: false };
+}
+
+/**
+ * Fusiona de forma pura las colecciones locales con las del índice global UFI.
+ * Protege el estado `sold`, elige la versión más reciente y aísla `sponsorOwnerKey` remoto.
+ */
+export function mergeLocalAndGlobalCollections(localCols = [], globalCols = [], localNodeId = '') {
+  const byId = new Map();
+  for (const col of (Array.isArray(localCols) ? localCols : [])) {
+    if (!col?.id) continue;
+    byId.set(col.id, col);
+  }
+
+  let addedFromGlobal = 0;
+  let updatedFromGlobal = 0;
+
+  for (const rawRemote of (Array.isArray(globalCols) ? globalCols : [])) {
+    if (!rawRemote?.id || rawRemote.isSeedGuide) continue;
+    const ownedByMe = isCollectionOwnedByNode(rawRemote, localNodeId);
+    const normalizedSponsorOwnerKey =
+      !ownedByMe && String(rawRemote.sponsorOwnerKey || '') === 'self:local'
+        ? `remote:${rawRemote.sponsorNodeId || rawRemote.id}`
+        : (rawRemote.sponsorOwnerKey || (ownedByMe ? 'self:local' : `remote:${rawRemote.sponsorNodeId || rawRemote.id}`));
+
+    const normalizedRemote = {
+      ...rawRemote,
+      sponsorOwnerKey: normalizedSponsorOwnerKey,
+      isGlobalUfi: !ownedByMe
+    };
+
+    const existing = byId.get(rawRemote.id);
+    if (!existing) {
+      byId.set(rawRemote.id, normalizedRemote);
+      addedFromGlobal++;
+      continue;
+    }
+
+    const { winner, loser, winnerIsSecond } = pickNewerCollection(existing, normalizedRemote);
+    const mergedItemSnapshots = mergeSnapshotsPreservingThumbs(winner, loser);
+    const nextIsGlobal = Boolean(existing.isGlobalUfi) && !ownedByMe;
+    const nextSponsorOwnerKey = ownedByMe
+      ? (existing.sponsorOwnerKey || 'self:local')
+      : (normalizedRemote.sponsorOwnerKey || existing.sponsorOwnerKey);
+    const nextSponsorNodeId = winner.sponsorNodeId || loser.sponsorNodeId || '';
+
+    const candidate = {
+      ...winner,
+      sponsorNodeId: nextSponsorNodeId,
+      sponsorOwnerKey: nextSponsorOwnerKey,
+      isGlobalUfi: nextIsGlobal,
+      itemSnapshots: mergedItemSnapshots
+    };
+
+    const changed =
+      winnerIsSecond ||
+      Boolean(existing.isGlobalUfi) !== nextIsGlobal ||
+      existing.sponsorNodeId !== candidate.sponsorNodeId ||
+      JSON.stringify(existing.itemSnapshots || []) !== JSON.stringify(mergedItemSnapshots);
+
+    byId.set(rawRemote.id, candidate);
+    if (changed) updatedFromGlobal++;
+  }
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => getCollectionTimestampMs(b) - getCollectionTimestampMs(a)
+  );
+  return { merged, addedFromGlobal, updatedFromGlobal };
+}
+
+/**
+ * Persiste colecciones fusionadas y sincroniza slides de valla para colecciones remotas activas promocionadas.
+ */
+export function saveMergedCollections(list = []) {
+  const safeList = Array.isArray(list) ? list : [];
+  saveAllCollections(safeList);
+  for (const col of safeList) {
+    if (!col?.id || col.isSeedGuide) continue;
+    if (col.status === 'active' && col.promoteInBillboard) {
+      const firstThumb = (col.itemSnapshots || []).find((s) => s?.thumbnailUrl)?.thumbnailUrl || '';
+      registerCollectionBillboardSlide(col, firstThumb);
+    }
+  }
+  return safeList;
 }

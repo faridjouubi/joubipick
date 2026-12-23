@@ -288,3 +288,70 @@ export async function publishUfiEvent(eventPayload, nodeUrl = '') {
     return { success: false, error: err?.message || 'network_error' };
   }
 }
+
+/**
+ * Consulta colecciones comerciales CP/CC globales publicadas en el nodo UFI.
+ */
+export async function fetchGlobalUfiCollections(nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return { connected: false, collections: [] };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+  try {
+    const res = await fetch(`${base}/api/ufi/collections`, ctrl ? { signal: ctrl.signal } : undefined);
+    if (!res.ok) return { connected: false, collections: [] };
+    const data = await res.json().catch(() => null);
+    if (!data?.success || !Array.isArray(data.collections)) {
+      return { connected: false, collections: [] };
+    }
+    return {
+      connected: true,
+      collections: data.collections,
+      totalCollections: Number(data.totalCollections ?? data.collections.length),
+      nodeVersion: data.nodeVersion || ''
+    };
+  } catch {
+    return { connected: false, collections: [] };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Publica o actualiza una colección comercial CP/CC en el nodo global UFI (sin geoExact).
+ */
+export async function publishUfiCollection(colPayload, nodeUrl = '') {
+  if (!colPayload?.id || colPayload.isSeedGuide) {
+    return { success: false, skipped: true };
+  }
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return { success: false, error: 'ufi_node_unconfigured' };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+  try {
+    const body = {
+      ...colPayload,
+      geoExact: null
+    };
+    const res = await fetch(`${base}/api/ufi/collections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return {
+      success: true,
+      id: data.id || colPayload.id,
+      collection: data.collection || colPayload,
+      preservedExisting: Boolean(data.preservedExisting)
+    };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

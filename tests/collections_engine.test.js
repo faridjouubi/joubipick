@@ -17,7 +17,9 @@ import {
   buildSeedGuideCollections,
   syncSeedGuideCollections,
   pruneOrphanCommercialCollections,
-  filterExportableUserCollections
+  filterExportableUserCollections,
+  isCollectionOwnedByNode,
+  mergeLocalAndGlobalCollections
 } from '../src/services/collectionsEngine.js';
 import { SEED_DATA } from '../src/domain/seed.js';
 import { EVENTS_CONFIG_KEY } from '../src/services/billboardEngine.js';
@@ -308,6 +310,133 @@ test('Colecciones guía con 6/8 imágenes semilla, limpieza automática de huér
   const finalCols = loadCommercialCollections();
   assert.equal(finalCols.length, 2);
   assert.ok(finalCols.every((c) => c.isSeedGuide === true));
+
+  delete globalThis.localStorage;
+});
+
+test('isCollectionOwnedByNode valida propiedad por sponsorNodeId y fallback legacy', () => {
+  assert.equal(isCollectionOwnedByNode(null, 'NODE-A'), false);
+  assert.equal(isCollectionOwnedByNode({ id: 'CC-G', isSeedGuide: true, sponsorNodeId: 'NODE-A' }, 'NODE-A'), false);
+  assert.equal(isCollectionOwnedByNode({ id: 'CP-1', sponsorNodeId: 'NODE-A' }, 'NODE-A'), true);
+  assert.equal(isCollectionOwnedByNode({ id: 'CP-1', sponsorNodeId: 'NODE-A' }, 'NODE-B'), false);
+  assert.equal(isCollectionOwnedByNode({ id: 'CP-LEG', sponsorOwnerKey: 'self:local', isGlobalUfi: false }, 'NODE-A'), true);
+  assert.equal(isCollectionOwnedByNode({ id: 'CP-REM', sponsorOwnerKey: 'self:local', isGlobalUfi: true }, 'NODE-A'), false);
+});
+
+test('mergeLocalAndGlobalCollections aísla remotos, elige el más reciente, protege sold y preserva miniaturas', () => {
+  const localCols = [
+    {
+      id: 'CP-OWN-1',
+      kind: 'CP',
+      title: 'Petroleo y su gente',
+      status: 'active',
+      sponsorNodeId: 'NODE-JPK1',
+      sponsorOwnerKey: 'self:local',
+      updatedAtIso: '2026-12-23T10:00:00.000Z',
+      currentPriceUsd: 4.56,
+      itemSnapshots: [{ id: 'UF-1', title: 'Torre', thumbnailUrl: 'data:image/jpeg;base64,AAA' }],
+      negotiation: { pendingOffer: null, rounds: [{ amountUsd: 4.56 }] }
+    },
+    {
+      id: 'CP-SOLD-1',
+      kind: 'CP',
+      title: 'Lote vendido local',
+      status: 'sold',
+      sponsorNodeId: 'NODE-JPK1',
+      sponsorOwnerKey: 'self:local',
+      soldAtIso: '2026-12-23T11:00:00.000Z',
+      updatedAtIso: '2026-12-23T11:00:00.000Z',
+      currentPriceUsd: 12,
+      itemSnapshots: [{ id: 'UF-2', title: 'Sol', thumbnailUrl: 'data:image/jpeg;base64,BBB' }]
+    }
+  ];
+
+  const globalCols = [
+    {
+      id: 'CP-OWN-1',
+      kind: 'CP',
+      title: 'Petroleo y su gente',
+      status: 'active',
+      sponsorNodeId: 'NODE-JPK1',
+      sponsorOwnerKey: 'self:local',
+      updatedAtIso: '2026-12-23T12:00:00.000Z',
+      currentPriceUsd: 4.10,
+      itemSnapshots: [{ id: 'UF-1', title: 'Torre', thumbnailUrl: '' }],
+      negotiation: { pendingOffer: { buyerName: 'JPK-2', amountUsd: 4.10 }, rounds: [{ amountUsd: 4.56 }, { amountUsd: 4.10 }] }
+    },
+    {
+      id: 'CP-SOLD-1',
+      kind: 'CP',
+      title: 'Lote vendido local',
+      status: 'active',
+      sponsorNodeId: 'NODE-JPK1',
+      sponsorOwnerKey: 'self:local',
+      updatedAtIso: '2026-12-23T13:00:00.000Z',
+      currentPriceUsd: 12,
+      itemSnapshots: [{ id: 'UF-2', title: 'Sol', thumbnailUrl: '' }]
+    },
+    {
+      id: 'CC-PEER-9',
+      kind: 'CC',
+      title: 'Costa remota',
+      status: 'active',
+      sponsorNodeId: 'NODE-JPK2',
+      sponsorOwnerKey: 'self:local',
+      updatedAtIso: '2026-12-23T14:00:00.000Z',
+      currentPriceUsd: 25,
+      itemSnapshots: [{ id: 'UF-9', title: 'Playa', thumbnailUrl: '' }]
+    }
+  ];
+
+  const res = mergeLocalAndGlobalCollections(localCols, globalCols, 'NODE-JPK1');
+  assert.equal(res.addedFromGlobal, 1);
+  assert.ok(res.updatedFromGlobal >= 1);
+
+  const ownMerged = res.merged.find((c) => c.id === 'CP-OWN-1');
+  assert.equal(ownMerged.currentPriceUsd, 4.10);
+  assert.equal(ownMerged.isGlobalUfi, false);
+  assert.equal(ownMerged.itemSnapshots[0].thumbnailUrl, 'data:image/jpeg;base64,AAA');
+
+  const soldMerged = res.merged.find((c) => c.id === 'CP-SOLD-1');
+  assert.equal(soldMerged.status, 'sold');
+  assert.equal(soldMerged.itemSnapshots[0].thumbnailUrl, 'data:image/jpeg;base64,BBB');
+
+  const peerMerged = res.merged.find((c) => c.id === 'CC-PEER-9');
+  assert.equal(peerMerged.isGlobalUfi, true);
+  assert.equal(peerMerged.sponsorOwnerKey, 'remote:NODE-JPK2');
+  assert.equal(isCollectionOwnedByNode(peerMerged, 'NODE-JPK1'), false);
+});
+
+test('pruneOrphanCommercialCollections conserva colecciones globales remotas si clearAllNonGuide es false', () => {
+  globalThis.localStorage = createMemoryStorage();
+  const seed = [
+    {
+      id: 'CP-REMOTE-KEEP',
+      kind: 'CP',
+      title: 'Colección remota sin UF local',
+      status: 'active',
+      isGlobalUfi: true,
+      sponsorNodeId: 'NODE-OTHER',
+      sponsorOwnerKey: 'remote:NODE-OTHER',
+      iduIds: ['UF-NO-EXISTE-AQUI']
+    },
+    {
+      id: 'CP-LOCAL-ORPHAN',
+      kind: 'CP',
+      title: 'Huérfana local',
+      status: 'active',
+      isGlobalUfi: false,
+      sponsorOwnerKey: 'self:local',
+      iduIds: ['UF-BORRADA']
+    }
+  ];
+  globalThis.localStorage.setItem('joubipick_commercial_collections_v1', JSON.stringify(seed));
+
+  const res = pruneOrphanCommercialCollections(new Set(['UF-OTRA']), { clearAllNonGuide: false });
+  assert.deepEqual(res.removedCollectionIds, ['CP-LOCAL-ORPHAN']);
+  const remaining = loadCommercialCollections();
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].id, 'CP-REMOTE-KEEP');
 
   delete globalThis.localStorage;
 });

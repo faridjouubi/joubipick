@@ -48,7 +48,9 @@ import {
   saveUfiNodeConfig,
   fetchGlobalUfiFeed,
   fetchGlobalUfiEvents,
+  fetchGlobalUfiCollections,
   publishUfiEvent,
+  publishUfiCollection,
   publishSignedFichaToUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
@@ -87,6 +89,9 @@ import {
   sortPoolForCollectionBuilder,
   computeCollectionEconomics,
   buildActiveCollectionIndex,
+  isCollectionOwnedByNode,
+  mergeLocalAndGlobalCollections,
+  saveMergedCollections,
   syncSeedGuideCollections,
   pruneOrphanCommercialCollections,
   filterExportableUserCollections
@@ -305,6 +310,7 @@ let tiledDeskItems = [];
 let atlasCollections = [];
 let atlasEvents = [];
 let globalUfiEvents = [];
+let cachedLocalNodeId = '';
 let pendingEventParticipation = null;
 let selectedTerms = Array.isArray(lastSession?.selectedTerms) ? lastSession.selectedTerms : [];
 let activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
@@ -2001,13 +2007,57 @@ const modals = new ModalManager({
     refreshCanvas();
     syncCollectionBuilderUi();
   },
-  onCollectionsUpdated: () => {
+  onCollectionsUpdated: (updatedCol = null) => {
     touchAccountActivity('collections_update');
     collectionBuilderActive = false;
     collectionSelectedIds = [];
     syncBillboardSlides();
     refreshCanvas();
     syncCollectionBuilderUi();
+    if (mapExplorer.isOpen()) {
+      const liveAtlas = buildLiveAtlasData();
+      mapExplorer.refreshAtlasData({
+        allItems: baseCatalog,
+        atlasCollections: liveAtlas.collections,
+        atlasEvents: liveAtlas.events
+      });
+    }
+    if (updatedCol && updatedCol.id && !updatedCol.isSeedGuide) {
+      const cfg = getUfiNodeConfig();
+      if (cfg.nodeUrl) {
+        (async () => {
+          let nodeId = cachedLocalNodeId;
+          if (!nodeId) {
+            try {
+              const ni = await getOrCreateLocalNodeIdentity();
+              if (ni?.nodeId) {
+                nodeId = ni.nodeId;
+                cachedLocalNodeId = nodeId;
+                modals.setState({ localNodeId: nodeId });
+              }
+            } catch {}
+          }
+          const payload = {
+            ...updatedCol,
+            sponsorNodeId: updatedCol.sponsorNodeId || nodeId || ''
+          };
+          const res = await publishUfiCollection(payload, cfg.nodeUrl);
+          if (res.success) {
+            const cur = loadCommercialCollections();
+            const patched = cur.map((c) => (
+              c?.id === updatedCol.id
+                ? {
+                    ...c,
+                    sponsorNodeId: c.sponsorNodeId || payload.sponsorNodeId,
+                    publishedToUfiAt: new Date().toISOString()
+                  }
+                : c
+            ));
+            saveMergedCollections(patched);
+          }
+        })().catch(() => {});
+      }
+    }
   },
   onShowToast: showToast,
   onSelectLicense: async (item, licenseType) => {
@@ -3546,6 +3596,14 @@ async function reevaluateLegacyItems() {
 
 async function bootstrap() {
   runOpeningSequence();
+  getOrCreateLocalNodeIdentity()
+    .then((ni) => {
+      if (ni?.nodeId) {
+        cachedLocalNodeId = ni.nodeId;
+        modals.setState({ localNodeId: ni.nodeId });
+      }
+    })
+    .catch(() => {});
 
   const [consentData, vaultInfo, camCfg, geoSt, linkedDirStatus, continuityHandle, vaultItems, serverItems, atlasData] = await Promise.all([
     getConsent(),
@@ -4402,6 +4460,10 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
   let nodeIdentity = null;
   try {
     nodeIdentity = await getOrCreateLocalNodeIdentity();
+    if (nodeIdentity?.nodeId) {
+      cachedLocalNodeId = nodeIdentity.nodeId;
+      modals.setState({ localNodeId: nodeIdentity.nodeId });
+    }
   } catch {}
 
   let publishedCount = 0;
@@ -4443,12 +4505,47 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     } catch {}
   }
 
-  const [feedRes, eventsRes] = await Promise.all([
+  // Publicar colecciones locales propias que aún no estén en el nodo UFI (p.ej. creadas antes de v26)
+  if (cfg.nodeUrl && nodeIdentity?.nodeId) {
+    try {
+      const localCols = loadCommercialCollections();
+      const pendingCols = localCols.filter((c) => {
+        if (!c?.id || c.isSeedGuide || c.isGlobalUfi) return false;
+        if (!isCollectionOwnedByNode(c, nodeIdentity.nodeId)) return false;
+        const missingNode = !String(c.sponsorNodeId || '').trim();
+        const updMs = Date.parse(c.updatedAtIso || c.soldAtIso || c.expiredAtIso || c.createdAtIso || '') || 0;
+        const pubMs = Date.parse(c.publishedToUfiAt || '') || 0;
+        return missingNode || updMs > pubMs;
+      });
+      if (pendingCols.length > 0) {
+        const publishedMap = new Map();
+        await Promise.all(pendingCols.slice(0, 20).map(async (c) => {
+          const payload = { ...c, sponsorNodeId: c.sponsorNodeId || nodeIdentity.nodeId };
+          const r = await publishUfiCollection(payload, cfg.nodeUrl);
+          if (r.success) {
+            publishedMap.set(c.id, {
+              sponsorNodeId: payload.sponsorNodeId,
+              publishedToUfiAt: new Date().toISOString()
+            });
+          }
+        }));
+        if (publishedMap.size > 0) {
+          const refreshed = loadCommercialCollections().map((c) => (
+            publishedMap.has(c?.id) ? { ...c, ...publishedMap.get(c.id) } : c
+          ));
+          saveMergedCollections(refreshed);
+        }
+      }
+    } catch {}
+  }
+
+  const [feedRes, eventsRes, collectionsRes] = await Promise.all([
     fetchGlobalUfiFeed(cfg.nodeUrl, {
       viewerNodeId: nodeIdentity?.nodeId || '',
       radiusKm: shieldRadiusKm
     }),
-    fetchGlobalUfiEvents(cfg.nodeUrl)
+    fetchGlobalUfiEvents(cfg.nodeUrl),
+    fetchGlobalUfiCollections(cfg.nodeUrl)
   ]);
   if (eventsRes?.connected) {
     globalUfiEvents = eventsRes.events;
@@ -4460,6 +4557,30 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
         atlasCollections: liveAtlas.collections,
         atlasEvents: liveAtlas.events
       });
+    }
+  }
+  if (collectionsRes?.connected) {
+    const colMerge = mergeLocalAndGlobalCollections(
+      loadCommercialCollections(),
+      collectionsRes.collections,
+      nodeIdentity?.nodeId || cachedLocalNodeId || ''
+    );
+    if (colMerge.addedFromGlobal > 0 || colMerge.updatedFromGlobal > 0) {
+      saveMergedCollections(colMerge.merged);
+      syncBillboardSlides();
+      refreshCanvas();
+      syncCollectionBuilderUi();
+      if (mapExplorer.isOpen()) {
+        const liveAtlas = buildLiveAtlasData();
+        mapExplorer.refreshAtlasData({
+          allItems: baseCatalog,
+          atlasCollections: liveAtlas.collections,
+          atlasEvents: liveAtlas.events
+        });
+      }
+      if (modals.isOpen() && (modals.activeOverlay === 'collections' || modals.activeOverlay === 'collectionDetail')) {
+        modals.render();
+      }
     }
   }
   if (!feedRes.connected) {

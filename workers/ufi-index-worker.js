@@ -84,6 +84,24 @@ function roundEventMacroCoord(v) {
 }
 
 const VALID_EVENT_KINDS = new Set(['Evento', 'Concurso', 'Misión', 'Invitación', 'Investigación']);
+const VALID_COLLECTION_KINDS = new Set(['CP', 'CC']);
+const VALID_COLLECTION_STATUSES = new Set(['active', 'sold', 'expired', 'released_inactive', 'released_downgrade']);
+const MAX_COLLECTION_THUMB_CHARS = 60000;
+const COLLECTION_TTL_SECONDS = 60 * 60 * 24 * 180;
+
+function getColTimestampMs(col) {
+  const raw = col?.updatedAtIso || col?.soldAtIso || col?.expiredAtIso || col?.releasedAt || col?.createdAtIso || '';
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sanitizeCollectionThumb(url) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:image/')) return s.length <= MAX_COLLECTION_THUMB_CHARS ? s : '';
+  if (/^https?:\/\//i.test(s) && s.length <= 1024) return s;
+  return '';
+}
 
 function roundMacroCoord(v) {
   if (v === null || v === undefined || v === '') return null;
@@ -205,7 +223,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/health') {
-      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v5' });
+      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v6' });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
@@ -330,7 +348,7 @@ export default {
       const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v5',
+        nodeVersion: 'ufi-index-v6',
         shieldSummary: {
           radiusKm,
           viewerCity: viewer.city || null
@@ -355,9 +373,182 @@ export default {
       const events = rawEvents.filter((ev) => !ev.paused && ev.status !== 'closed');
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v5',
+        nodeVersion: 'ufi-index-v6',
         totalEvents: events.length,
         events
+      });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/ufi/collections') {
+      const colKeys = [];
+      let cursor;
+      do {
+        const page = await env.UFI_INDEX.list({ prefix: 'col:', limit: 200, cursor });
+        if (Array.isArray(page.keys)) colKeys.push(...page.keys);
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor && colKeys.length < 200);
+      const rawCols = (await Promise.all(colKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
+      const collections = rawCols
+        .filter((c) => c && c.id && VALID_COLLECTION_KINDS.has(c.kind))
+        .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a));
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v6',
+        totalCollections: collections.length,
+        collections
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ufi/collections') {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object') {
+        return jsonResponse({ success: false, error: 'invalid_collection_payload' }, 400);
+      }
+      if (body.geoExact != null) {
+        return jsonResponse({ success: false, error: 'PRIVACY_VIOLATION_GEO_EXACT' }, 422);
+      }
+      if (body.isSeedGuide === true) {
+        return jsonResponse({ success: false, error: 'seed_guide_not_publishable' }, 400);
+      }
+      const rawId = String(body.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+      const title = String(body.title || '').trim().slice(0, 120);
+      const kind = String(body.kind || '').toUpperCase();
+      const status = String(body.status || 'active').trim();
+      if (rawId.length < 4 || title.length < 3 || !VALID_COLLECTION_KINDS.has(kind)) {
+        return jsonResponse({ success: false, error: 'missing_required_fields' }, 400);
+      }
+      if (!VALID_COLLECTION_STATUSES.has(status)) {
+        return jsonResponse({ success: false, error: 'invalid_collection_status' }, 400);
+      }
+
+      const kvKey = `col:${rawId}`;
+      const existing = await env.UFI_INDEX.get(kvKey, { type: 'json' });
+      const nowIso = new Date().toISOString();
+      const incomingUpdatedIso = String(body.updatedAtIso || body.soldAtIso || body.expiredAtIso || body.releasedAt || body.createdAtIso || nowIso);
+
+      if (existing) {
+        if (existing.status === 'sold' && status === 'active') {
+          return jsonResponse({
+            success: true,
+            nodeVersion: 'ufi-index-v6',
+            preservedExisting: true,
+            id: rawId,
+            collection: existing
+          });
+        }
+        const existingTs = getColTimestampMs(existing);
+        const incomingTs = Date.parse(incomingUpdatedIso) || 0;
+        const incomingRounds = Array.isArray(body.negotiation?.rounds) ? body.negotiation.rounds.length : 0;
+        const existingRounds = Array.isArray(existing.negotiation?.rounds) ? existing.negotiation.rounds.length : 0;
+        if (existingTs > 0 && incomingTs > 0 && (existingTs > incomingTs || (existingTs === incomingTs && existingRounds > incomingRounds))) {
+          return jsonResponse({
+            success: true,
+            nodeVersion: 'ufi-index-v6',
+            preservedExisting: true,
+            id: rawId,
+            collection: existing
+          });
+        }
+      }
+
+      const sponsorNodeId = String(body.sponsorNodeId || existing?.sponsorNodeId || '').trim().slice(0, 80);
+      const existingThumbById = new Map();
+      if (Array.isArray(existing?.itemSnapshots)) {
+        for (const s of existing.itemSnapshots) {
+          if (s?.id && s.thumbnailUrl) existingThumbById.set(s.id, sanitizeCollectionThumb(s.thumbnailUrl));
+        }
+      }
+
+      const itemSnapshots = (Array.isArray(body.itemSnapshots) ? body.itemSnapshots : [])
+        .slice(0, 16)
+        .map((s, idx) => {
+          const sid = String(s?.id || '').trim().slice(0, 80);
+          const safeThumb = idx < 4
+            ? (sanitizeCollectionThumb(s?.thumbnailUrl) || existingThumbById.get(sid) || '')
+            : sanitizeCollectionThumb(s?.thumbnailUrl);
+          return {
+            id: sid,
+            title: String(s?.title || sid).trim().slice(0, 100),
+            ownerKey: String(s?.ownerKey || '').trim().slice(0, 80),
+            vfUsd: Number.isFinite(Number(s?.vfUsd)) ? Math.max(0, Number(s.vfUsd)) : 0,
+            singularity: Number.isFinite(Number(s?.singularity)) ? Math.max(0, Math.min(1, Number(s.singularity))) : 0.5,
+            thumbnailUrl: safeThumb
+          };
+        })
+        .filter((s) => s.id);
+
+      const safeRounds = (Array.isArray(body.negotiation?.rounds) ? body.negotiation.rounds : [])
+        .slice(-40)
+        .map((r) => ({
+          actor: String(r?.actor || '').trim().slice(0, 80),
+          role: String(r?.role || '').trim().slice(0, 24),
+          action: String(r?.action || '').trim().slice(0, 40),
+          amountUsd: Number.isFinite(Number(r?.amountUsd)) ? Number(r.amountUsd) : 0,
+          atIso: String(r?.atIso || nowIso).slice(0, 40)
+        }));
+
+      const rawPending = body.negotiation?.pendingOffer;
+      const safePending = rawPending && Number.isFinite(Number(rawPending.amountUsd))
+        ? {
+            buyerName: String(rawPending.buyerName || 'Comprador UFI').trim().slice(0, 80),
+            amountUsd: Number(rawPending.amountUsd),
+            direction: rawPending.direction === 'up' ? 'up' : 'down',
+            atIso: String(rawPending.atIso || nowIso).slice(0, 40)
+          }
+        : null;
+
+      const sanitized = {
+        id: rawId,
+        kind,
+        isOwnGalleryOnly: Boolean(body.isOwnGalleryOnly),
+        hasThirdPartyItems: Boolean(body.hasThirdPartyItems),
+        sponsorId: String(body.sponsorId || 'PP').trim().slice(0, 16),
+        sponsorName: String(body.sponsorName || 'Operador PP').trim().slice(0, 80),
+        sponsorOwnerKey: String(body.sponsorOwnerKey || 'self:local').trim().slice(0, 80),
+        sponsorNodeId,
+        title,
+        description: String(body.description || '').trim().slice(0, 500),
+        licenseType: String(body.licenseType || 'exclusiva').trim().slice(0, 40),
+        iduIds: (Array.isArray(body.iduIds) ? body.iduIds : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 32),
+        itemSnapshots,
+        authorKeys: (Array.isArray(body.authorKeys) ? body.authorKeys : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 32),
+        topKeywords: (Array.isArray(body.topKeywords) ? body.topKeywords : []).map((x) => normLoc(x)).filter(Boolean).slice(0, 12),
+        durationDays: Math.max(1, Math.min(90, Math.round(Number(body.durationDays) || 15))),
+        createdAtMs: Number(body.createdAtMs) || Date.now(),
+        createdAtIso: String(body.createdAtIso || nowIso).slice(0, 40),
+        updatedAtIso: incomingUpdatedIso.slice(0, 40),
+        expiresAtMs: Number(body.expiresAtMs) || (Date.now() + 15 * 86400000),
+        expiresAtIso: String(body.expiresAtIso || nowIso).slice(0, 40),
+        soldAtIso: body.soldAtIso ? String(body.soldAtIso).slice(0, 40) : undefined,
+        expiredAtIso: body.expiredAtIso ? String(body.expiredAtIso).slice(0, 40) : undefined,
+        releasedAt: body.releasedAt ? String(body.releasedAt).slice(0, 40) : undefined,
+        releaseReason: body.releaseReason ? String(body.releaseReason).slice(0, 40) : undefined,
+        status,
+        referenceTotalUsd: Number.isFinite(Number(body.referenceTotalUsd)) ? Number(body.referenceTotalUsd) : 0,
+        currentPriceUsd: Number.isFinite(Number(body.currentPriceUsd)) ? Number(body.currentPriceUsd) : 0,
+        avgSingularity: Number.isFinite(Number(body.avgSingularity)) ? Number(body.avgSingularity) : 0.5,
+        floorPct: Number.isFinite(Number(body.floorPct)) ? Number(body.floorPct) : 0,
+        protectedFloorUsd: Number.isFinite(Number(body.protectedFloorUsd)) ? Number(body.protectedFloorUsd) : 0,
+        curatorFeePct: Number.isFinite(Number(body.curatorFeePct)) ? Number(body.curatorFeePct) : 0,
+        promoteInBillboard: Boolean(body.promoteInBillboard),
+        negotiation: {
+          pendingOffer: safePending,
+          rounds: safeRounds
+        },
+        settlement: body.settlement && typeof body.settlement === 'object' ? body.settlement : null,
+        geoExact: null
+      };
+
+      await env.UFI_INDEX.put(kvKey, JSON.stringify(sanitized), {
+        expirationTtl: COLLECTION_TTL_SECONDS,
+        metadata: { kind, status, sponsorNodeId, updatedAtIso: sanitized.updatedAtIso }
+      });
+
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v6',
+        id: rawId,
+        collection: sanitized
       });
     }
 
