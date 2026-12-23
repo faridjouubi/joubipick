@@ -1,0 +1,22 @@
+{
+  "schema": "joubipick-policy-v1",
+  "version": 1,
+  "issuedAt": "2026-12-23T01:43:59.315Z",
+  "ownerEmail": "farid.joubi@gmail.com",
+  "ownerKeyId": "KEY-c82569283d6dc2",
+  "params": {
+    "inactivityDays": 30,
+    "reposeDays": 90,
+    "minValidUfPE": 50,
+    "minValidUfPP": 80,
+    "referralsRequiredPE": 3,
+    "referralMinValidUf": 5,
+    "prizeEscrowMoneyOnly": true,
+    "withdrawMinUsdt": 20,
+    "protectedFloorMinPct": 20,
+    "protectedFloorMaxPct": 80,
+    "billboardDefaultFreqSec": 3,
+    "delegates": []
+  },
+  "signature": "WzZENu9aJiWQZH4BvyumWxaqcIt/GLATZVwqTpXkRf8U5ljzhT6DC/OByO0T6fVMB95paaeCfy1Cv0f+Iq9sBA=="
+}
