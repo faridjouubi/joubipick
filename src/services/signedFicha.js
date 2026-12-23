@@ -81,7 +81,7 @@ export async function getOrCreateLocalNodeIdentity() {
 
 import { detectContainsPeople, DIFFUSION_SCOPES } from '../domain/ufiPrivacyPolicy.js';
 
-export const PORTABLE_FICHA_METADATA_VERSION = 3;
+export const PORTABLE_FICHA_METADATA_VERSION = 4;
 
 function pickSafeSourceMetadata(raw, item = null) {
   if (!raw || typeof raw !== 'object') {

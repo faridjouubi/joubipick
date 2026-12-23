@@ -71,6 +71,42 @@ test('Escudo de proximidad local (50 km): misma ciudad y cercanía vs otra regi�
   assert.equal(isViewerWithinLocalShield(origin, { viewerCity: 'Maturín', viewerLat: 9.74, viewerLng: -63.18 }, 0), false);
 });
 
+test('Escudo doble origen (foto + galería), prefijos administrativos, Null Island (0,0) y personas ampliadas', () => {
+  const dualOrigin = {
+    photoCity: 'Parroquia Lechería',
+    photoLat: 10.2,
+    photoLng: -64.7,
+    galleryCity: 'Maturín',
+    galleryLat: 9.74,
+    galleryLng: -63.18
+  };
+  // Tercero en galería de origen (Maturín) queda protegido aunque la foto sea de Lechería (~170 km)
+  assert.equal(isViewerWithinLocalShield(dualOrigin, { viewerCity: 'Maturín', viewerLat: 9.74, viewerLng: -63.18 }, 50), true);
+  // Tercero en ubicación de la foto (Lechería) también queda protegido (normalizando "Parroquia ")
+  assert.equal(isViewerWithinLocalShield(dualOrigin, { viewerCity: 'lecheria', viewerLat: 10.22, viewerLng: -64.68 }, 50), true);
+  // Tercero fuera de ambas localidades (Caracas) puede ver libremente
+  assert.equal(isViewerWithinLocalShield(dualOrigin, { viewerCity: 'Caracas', viewerLat: 10.48, viewerLng: -66.9 }, 50), false);
+
+  // Coordenadas nulas de foto no rompen el respaldo de galería
+  const nullPhotoOrigin = {
+    photoCity: '',
+    photoLat: null,
+    photoLng: null,
+    galleryCity: 'Maturín',
+    galleryLat: 9.74,
+    galleryLng: -63.18
+  };
+  assert.equal(isViewerWithinLocalShield(nullPhotoOrigin, { viewerCity: 'Maturín', viewerLat: 9.74, viewerLng: -63.18 }, 50), true);
+
+  // Null Island (0, 0) y cadenas vacías se rechazan
+  assert.equal(isViewerWithinLocalShield({ originLat: 0, originLng: 0 }, { viewerLat: 0, viewerLng: 0 }, 50), false);
+  assert.equal(isViewerWithinLocalShield({ originLat: '', originLng: '' }, { viewerLat: 0, viewerLng: 0 }, 50), false);
+
+  // Nuevos términos humanos en detección de personas
+  assert.equal(detectContainsPeople({ tags: [{ termino: 'nadador', peso: 0.9 }] }), true);
+  assert.equal(detectContainsPeople({ tags: [{ termino: 'banista', peso: 0.8 }] }), true);
+});
+
 test('Terceros nunca aceptan fichas firmadas bloqueadas e IDU fuerza available=false', async () => {
   const node = await generateNodeKeyPair();
   const blockedFicha = buildPortableFicha({

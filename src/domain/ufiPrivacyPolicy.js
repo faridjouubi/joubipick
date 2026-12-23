@@ -23,7 +23,10 @@ export const PEOPLE_ATOMIC_TERMS = new Set([
   'familia', 'pareja', 'selfie', 'nino', 'nina', 'bebe', 'infante', 'joven',
   'adolescente', 'amigo', 'amigos', 'grupo', 'multitud', 'trabajador',
   'estudiante', 'modelo', 'novia', 'novio', 'madre', 'padre', 'hijo', 'hija',
-  'senor', 'senora', 'chico', 'chica', 'manifestacion'
+  'senor', 'senora', 'chico', 'chica', 'manifestacion',
+  'nadador', 'nadadora', 'banista', 'banistas', 'turista', 'turistas',
+  'adulto', 'adultos', 'gente', 'humano', 'humanos', 'obrero', 'obreros',
+  'deportista', 'deportistas', 'invitado', 'invitados', 'companero', 'companeros'
 ]);
 
 function normalizeToken(raw) {
@@ -32,6 +35,25 @@ function normalizeToken(raw) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+export function normalizeCityName(raw) {
+  return normalizeToken(raw)
+    .replace(/^(parroquia|municipio|ciudad de|distrito)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseValidCoordPair(lat, lng) {
+  if (lat === null || lat === undefined || lat === '') return null;
+  if (lng === null || lng === undefined || lng === '') return null;
+  const a = Number(lat);
+  const o = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(o)) return null;
+  if (a < -90 || a > 90 || o < -180 || o > 180) return null;
+  // Rechazar Null Island (0, 0) generado por Number(null) === 0
+  if (Math.abs(a) < 0.001 && Math.abs(o) < 0.001) return null;
+  return { lat: a, lng: o };
 }
 
 export function getUserDiffusionScope() {
@@ -165,7 +187,7 @@ export function evaluateUfiPublicationEligibility(
       bannerBorder: '#0B57D0',
       bannerText: '#041E49',
       message: radius > 0
-        ? `Escudo de proximidad activo: oculta en el servidor a terceros de tu misma ciudad (${radius} km). Visible libremente fuera de tu localidad.`
+        ? `Escudo de proximidad doble activo (${radius} km): oculta en el servidor a terceros cercanos a la ubicación de la foto o a tu galería de origen. Visible libremente fuera de esas localidades.`
         : 'Visible libremente en todo el UFI (escudo de proximidad configurado en 0 km).'
     };
   }
@@ -186,17 +208,15 @@ export function evaluateUfiPublicationEligibility(
 }
 
 export function haversineDistanceKm(lat1, lng1, lat2, lng2) {
-  const a1 = Number(lat1);
-  const o1 = Number(lng1);
-  const a2 = Number(lat2);
-  const o2 = Number(lng2);
-  if (![a1, o1, a2, o2].every(Number.isFinite)) return null;
+  const p1 = parseValidCoordPair(lat1, lng1);
+  const p2 = parseValidCoordPair(lat2, lng2);
+  if (!p1 || !p2) return null;
   const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(a2 - a1);
-  const dLng = toRad(o2 - o1);
+  const dLat = toRad(p2.lat - p1.lat);
+  const dLng = toRad(p2.lng - p1.lng);
   const sinLat = Math.sin(dLat / 2);
   const sinLng = Math.sin(dLng / 2);
-  const h = sinLat * sinLat + Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * sinLng * sinLng;
+  const h = sinLat * sinLat + Math.cos(toRad(p1.lat)) * Math.cos(toRad(p2.lat)) * sinLng * sinLng;
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
@@ -207,16 +227,21 @@ export function isViewerWithinLocalShield(
 ) {
   const r = Math.max(0, Number(radiusKm) || 0);
   if (r <= 0) return false;
-  const oCity = normalizeToken(origin?.originCity || origin?.city || '');
-  const vCity = normalizeToken(viewer?.viewerCity || viewer?.city || '');
-  if (oCity && vCity && oCity === vCity) return true;
+  const vCity = normalizeCityName(viewer?.viewerCity || viewer?.city || '');
+  const vLat = viewer?.viewerLat ?? viewer?.lat;
+  const vLng = viewer?.viewerLng ?? viewer?.lng;
 
-  const dist = haversineDistanceKm(
-    origin?.originLat ?? origin?.lat,
-    origin?.originLng ?? origin?.lng,
-    viewer?.viewerLat ?? viewer?.lat,
-    viewer?.viewerLng ?? viewer?.lng
-  );
-  if (dist !== null && dist <= r) return true;
+  const candidateOrigins = [
+    { city: origin?.photoCity, lat: origin?.photoLat, lng: origin?.photoLng },
+    { city: origin?.galleryCity, lat: origin?.galleryLat, lng: origin?.galleryLng },
+    { city: origin?.originCity || origin?.city, lat: origin?.originLat ?? origin?.lat, lng: origin?.originLng ?? origin?.lng }
+  ];
+
+  for (const cand of candidateOrigins) {
+    const oCity = normalizeCityName(cand.city || '');
+    if (oCity && vCity && oCity === vCity) return true;
+    const dist = haversineDistanceKm(cand.lat, cand.lng, vLat, vLng);
+    if (dist !== null && dist <= r) return true;
+  }
   return false;
 }

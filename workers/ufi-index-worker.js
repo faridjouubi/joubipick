@@ -48,30 +48,51 @@ const PEOPLE_TERMS = new Set([
   'familia', 'pareja', 'selfie', 'nino', 'nina', 'bebe', 'infante', 'joven',
   'adolescente', 'amigo', 'amigos', 'grupo', 'multitud', 'trabajador',
   'estudiante', 'modelo', 'novia', 'novio', 'madre', 'padre', 'hijo', 'hija',
-  'senor', 'senora', 'chico', 'chica', 'manifestacion'
+  'senor', 'senora', 'chico', 'chica', 'manifestacion',
+  'nadador', 'nadadora', 'banista', 'banistas', 'turista', 'turistas',
+  'adulto', 'adultos', 'gente', 'humano', 'humanos', 'obrero', 'obreros',
+  'deportista', 'deportistas', 'invitado', 'invitados', 'companero', 'companeros'
 ]);
 
 function normLoc(raw) {
   return String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+function normCity(raw) {
+  return normLoc(raw)
+    .replace(/^(parroquia|municipio|ciudad de|distrito)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseValidCoordPair(lat, lng) {
+  if (lat === null || lat === undefined || lat === '') return null;
+  if (lng === null || lng === undefined || lng === '') return null;
+  const a = Number(lat);
+  const o = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(o)) return null;
+  if (a < -90 || a > 90 || o < -180 || o > 180) return null;
+  // Rechazar Null Island (0, 0) generado por Number(null) === 0
+  if (Math.abs(a) < 0.001 && Math.abs(o) < 0.001) return null;
+  return { lat: a, lng: o };
+}
+
 function roundMacroCoord(v) {
+  if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
 }
 
 function haversineKm(lat1, lng1, lat2, lng2) {
-  const a1 = Number(lat1);
-  const o1 = Number(lng1);
-  const a2 = Number(lat2);
-  const o2 = Number(lng2);
-  if (![a1, o1, a2, o2].every(Number.isFinite)) return null;
+  const p1 = parseValidCoordPair(lat1, lng1);
+  const p2 = parseValidCoordPair(lat2, lng2);
+  if (!p1 || !p2) return null;
   const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(a2 - a1);
-  const dLng = toRad(o2 - o1);
+  const dLat = toRad(p2.lat - p1.lat);
+  const dLng = toRad(p2.lng - p1.lng);
   const sLat = Math.sin(dLat / 2);
   const sLng = Math.sin(dLng / 2);
-  const h = sLat * sLat + Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * sLng * sLng;
+  const h = sLat * sLat + Math.cos(toRad(p1.lat)) * Math.cos(toRad(p2.lat)) * sLng * sLng;
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
@@ -117,11 +138,18 @@ function checkFichaEligibility(ficha) {
 function isWithinLocalShield(origin, viewer, radiusKm) {
   const r = Math.max(0, Number(radiusKm) || 0);
   if (r <= 0) return false;
-  const oCity = normLoc(origin?.originCity || origin?.city || '');
-  const vCity = normLoc(viewer?.city || '');
-  if (oCity && vCity && oCity === vCity) return true;
-  const dist = haversineKm(origin?.originLat, origin?.originLng, viewer?.lat, viewer?.lng);
-  if (dist !== null && dist <= r) return true;
+  const vCity = normCity(viewer?.city || '');
+  const candidateOrigins = [
+    { city: origin?.photoCity, lat: origin?.photoLat, lng: origin?.photoLng },
+    { city: origin?.galleryCity, lat: origin?.galleryLat, lng: origin?.galleryLng },
+    { city: origin?.originCity || origin?.city, lat: origin?.originLat ?? origin?.lat, lng: origin?.originLng ?? origin?.lng }
+  ];
+  for (const cand of candidateOrigins) {
+    const oCity = normCity(cand.city || '');
+    if (oCity && vCity && oCity === vCity) return true;
+    const dist = haversineKm(cand.lat, cand.lng, viewer?.lat, viewer?.lng);
+    if (dist !== null && dist <= r) return true;
+  }
   return false;
 }
 
@@ -231,10 +259,11 @@ export default {
       const radiusKm = rawRadius !== null && rawRadius !== ''
         ? Math.min(500, Math.max(0, Number(rawRadius) || 0))
         : 50;
+      const viewerCoords = parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
       const viewer = {
-        city: normLoc(request.cf?.city || ''),
-        lat: Number(request.cf?.latitude),
-        lng: Number(request.cf?.longitude)
+        city: normCity(request.cf?.city || ''),
+        lat: viewerCoords?.lat ?? null,
+        lng: viewerCoords?.lng ?? null
       };
 
       const allKeys = [];
@@ -275,9 +304,12 @@ export default {
           (!viewerNodeId || it.nodeId !== viewerNodeId)
         ) {
           const fallbackOrigin = {
-            originCity: it.geografia?.macro?.ciudad || '',
-            originLat: it.geografia?.macro?.lat,
-            originLng: it.geografia?.macro?.lng
+            photoCity: it.geografia?.macro?.ciudad || '',
+            photoLat: it.geografia?.macro?.lat,
+            photoLng: it.geografia?.macro?.lng,
+            galleryCity: it.geografia?.galleryMacro?.ciudad || '',
+            galleryLat: it.geografia?.galleryMacro?.lat,
+            galleryLng: it.geografia?.galleryMacro?.lng
           };
           if (isWithinLocalShield(fallbackOrigin, viewer, radiusKm)) {
             filteredLocalPeopleCount++;
@@ -290,7 +322,11 @@ export default {
       const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v3',
+        nodeVersion: 'ufi-index-v4',
+        shieldSummary: {
+          radiusKm,
+          viewerCity: viewer.city || null
+        },
         filteredLocalPeopleCount,
         totalGlobalAd: allKeys.length,
         uniqueNodes,
@@ -311,16 +347,35 @@ export default {
       }
 
       const issuedAt = ficha.issuedAt || new Date().toISOString();
-      const originCity = normLoc(ficha.geografia?.macro?.ciudad || request.cf?.city || '');
-      const originLat = roundMacroCoord(Number.isFinite(Number(ficha.geografia?.macro?.lat)) ? ficha.geografia.macro.lat : request.cf?.latitude);
-      const originLng = roundMacroCoord(Number.isFinite(Number(ficha.geografia?.macro?.lng)) ? ficha.geografia.macro.lng : request.cf?.longitude);
+      const photoCity = normCity(ficha.geografia?.macro?.ciudad || '');
+      const photoCoords = parseValidCoordPair(ficha.geografia?.macro?.lat, ficha.geografia?.macro?.lng);
+      const photoLat = photoCoords ? roundMacroCoord(photoCoords.lat) : null;
+      const photoLng = photoCoords ? roundMacroCoord(photoCoords.lng) : null;
+
+      const galleryCity = normCity(ficha.geografia?.galleryMacro?.ciudad || request.cf?.city || '');
+      const galleryCoords =
+        parseValidCoordPair(ficha.geografia?.galleryMacro?.lat, ficha.geografia?.galleryMacro?.lng) ||
+        parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
+      const galleryLat = galleryCoords ? roundMacroCoord(galleryCoords.lat) : null;
+      const galleryLng = galleryCoords ? roundMacroCoord(galleryCoords.lng) : null;
+
+      const originCity = photoCity || galleryCity;
+      const originLat = photoLat ?? galleryLat;
+      const originLng = photoLng ?? galleryLng;
 
       await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
         metadata: {
+          metaVersion: 4,
           nodeId: ficha.nodeId,
           issuedAt,
           containsPeople: Boolean(check.hasPeople),
           visibilityScope: check.scope || 'global_out_of_locality',
+          photoCity,
+          photoLat,
+          photoLng,
+          galleryCity,
+          galleryLat,
+          galleryLng,
           originCity,
           originLat,
           originLng

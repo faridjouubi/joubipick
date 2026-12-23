@@ -4227,20 +4227,24 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
             Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
           )
       );
-      for (const item of candidates.slice(0, 50)) {
-        const scopedItem = { ...item, diffusionSettings: { ...(item.diffusionSettings || {}), visibilityScope: userDiffusionScope } };
-        const portable = buildPortableFicha(scopedItem, { nodeId: nodeIdentity.nodeId });
-        const signed = await signPortableFicha(portable, nodeIdentity);
-        const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
-        if (pubRes.success) {
-          item.sourceMetadata = {
-            ...(item.sourceMetadata || {}),
-            publishedToUfiAt: new Date().toISOString(),
-            publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
-          };
-          await saveVaultItem(item);
-          publishedCount++;
-        }
+      const batch = candidates.slice(0, 150);
+      for (let i = 0; i < batch.length; i += 4) {
+        const chunk = batch.slice(i, i + 4);
+        await Promise.all(chunk.map(async (item) => {
+          const scopedItem = { ...item, diffusionSettings: { ...(item.diffusionSettings || {}), visibilityScope: userDiffusionScope } };
+          const portable = buildPortableFicha(scopedItem, { nodeId: nodeIdentity.nodeId });
+          const signed = await signPortableFicha(portable, nodeIdentity);
+          const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
+          if (pubRes.success) {
+            item.sourceMetadata = {
+              ...(item.sourceMetadata || {}),
+              publishedToUfiAt: new Date().toISOString(),
+              publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
+            };
+            await saveVaultItem(item);
+            publishedCount++;
+          }
+        }));
       }
     } catch {}
   }
