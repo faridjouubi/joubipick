@@ -8,6 +8,8 @@
  *   Comercial (PATROCINADO, 1–2 vallas, reportes), Nodo Índice Global UFI y Monitor de Escala.
  */
 
+import { getGovernanceSession, isGovernanceDevOverrideAllowed } from './ownerGovernance.js';
+
 export const PROFILE_RANK = Object.freeze({ PI: 1, PE: 2, PP: 3 });
 
 export const PROFILE_LABELS = Object.freeze({
@@ -23,6 +25,7 @@ export const AUDITOR_KEY_HASH_KEY = 'joubipick_auditor_key_hash_v1';
 
 export const GOVERNANCE_ROLES = Object.freeze({
   USER: 'USER',
+  OWNER: 'OWNER', // Propietario (farid.joubi@gmail.com): gobierno total, solo con llave ECDSA
   ADMIN: 'ADMIN',
   AUDITOR: 'AUDITOR' // Figura máxima: acceso total en modo lectura; pasa a modo edición con clave privada
 });
@@ -40,6 +43,10 @@ export async function sha256HexText(secret) {
 }
 
 export function getGovernanceRole() {
+  const session = getGovernanceSession();
+  if (session?.role) return session.role;
+  // En producción los roles solo se obtienen con llave firmada; el override local es solo para desarrollo/pruebas.
+  if (!isGovernanceDevOverrideAllowed()) return GOVERNANCE_ROLES.USER;
   try {
     if (typeof localStorage === 'undefined') return GOVERNANCE_ROLES.USER;
     const raw = String(localStorage.getItem(GOVERNANCE_ROLE_KEY) || '').toUpperCase();
@@ -113,24 +120,25 @@ export function isAuditorEditUnlocked() {
   return getGovernanceRole() === GOVERNANCE_ROLES.AUDITOR && _auditorEditSessionUnlocked;
 }
 
+function isPrivilegedRole(norm) {
+  return norm === GOVERNANCE_ROLES.OWNER || norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+}
+
 export function canDownloadIntroSlides(role = getGovernanceRole()) {
-  const norm = String(role || '').toUpperCase();
-  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+  return isPrivilegedRole(String(role || '').toUpperCase());
 }
 
 export function canAccessMasterCounter(role = getGovernanceRole()) {
-  const norm = String(role || '').toUpperCase();
-  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+  return isPrivilegedRole(String(role || '').toUpperCase());
 }
 
 export function canAccessAdminPedagogyHub(role = getGovernanceRole()) {
-  const norm = String(role || '').toUpperCase();
-  return norm === GOVERNANCE_ROLES.ADMIN || norm === GOVERNANCE_ROLES.AUDITOR;
+  return isPrivilegedRole(String(role || '').toUpperCase());
 }
 
 export function canEditGovernancePolicy(role = getGovernanceRole()) {
   const norm = String(role || '').toUpperCase();
-  if (norm === GOVERNANCE_ROLES.ADMIN) return true;
+  if (norm === GOVERNANCE_ROLES.OWNER || norm === GOVERNANCE_ROLES.ADMIN) return true;
   if (norm === GOVERNANCE_ROLES.AUDITOR) return _auditorEditSessionUnlocked;
   return false;
 }
@@ -154,9 +162,9 @@ export const FEATURE_POLICY = Object.freeze({
   billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
   ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
   scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' },
-  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' },
-  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' },
-  adminPresentationsHub: { minProfile: 'PP', requiredGovernanceRoles: ['ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Centro de Presentaciones y Ecualizador Económico' }
+  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' },
+  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' },
+  adminPresentationsHub: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Centro de Presentaciones y Ecualizador Económico' }
 });
 
 export function hasProfileRank(currentProfile, minProfile = 'PI') {
@@ -167,6 +175,17 @@ export function hasProfileRank(currentProfile, minProfile = 'PI') {
 
 export function evaluateFeatureAccess(currentProfile, featureId, { isOwnItem = false, governanceRole = getGovernanceRole() } = {}) {
   const gov = String(governanceRole || '').toUpperCase();
+  if (gov === GOVERNANCE_ROLES.OWNER) {
+    const rule = FEATURE_POLICY[featureId];
+    return {
+      allowed: true,
+      visible: true,
+      readOnly: false,
+      minProfile: rule?.minProfile || 'PI',
+      restrictedMode: rule?.restrictedMode || 'lock',
+      label: rule?.label || featureId
+    };
+  }
   // Auditor es la figura máxima: tiene acceso a todo cuanto existe en la app (modo lectura por defecto, edición con clave privada)
   if (gov === GOVERNANCE_ROLES.AUDITOR) {
     const rule = FEATURE_POLICY[featureId];
@@ -248,7 +267,13 @@ export function saveProfileVerification({ targetProfile = 'PE', displayName = ''
   return { ok: true, state: payload };
 }
 
+/** Modo prueba de perfiles/roles: solo en desarrollo o con sesión de propietario. */
+export function isProfileTestModeAllowed() {
+  return isGovernanceDevOverrideAllowed() || getGovernanceSession()?.role === GOVERNANCE_ROLES.OWNER;
+}
+
 export function isProfileTestModeEnabled() {
+  if (!isProfileTestModeAllowed()) return false;
   try {
     if (typeof localStorage === 'undefined') return false;
     return localStorage.getItem(PROFILE_TEST_MODE_KEY) === '1';

@@ -6,6 +6,7 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
+import { loadPlatformPolicy } from './domain/ownerGovernance.js';
 import { SEED_DATA } from './domain/seed.js';
 import {
   SearchFilters,
@@ -2078,6 +2079,11 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
 });
 
 uiComponentsReady = true;
+loadPlatformPolicy()
+  .then(() => {
+    if (modals.activeOverlay === 'ownerGovernance') modals.render();
+  })
+  .catch(() => {});
 if (lastSession?.userProfile && ['PI', 'PE', 'PP'].includes(lastSession.userProfile)) {
   modals.userProfile = lastSession.userProfile;
   modals.syncBarStates();

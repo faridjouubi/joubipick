@@ -242,7 +242,7 @@ export function buildNotificationsAndNewsFeed({
     });
   }
 
-  if (normProfile === 'PP' || gov === GOVERNANCE_ROLES.ADMIN || gov === GOVERNANCE_ROLES.AUDITOR) {
+  if (normProfile === 'PP' || gov === GOVERNANCE_ROLES.OWNER || gov === GOVERNANCE_ROLES.ADMIN || gov === GOVERNANCE_ROLES.AUDITOR) {
     const totalAd = Math.max(allItems.length, Number(ufiGlobalStats?.totalGlobalAd || 0));
     const nodes = Number(ufiGlobalStats?.uniqueNodes || 0);
     if (totalAd >= 2000 || nodes >= 15) {
@@ -259,7 +259,7 @@ export function buildNotificationsAndNewsFeed({
     }
   }
 
-  if (gov === GOVERNANCE_ROLES.ADMIN || gov === GOVERNANCE_ROLES.AUDITOR) {
+  if (gov === GOVERNANCE_ROLES.OWNER || gov === GOVERNANCE_ROLES.ADMIN || gov === GOVERNANCE_ROLES.AUDITOR) {
     const counter = getMasterDataCounter();
     const pendingReqs = (counter.recentEntries || []).filter(
       (e) => (e.decision === 'deferred_24h' || e.decision === 'suspended') && !e.claimed && !e.resolvedAt

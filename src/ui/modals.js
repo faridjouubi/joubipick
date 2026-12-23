@@ -57,8 +57,25 @@ import {
   lockAuditorEditMode,
   isAuditorEditUnlocked,
   canAccessMasterCounter,
-  canEditGovernancePolicy
+  canEditGovernancePolicy,
+  isProfileTestModeAllowed
 } from '../domain/profileAccess.js';
+import {
+  OWNER_EMAIL,
+  OWNER_PUBLIC_KEY_JWK,
+  POLICY_PARAM_SPECS,
+  generateGovernanceKeyFile,
+  buildPublicKeyShare,
+  unlockGovernanceWithKeyFile,
+  getGovernanceSession,
+  lockGovernanceSession,
+  signPlatformPolicy,
+  applySignedPolicy,
+  getActivePolicy,
+  buildPolicyDownloadJson,
+  normalizePublicJwk,
+  computeKeyId
+} from '../domain/ownerGovernance.js';
 import {
   TRANSFER_POLICIES,
   POLICY_LABELS,
@@ -533,6 +550,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'collectionDetail') this.renderCollectionDetailOverlay();
     else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
     else if (this.activeOverlay === 'certificate') this.renderCertificateOverlay();
+    else if (this.activeOverlay === 'ownerGovernance') this.renderOwnerGovernanceOverlay();
     this.applyVisualGuideCue();
   }
 
@@ -2263,7 +2281,7 @@ export class ModalManager {
             body.appendChild(upBtn);
           }
 
-          if (testMode) {
+          if (testMode && isProfileTestModeAllowed()) {
             const row = document.createElement('div');
             row.className = 'tag-cloud';
             row.style.marginTop = '6px';
@@ -2309,6 +2327,19 @@ export class ModalManager {
             body.appendChild(govRow);
           }
 
+          const ownerGovBtn = document.createElement('button');
+          ownerGovBtn.type = 'button';
+          ownerGovBtn.className = 'sub-fn-btn';
+          ownerGovBtn.id = 'cfg-open-owner-gov';
+          ownerGovBtn.style.marginTop = '6px';
+          const govSession = getGovernanceSession();
+          ownerGovBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza y acceso de propietario${govSession ? ` (${govSession.role})` : ''}</span></span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
+          ownerGovBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.open('ownerGovernance');
+          });
+          body.appendChild(ownerGovBtn);
+
           const guideOn = isVisualGuideEnabled();
           const guideToggle = document.createElement('label');
           guideToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-primary);margin-top:6px;cursor:pointer;';
@@ -2321,15 +2352,17 @@ export class ModalManager {
           });
           body.appendChild(guideToggle);
 
-          const testToggle = document.createElement('label');
-          testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:6px;cursor:pointer;';
-          testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
-          testToggle.querySelector('input')?.addEventListener('change', (ev) => {
-            ev.stopPropagation();
-            setProfileTestMode(Boolean(ev.target.checked));
-            this.render();
-          });
-          body.appendChild(testToggle);
+          if (isProfileTestModeAllowed()) {
+            const testToggle = document.createElement('label');
+            testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:6px;cursor:pointer;';
+            testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
+            testToggle.querySelector('input')?.addEventListener('change', (ev) => {
+              ev.stopPropagation();
+              setProfileTestMode(Boolean(ev.target.checked));
+              this.render();
+            });
+            body.appendChild(testToggle);
+          }
 
           if ((this.state.userUploadCount || 0) > 0) {
             const clearBtn = document.createElement('button');
@@ -4417,6 +4450,271 @@ export class ModalManager {
     });
   }
 
+  downloadTextFile(filename, text) {
+    try {
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  renderOwnerGovernanceOverlay() {
+    const session = getGovernanceSession();
+    const active = getActivePolicy();
+    const ownerRegistered = Boolean(OWNER_PUBLIC_KEY_JWK);
+    const isOwner = session?.role === GOVERNANCE_ROLES.OWNER;
+    if (!isOwner) this.ownerGovDraft = null;
+    if (isOwner && !this.ownerGovDraft) {
+      this.ownerGovDraft = { delegates: (active.params.delegates || []).map((d) => ({ ...d })) };
+    }
+    const params = active.params;
+    const policyLabel = active.source === 'signed'
+      ? `Firmada v${active.version} · ${active.issuedAt ? new Date(active.issuedAt).toLocaleString('es') : ''}`
+      : 'Parámetros por defecto (sin firma publicada)';
+
+    const paramRows = POLICY_PARAM_SPECS.map((spec) => {
+      const val = params[spec.key];
+      if (spec.type === 'boolean') {
+        return `
+          <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
+            <input type="checkbox" id="og-p-${spec.key}" ${val ? 'checked' : ''} ${isOwner ? '' : 'disabled'} />
+            <span>${this.escAttr(spec.label)}</span>
+          </label>`;
+      }
+      return `
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.72rem;">
+          <span>${this.escAttr(spec.label)}</span>
+          <span style="display:inline-flex;align-items:center;gap:4px;">
+            <input type="number" id="og-p-${spec.key}" class="auth-key-input" style="width:78px;padding:5px 7px;" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${this.escAttr(String(val))}" ${isOwner ? '' : 'disabled'} />
+            <span style="color:var(--md-text-secondary);min-width:44px;">${this.escAttr(spec.unit || '')}</span>
+          </span>
+        </label>`;
+    }).join('');
+
+    const delegates = isOwner ? (this.ownerGovDraft?.delegates || []) : (params.delegates || []);
+    const delegatesHtml = delegates.length === 0
+      ? `<div style="font-size:0.7rem;color:var(--md-text-secondary);">Sin delegados autorizados.</div>`
+      : delegates.map((d, idx) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;font-size:0.7rem;">
+            <span><strong>${this.escAttr(d.role)}</strong> · ${this.escAttr(d.label)} · <code>${this.escAttr(d.keyId || '')}</code></span>
+            ${isOwner ? `<button type="button" class="vault-mini-btn secondary" data-og-del-idx="${idx}" title="Quitar">${this.ic('close', { size: 12 })}</button>` : ''}
+          </div>`).join('');
+
+    const pubBlock = this.ownerGovLastPublic ? `
+      <div class="ad-section" style="background:#FEF7E0;border-radius:10px;padding:8px 10px;">
+        <div style="font-size:0.72rem;color:#5F4300;margin-bottom:5px;"><strong>Llave pública generada (${this.escAttr(this.ownerGovLastPublicKind === 'delegate' ? 'delegado' : 'propietario')}).</strong> El archivo PRIVADO ya se descargó: guárdalo en tu carpeta <code>/JoubiPick/</code> y en una memoria USB. Nunca lo compartas. Envía solo esta llave pública.</div>
+        <textarea id="og-pub-text" readonly class="auth-key-input" style="width:100%;min-height:96px;font-size:0.64rem;font-family:monospace;">${this.escAttr(this.ownerGovLastPublic)}</textarea>
+        <button type="button" class="sub-fn-btn tonal-md" id="og-copy-pub" style="justify-content:center;margin-top:5px;">Copiar llave pública</button>
+      </div>` : '';
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">
+          <span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza JoubiPick · Propietario: ${this.escAttr(OWNER_EMAIL)}</span></span>
+        </div>
+        <div class="auth-title" style="font-size:0.96rem;">${session ? `Sesión activa: ${this.escAttr(session.role)}` : 'Acceso de propietario y delegados'}</div>
+        <div style="font-size:0.7rem;color:var(--md-text-secondary);">Política activa: <strong>${this.escAttr(policyLabel)}</strong></div>
+
+        ${!ownerRegistered ? `
+          <div class="ad-section">
+            <div class="ad-section-title">1. Registrar la llave del propietario</div>
+            <div style="font-size:0.72rem;margin-bottom:6px;">La llave pública del propietario aún no está registrada en la app. Genérala una sola vez en tu dispositivo.</div>
+            <button type="button" class="sub-fn-btn primary-md" id="og-gen-owner" style="justify-content:center;">Generar llave de propietario</button>
+          </div>
+        ` : ''}
+
+        ${pubBlock}
+
+        ${!session ? `
+          <div class="ad-section">
+            <div class="ad-section-title">${ownerRegistered ? '1' : '2'}. Entrar con mi llave</div>
+            <div style="font-size:0.72rem;margin-bottom:6px;">Carga tu archivo de llave PRIVADA (.json). Se usa solo en esta sesión y no se guarda en el navegador.</div>
+            <input type="file" id="og-key-file" accept=".json,application/json" style="font-size:0.7rem;" />
+            <button type="button" class="sub-fn-btn primary-md" id="og-unlock" style="justify-content:center;margin-top:6px;">Cargar mi llave</button>
+            <button type="button" class="sub-fn-btn" id="og-gen-delegate" style="justify-content:center;margin-top:6px;font-size:0.7rem;">Generar llave de delegado (Admin / Auditor)</button>
+          </div>
+        ` : ''}
+
+        ${session ? `
+          <div class="ad-section">
+            <div class="ad-section-title">Parámetros de la plataforma ${isOwner ? '(editables · requieren firma)' : '(solo lectura)'}</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">${paramRows}</div>
+          </div>
+
+          <div class="ad-section">
+            <div class="ad-section-title">Delegados autorizados</div>
+            <div style="display:flex;flex-direction:column;gap:5px;">${delegatesHtml}</div>
+            ${isOwner ? `
+              <div style="display:flex;flex-direction:column;gap:5px;margin-top:7px;">
+                <div style="display:flex;gap:6px;">
+                  <input type="text" id="og-del-label" class="auth-key-input" placeholder="Nombre del delegado" style="flex:1;" />
+                  <select id="og-del-role" class="auth-key-input" style="width:110px;">
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="AUDITOR">AUDITOR</option>
+                  </select>
+                </div>
+                <textarea id="og-del-pub" class="auth-key-input" placeholder="Pega la llave pública del delegado (JSON)" style="min-height:60px;font-size:0.64rem;font-family:monospace;"></textarea>
+                <button type="button" class="sub-fn-btn tonal-md" id="og-add-delegate" style="justify-content:center;">Agregar delegado</button>
+              </div>
+            ` : ''}
+          </div>
+
+          ${isOwner ? `
+            <button type="button" class="sub-fn-btn primary-md" id="og-sign-apply" style="justify-content:center;">Firmar y aplicar (v${active.version + 1})</button>
+            <div style="font-size:0.66rem;color:var(--md-text-secondary);">Al firmar se descarga <code>policy.json</code>. Publícalo en la app para que rija en todos los dispositivos.</div>
+          ` : ''}
+          <button type="button" class="sub-fn-btn" id="og-lock" style="justify-content:center;">Cerrar sesión de ${this.escAttr(session.role === 'OWNER' ? 'propietario' : 'delegado')}</button>
+        ` : ''}
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span style="font-size:0.6rem;color:var(--md-text-secondary);">Centro Integrado de Pensamiento · C.I.P.</span>
+          <button type="button" class="sub-fn-btn" id="og-close" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    const genKey = async (kind) => {
+      const keyFile = await generateGovernanceKeyFile({ kind });
+      const fname = kind === 'delegate' ? 'joubipick-llave-delegado-PRIVADA.json' : 'joubipick-llave-propietario-PRIVADA.json';
+      this.downloadTextFile(fname, JSON.stringify(keyFile, null, 2));
+      this.ownerGovLastPublic = buildPublicKeyShare(keyFile);
+      this.ownerGovLastPublicKind = kind;
+      this.onShowToast?.(`Llave generada: ${keyFile.keyId}. Guarda el archivo PRIVADO en un lugar seguro.`);
+      this.render();
+    };
+    document.getElementById('og-gen-owner')?.addEventListener('click', (e) => { e.stopPropagation(); genKey('owner'); });
+    document.getElementById('og-gen-delegate')?.addEventListener('click', (e) => { e.stopPropagation(); genKey('delegate'); });
+
+    document.getElementById('og-copy-pub')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard?.writeText(this.ownerGovLastPublic || '');
+        this.onShowToast?.('Llave pública copiada');
+      } catch {
+        document.getElementById('og-pub-text')?.select();
+        this.onShowToast?.('Selecciona y copia el texto de la llave pública');
+      }
+    });
+
+    document.getElementById('og-unlock')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const file = document.getElementById('og-key-file')?.files?.[0];
+      if (!file) {
+        this.onShowToast?.('Selecciona tu archivo de llave (.json)');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        let parsed = null;
+        try { parsed = JSON.parse(String(reader.result || '')); } catch {}
+        const res = await unlockGovernanceWithKeyFile(parsed);
+        if (!res.ok) {
+          this.onShowToast?.(res.error);
+          return;
+        }
+        this.ownerGovLastPublic = null;
+        this.onShowToast?.(`Sesión de gobernanza activa: ${res.role} (${res.keyId})`);
+        this.render();
+      };
+      reader.onerror = () => this.onShowToast?.('No se pudo leer el archivo de llave');
+      reader.readAsText(file);
+    });
+
+    stack.querySelectorAll('[data-og-del-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.ogDelIdx);
+        if (this.ownerGovDraft && Number.isInteger(idx)) {
+          this.ownerGovDraft.delegates.splice(idx, 1);
+          this.render();
+        }
+      });
+    });
+
+    document.getElementById('og-add-delegate')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      let parsed = null;
+      try { parsed = JSON.parse(String(document.getElementById('og-del-pub')?.value || '')); } catch {}
+      const pub = normalizePublicJwk(parsed?.publicKeyJwk || parsed);
+      if (!pub) {
+        this.onShowToast?.('Llave pública inválida (se espera JSON con crv P-256, x, y)');
+        return;
+      }
+      const keyId = await computeKeyId(pub);
+      if ((this.ownerGovDraft?.delegates || []).some((d) => d.keyId === keyId)) {
+        this.onShowToast?.('Ese delegado ya está en la lista');
+        return;
+      }
+      this.ownerGovDraft.delegates.push({
+        label: String(document.getElementById('og-del-label')?.value || 'Delegado').trim().slice(0, 60) || 'Delegado',
+        role: document.getElementById('og-del-role')?.value === 'AUDITOR' ? 'AUDITOR' : 'ADMIN',
+        keyId,
+        publicKeyJwk: pub
+      });
+      this.onShowToast?.('Delegado agregado al borrador. Firma la política para activarlo.');
+      this.render();
+    });
+
+    document.getElementById('og-sign-apply')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const next = {};
+      POLICY_PARAM_SPECS.forEach((spec) => {
+        const el = document.getElementById(`og-p-${spec.key}`);
+        if (!el) return;
+        next[spec.key] = spec.type === 'boolean' ? Boolean(el.checked) : Number(el.value);
+      });
+      next.delegates = this.ownerGovDraft?.delegates || [];
+      if (Number(next.reposeDays) <= Number(next.inactivityDays)) {
+        this.onShowToast?.('Los días de Reposo deben ser mayores que los de Inactivo');
+        return;
+      }
+      if (Number(next.protectedFloorMaxPct) < Number(next.protectedFloorMinPct)) {
+        this.onShowToast?.('El piso protegido máximo debe ser mayor o igual al mínimo');
+        return;
+      }
+      const signed = await signPlatformPolicy(next, { version: getActivePolicy().version + 1 });
+      if (!signed.ok) {
+        this.onShowToast?.(signed.error);
+        return;
+      }
+      const applied = await applySignedPolicy(signed.doc);
+      if (!applied.ok) {
+        this.onShowToast?.(applied.error);
+        return;
+      }
+      this.downloadTextFile('policy.json', buildPolicyDownloadJson(signed.doc));
+      this.ownerGovDraft = null;
+      this.onShowToast?.(`Política v${signed.doc.version} firmada y aplicada. Publica policy.json para todos los usuarios.`);
+      this.render();
+    });
+
+    document.getElementById('og-lock')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      lockGovernanceSession();
+      this.ownerGovDraft = null;
+      this.onShowToast?.('Sesión de gobernanza cerrada');
+      this.render();
+    });
+
+    document.getElementById('og-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
   renderDataGovernanceOverlay() {
     if (!canAccessMasterCounter()) {
       this.close();
@@ -4434,7 +4732,9 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="ad-detail-card">
         <div class="auth-badge" style="background:${isAuditor ? '#F3E8FF' : '#E8F0FE'};color:${isAuditor ? '#4C1D95' : '#041E49'};">
-          <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${isAuditor
+          <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${role === GOVERNANCE_ROLES.OWNER
+            ? `PROPIETARIO · Gobernanza total (${OWNER_EMAIL})`
+            : isAuditor
             ? (canEdit ? 'AUDITOR (Figura Máxima) · Modo Edición' : 'AUDITOR (Figura Máxima) · Modo Lectura')
             : 'ADMINISTRADOR · Contador Maestro y Solicitudes AD'}</span></span>
         </div>
