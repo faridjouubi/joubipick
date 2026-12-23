@@ -8,7 +8,8 @@ import {
   resolveAtlasFrameStyle,
   computeZoomProportionalSpread,
   clusterPointsByScreenGrid,
-  countUniqueGalleries
+  countUniqueGalleries,
+  computePresenceDotRadius
 } from '../domain/atlasPolicy.js';
 
 const KNOWN_HUBS = ATLAS_KNOWN_HUBS;
@@ -158,7 +159,9 @@ export class MapExplorer {
     this.thumbMarkers = [];
     this.ccMarkers = [];
     this.eventMarkers = [];
-    this._gpuListenersAttached = false;
+    this.presencePoints = [];
+    this._dotsRafPending = false;
+    this.dotsCanvas = null;
 
     this.isOpenFlag = false;
     this.mode = 'search'; // 'search' | 'atlas'
@@ -188,6 +191,7 @@ export class MapExplorer {
   buildDom() {
     this.layerEl.innerHTML = `
       <div class="map-canvas-host" id="jp-map-host"></div>
+      <canvas id="jp-atlas-dots-canvas" class="atlas-dots-canvas" aria-hidden="true"></canvas>
 
       <div class="map-top-panel">
         <div class="map-search-box">
@@ -221,6 +225,7 @@ export class MapExplorer {
     `;
 
     this.mapHost = this.layerEl.querySelector('#jp-map-host');
+    this.dotsCanvas = this.layerEl.querySelector('#jp-atlas-dots-canvas');
     this.searchInput = this.layerEl.querySelector('#jp-map-search');
     this.clearInputBtn = this.layerEl.querySelector('#jp-map-clear-input');
     this.suggestionsEl = this.layerEl.querySelector('#jp-map-suggestions');
@@ -329,18 +334,30 @@ export class MapExplorer {
 
       map.on('load', () => {
         this.mapReady = true;
-        this.setupGpuUfLayers();
         this.renderCatalogHubs();
         this.syncGpuUfSource();
+        this.scheduleDrawPresenceDots();
         this.scheduleRenderDomOverlays(0);
       });
 
       map.on('style.load', () => {
         this.mapReady = true;
-        this.setupGpuUfLayers();
         this.renderCatalogHubs();
         this.syncGpuUfSource();
+        this.scheduleDrawPresenceDots();
         this.scheduleRenderDomOverlays(0);
+      });
+
+      map.on('move', () => {
+        if (this.mode === 'atlas') this.scheduleDrawPresenceDots();
+      });
+
+      map.on('zoom', () => {
+        if (this.mode === 'atlas') this.scheduleDrawPresenceDots();
+      });
+
+      map.on('resize', () => {
+        if (this.mode === 'atlas') this.scheduleDrawPresenceDots();
       });
 
       map.on('moveend', () => {
@@ -351,6 +368,13 @@ export class MapExplorer {
         if (this.mode === 'atlas') this.scheduleRenderDomOverlays(50);
       });
 
+      map.on('mousemove', (e) => {
+        if (this.mode === 'atlas' && this.map && this.map.getZoom() < 9.5) {
+          const hit = this.findNearestPresencePoint(e.point, 14);
+          this.map.getCanvas().style.cursor = hit ? 'pointer' : '';
+        }
+      });
+
       map.on('click', async (e) => {
         this.suggestionsEl.style.display = 'none';
         if (this.activeDetail) {
@@ -358,11 +382,12 @@ export class MapExplorer {
           return;
         }
         // Evitar disparar selección de mapa cuando el clic fue sobre un punto UF de presencia
-        if (this.mode === 'atlas' && this.map.getLayer('uf-presence-dots')) {
-          const hits = this.map.queryRenderedFeatures(e.point, {
-            layers: ['uf-presence-dots'].filter((id) => Boolean(this.map.getLayer(id)))
-          });
-          if (hits.length > 0) return;
+        if (this.mode === 'atlas' && this.map && this.map.getZoom() < 9.5) {
+          const hit = this.findNearestPresencePoint(e.point, 16);
+          if (hit) {
+            this.map.easeTo({ center: [hit.lng, hit.lat], zoom: 10.6, duration: 450 });
+            return;
+          }
         }
         const { lat, lng } = e.lngLat;
         this.placeSelectionMarker(lat, lng);
@@ -375,44 +400,6 @@ export class MapExplorer {
     return this.mapInitPromise;
   }
 
-  setupGpuUfLayers() {
-    const map = this.map;
-    if (!map || map.getSource('uf-points')) return;
-
-    map.addSource('uf-points', {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] },
-      cluster: false
-    });
-
-    map.addLayer({
-      id: 'uf-presence-dots',
-      type: 'circle',
-      source: 'uf-points',
-      paint: {
-        'circle-color': ['get', 'frameColor'],
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 1.5, 2.6, 6.5, 3.6, 9.4, 5.0],
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.7, 9.4, 1.2],
-        'circle-stroke-color': '#FFFFFF'
-      }
-    });
-
-    if (!this._gpuListenersAttached) {
-      this._gpuListenersAttached = true;
-      map.on('mouseenter', 'uf-presence-dots', () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', 'uf-presence-dots', () => { map.getCanvas().style.cursor = ''; });
-
-      map.on('click', 'uf-presence-dots', (e) => {
-        const feature = e.features?.[0];
-        if (!feature) return;
-        const coords = feature.geometry?.coordinates;
-        if (coords) {
-          map.easeTo({ center: coords, zoom: 10.6, duration: 450 });
-        }
-      });
-    }
-  }
-
   clearMarkerList(list) {
     while (list.length > 0) {
       const m = list.pop();
@@ -421,13 +408,8 @@ export class MapExplorer {
   }
 
   syncGpuUfSource() {
-    const map = this.map;
-    if (!map || !this.mapReady) return;
-    const source = map.getSource('uf-points');
-    if (!source) return;
-
     const showUf = this.mode === 'atlas' && (this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi');
-    const features = [];
+    const points = [];
     const vaultInstalledMs = getStoredVaultInstalledMs();
 
     if (showUf) {
@@ -439,22 +421,90 @@ export class MapExplorer {
           isSelected: this.focusedItemId === item.id,
           vaultInstalledMs
         });
-        features.push({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [base.lng, base.lat] },
-          properties: {
-            id: item.id,
-            frameColor: style.color
-          }
+        points.push({
+          id: item.id,
+          lng: base.lng,
+          lat: base.lat,
+          color: style.color,
+          priority: style.priority
         });
       }
     }
 
-    source.setData({ type: 'FeatureCollection', features });
-    const showDots = showUf && map.getZoom() < 9.5;
-    if (map.getLayer('uf-presence-dots')) {
-      map.setLayoutProperty('uf-presence-dots', 'visibility', showDots ? 'visible' : 'none');
+    // Ordenar ascendente para pintar encima los marcos de mayor prioridad (Seleccionada, cámara en vivo, EXIF GPS...)
+    points.sort((a, b) => a.priority - b.priority);
+    this.presencePoints = points;
+    this.scheduleDrawPresenceDots();
+  }
+
+  scheduleDrawPresenceDots() {
+    if (this._dotsRafPending) return;
+    this._dotsRafPending = true;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(cb, 16);
+    raf(() => {
+      this._dotsRafPending = false;
+      this.drawPresenceDots();
+    });
+  }
+
+  drawPresenceDots() {
+    const canvas = this.dotsCanvas;
+    const map = this.map;
+    if (!canvas) return;
+    const rect = this.mapHost?.getBoundingClientRect();
+    const cssW = Math.max(0, Math.round(rect?.width || canvas.clientWidth || 0));
+    const cssH = Math.max(0, Math.round(rect?.height || canvas.clientHeight || 0));
+    if (cssW <= 0 || cssH <= 0) return;
+
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi';
+    if (!this.isOpenFlag || this.mode !== 'atlas' || !map || !this.mapReady || !showUf) return;
+    const zoom = map.getZoom();
+    if (zoom >= 9.5 || !this.presencePoints.length) return;
+
+    const { radius, strokeWidth } = computePresenceDotRadius(zoom);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = strokeWidth;
+
+    for (const p of this.presencePoints) {
+      const pt = map.project([p.lng, p.lat]);
+      if (pt.x < -12 || pt.x > cssW + 12 || pt.y < -12 || pt.y > cssH + 12) continue;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  findNearestPresencePoint(point, maxDistPx = 16) {
+    const map = this.map;
+    if (!map || !point || !this.presencePoints.length) return null;
+    let best = null;
+    let bestDist = maxDistPx;
+    // Recorrer de mayor a menor prioridad
+    for (let i = this.presencePoints.length - 1; i >= 0; i--) {
+      const p = this.presencePoints[i];
+      const pt = map.project([p.lng, p.lat]);
+      const d = Math.hypot(pt.x - point.x, pt.y - point.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best;
   }
 
   scheduleRenderDomOverlays(delayMs = 70) {
@@ -518,10 +568,8 @@ export class MapExplorer {
     const isUnfoldMode = showUf && zoom >= 14.2;
     const vaultInstalledMs = getStoredVaultInstalledMs();
 
-    // Niveles 1 y 2 (< 9.5): puntos pequeños de presencia sin números en capa WebGL GPU
-    if (map.getLayer('uf-presence-dots')) {
-      map.setLayoutProperty('uf-presence-dots', 'visibility', isPresenceDots ? 'visible' : 'none');
-    }
+    // Niveles 1 y 2 (< 9.5): puntos pequeños de presencia sin números sobre lienzo 2D DPR-aware
+    this.scheduleDrawPresenceDots();
 
     if (isGalleryTotals || isPhotoTotals || isUnfoldMode) {
       const bounds = map.getBounds();
@@ -1143,6 +1191,10 @@ export class MapExplorer {
     this.isOpenFlag = false;
     this.suggestionsEl.style.display = 'none';
     this.hideAtlasDetail();
+    if (this.dotsCanvas) {
+      const ctx = this.dotsCanvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, this.dotsCanvas.width, this.dotsCanvas.height);
+    }
     this.layerEl.classList.remove('is-active');
     this.layerEl.setAttribute('aria-hidden', 'true');
   }

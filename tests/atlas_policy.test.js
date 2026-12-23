@@ -12,7 +12,8 @@ import {
   computeZoomProportionalSpread,
   clusterPointsByScreenGrid,
   resolveAtlasGalleryKey,
-  countUniqueGalleries
+  countUniqueGalleries,
+  computePresenceDotRadius
 } from '../src/domain/atlasPolicy.js';
 
 test('Atlas: parseValidAtlasCoord rechaza null, vacío, Null Island (0,0) y redondea a 2 decimales', () => {
@@ -208,4 +209,14 @@ test('Atlas: resolveAtlasGalleryKey y countUniqueGalleries deduplican UF por gal
     { id: '7', isUserUpload: false }
   ];
   assert.equal(countUniqueGalleries(items), 4);
+});
+
+test('Atlas: computePresenceDotRadius escala proporcionalmente entre 2.6 y 5.0 px con clamping', () => {
+  assert.deepEqual(computePresenceDotRadius(1.5), { radius: 2.6, strokeWidth: 0.8 });
+  assert.deepEqual(computePresenceDotRadius(0.5), { radius: 2.6, strokeWidth: 0.8 });
+  assert.deepEqual(computePresenceDotRadius(9.4), { radius: 5, strokeWidth: 1.3 });
+  assert.deepEqual(computePresenceDotRadius(12), { radius: 5, strokeWidth: 1.3 });
+  const mid = computePresenceDotRadius(6.5);
+  assert.ok(mid.radius > 2.6 && mid.radius < 5);
+  assert.ok(mid.strokeWidth >= 0.8 && mid.strokeWidth <= 1.3);
 });

@@ -395,3 +395,16 @@ export function countUniqueGalleries(items = []) {
   }
   return keys.size;
 }
+
+/**
+ * Calcula radio y grosor de borde (px CSS) para los puntos diminutos de presencia
+ * (Niveles 1 y 2, zoom < 9.5) sin números, creciendo proporcionalmente al zoom.
+ */
+export function computePresenceDotRadius(zoom) {
+  const z = Number.isFinite(Number(zoom)) ? Number(zoom) : 1.5;
+  const t = Math.min(1, Math.max(0, (z - 1.5) / (9.4 - 1.5)));
+  return {
+    radius: Math.round((2.6 + t * 2.4) * 10) / 10,
+    strokeWidth: Math.round((0.8 + t * 0.5) * 10) / 10
+  };
+}

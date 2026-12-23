@@ -945,8 +945,16 @@
 .map-canvas-host {
   position: absolute;
   inset: 0;
-  z-index: 1;
   background: #E8EEF2;
+}
+
+.atlas-dots-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
 }
 
 #map-layer .maplibregl-map {
@@ -958,6 +966,7 @@
 #map-layer .maplibregl-ctrl-bottom-right {
   bottom: 96px;
   right: 10px;
+  z-index: 10;
 }
 
 #map-layer .maplibregl-ctrl-group {
