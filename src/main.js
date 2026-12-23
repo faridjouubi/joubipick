@@ -199,6 +199,8 @@ import {
   formatDateFilterSummary,
   toLocalDateKey
 } from './domain/dateFilter.js';
+import { evaluateSearchCollectionSuggestion } from './domain/collectionSuggestion.js';
+import { canAccessMasterCounter } from './domain/profileAccess.js';
 import { recordInternalAnalyticsTelemetry } from './services/internalAnalyticsVault.js';
 import { Canvas } from './ui/canvas.js';
 import { ModalManager } from './ui/modals.js';
@@ -233,6 +235,10 @@ const cfExitBtnEl = document.getElementById('cf-exit-btn');
 const mosaicViewPillEl = document.getElementById('mosaic-view-pill');
 const mvpLabelEl = document.getElementById('mvp-label');
 const mvpResetBtnEl = document.getElementById('mvp-reset-btn');
+const collectionSuggestPillEl = document.getElementById('collection-suggest-pill');
+const cspLabelEl = document.getElementById('csp-label');
+const cspActionBtnEl = document.getElementById('csp-action-btn');
+const cspDismissBtnEl = document.getElementById('csp-dismiss-btn');
 const focalObsPillEl = document.getElementById('focal-obs-pill');
 const focalObsTextEl = document.getElementById('focal-obs-text');
 const mapLayerEl = document.getElementById('map-layer');
@@ -337,6 +343,9 @@ let uiComponentsReady = false;
 let collectionBuilderActive = false;
 let collectionSelectedIds = [];
 let focusedCollectionId = null;
+let dismissedSuggestionKey = '';
+let currentCollectionSuggestion = null;
+let pendingSuggestedCollectionTitle = '';
 let currentFocalObsText = '';
 let focalObsIdleHidden = false;
 let focalObsExpanded = false;
@@ -2004,6 +2013,7 @@ const modals = new ModalManager({
   onExitCollectionBuilder: () => {
     collectionBuilderActive = false;
     collectionSelectedIds = [];
+    pendingSuggestedCollectionTitle = '';
     refreshCanvas();
     syncCollectionBuilderUi();
   },
@@ -2011,6 +2021,7 @@ const modals = new ModalManager({
     touchAccountActivity('collections_update');
     collectionBuilderActive = false;
     collectionSelectedIds = [];
+    pendingSuggestedCollectionTitle = '';
     syncBillboardSlides();
     refreshCanvas();
     syncCollectionBuilderUi();
@@ -2748,6 +2759,7 @@ cbCancelBtnEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   collectionBuilderActive = false;
   collectionSelectedIds = [];
+  pendingSuggestedCollectionTitle = '';
   refreshCanvas();
   syncCollectionBuilderUi();
 });
@@ -2761,8 +2773,72 @@ cbPublishBtnEl?.addEventListener('click', (e) => {
     showToast('Selecciona al menos 2 UF vírgenes para crear una colección');
     return;
   }
-  modals.openCollectionCreator(selectedItems);
+  modals.openCollectionCreator(selectedItems, { suggestedTitle: pendingSuggestedCollectionTitle });
 });
+
+cspDismissBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  dismissedSuggestionKey = currentCollectionSuggestion?.key || '';
+  currentCollectionSuggestion = null;
+  collectionSuggestPillEl?.classList.add('is-hidden');
+});
+
+cspActionBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const sug = currentCollectionSuggestion;
+  if (!sug) return;
+  if (sug.mode === 'builder') {
+    collectionBuilderActive = true;
+    collectionSelectedIds = [...sug.preselectedIds];
+    pendingSuggestedCollectionTitle = sug.suggestedTitle || '';
+    onlyCollectionsMode = false;
+    collectionSuggestPillEl?.classList.add('is-hidden');
+    refreshCanvas();
+    syncCollectionBuilderUi();
+    showToast(`Preseleccionadas ${collectionSelectedIds.length} UF · toca cualquiera para agregar o quitar`);
+  } else {
+    modals.open('profileUpgrade');
+    showToast('Las colecciones CP/CC se activan al pasar a perfil PP');
+  }
+});
+
+function syncCollectionSuggestionPill(matchedItems = [], activeCols = null) {
+  if (!collectionSuggestPillEl) return;
+  const hasSearchTerms = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
+  if (
+    collectionBuilderActive ||
+    focusedCollectionId ||
+    mapExplorer.isOpen() ||
+    modals.isOpen() ||
+    !hasSearchTerms
+  ) {
+    currentCollectionSuggestion = null;
+    collectionSuggestPillEl.classList.add('is-hidden');
+    return;
+  }
+  const sug = evaluateSearchCollectionSuggestion({
+    query: textQuery,
+    selectedTerms,
+    matchedItems,
+    activeCollections: activeCols || loadCommercialCollections(),
+    userProfile: modals.userProfile,
+    canCreateDirect: canAccessMasterCounter(),
+    dismissedKey: dismissedSuggestionKey,
+    evaluateEligibility: evaluateCollectionEligibility
+  });
+  if (!sug) {
+    currentCollectionSuggestion = null;
+    collectionSuggestPillEl.classList.add('is-hidden');
+    return;
+  }
+  currentCollectionSuggestion = sug;
+  if (cspLabelEl) cspLabelEl.textContent = sug.labelText;
+  if (cspActionBtnEl) cspActionBtnEl.textContent = sug.actionText;
+  collectionSuggestPillEl.classList.toggle('is-pe-hint', sug.mode === 'upgrade_hint');
+  const viewPillVisible = Boolean(mosaicViewPillEl && !mosaicViewPillEl.classList.contains('is-hidden'));
+  collectionSuggestPillEl.classList.toggle('is-shifted-up', viewPillVisible);
+  collectionSuggestPillEl.classList.remove('is-hidden');
+}
 
 /** Elimina de GP / CP los ids que ya no existen en el catálogo (fotos borradas o lotes reemplazados). */
 function pruneSavedCpIds() {
@@ -2887,6 +2963,7 @@ function refreshCanvas() {
     collectionSelectedCount: collectionSelectedIds.length
   });
   syncAtlasFabVisibility();
+  syncCollectionSuggestionPill(matchedItems, activeCols);
 }
 
 function resetHomeView() {
@@ -2894,6 +2971,9 @@ function resetHomeView() {
   modals.close();
   collectionBuilderActive = false;
   collectionSelectedIds = [];
+  pendingSuggestedCollectionTitle = '';
+  dismissedSuggestionKey = '';
+  currentCollectionSuggestion = null;
   focusedCollectionId = null;
   selectedTerms = [];
   activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);

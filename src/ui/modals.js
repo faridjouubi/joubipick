@@ -304,6 +304,7 @@ export class ModalManager {
     this.activeCollectionId = null;
     this.pendingConfirm = null;
     this.pendingCollectionItems = [];
+    this.pendingCollectionSuggestedTitle = '';
     this.collectionsFilter = 'all';
     this.collectionsVisibleCount = 20;
     this.pickScrollTop = 0;
@@ -461,6 +462,7 @@ export class ModalManager {
     this.btnPick?.classList.toggle('is-open', this.activeOverlay === 'pick');
     if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
     document.getElementById('collection-focus-bar')?.classList.toggle('is-modal-hidden', Boolean(this.activeOverlay));
+    document.getElementById('collection-suggest-pill')?.classList.toggle('is-modal-hidden', Boolean(this.activeOverlay));
     this.onSyncNotifFab?.();
   }
 
@@ -743,8 +745,9 @@ export class ModalManager {
     this.open('collections');
   }
 
-  openCollectionCreator(items = []) {
+  openCollectionCreator(items = [], { suggestedTitle = '' } = {}) {
     this.pendingCollectionItems = Array.isArray(items) ? [...items] : [];
+    this.pendingCollectionSuggestedTitle = String(suggestedTitle || '').trim();
     this.open('collectionCreate');
   }
 
@@ -5648,7 +5651,7 @@ export class ModalManager {
 
     const paint = () => {
       econ = computeCollectionEconomics(items, { licenseType, sponsorOwnerKey: 'self:local', curatorFeePct });
-      const curTitle = stack.querySelector('#cc-title-input')?.value ?? '';
+      const curTitle = stack.querySelector('#cc-title-input')?.value ?? (this.pendingCollectionSuggestedTitle || '');
       const curDesc = stack.querySelector('#cc-desc-input')?.value ?? '';
       const curDays = stack.querySelector('#cc-days-input')?.value ?? String(defaultDays);
       const curValla = stack.querySelector('#cc-valla-chk')?.checked ?? true;
@@ -5798,6 +5801,7 @@ export class ModalManager {
           return;
         }
         this.pendingCollectionItems = [];
+        this.pendingCollectionSuggestedTitle = '';
         this.onCollectionsUpdated?.(created.collection);
         this.onShowToast?.(`${created.collection.kind} ${created.collection.id} publicada · notificaciones enviadas`);
         this.openCollectionDetail(created.collection.id);

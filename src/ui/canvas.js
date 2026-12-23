@@ -757,17 +757,6 @@ export class Canvas {
         continue;
       }
 
-      const isDimmedBySearch = Boolean(
-        this.searchMatchContext?.active &&
-        this.searchMatchContext?.matchedIds?.size > 0 &&
-        !isFocal &&
-        !this.searchMatchContext.matchedIds.has(item.id) &&
-        !cbActive
-      );
-      if (isDimmedBySearch) {
-        ctx.globalAlpha = 0.58;
-      }
-
       // Sombra vectorial ligera (sin shadowBlur CPU) para 60 FPS fluidos en móvil
       ctx.fillStyle = isFocal ? 'rgba(59, 130, 246, 0.28)' : 'rgba(0, 0, 0, 0.45)';
       ctx.beginPath();
