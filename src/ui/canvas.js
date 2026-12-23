@@ -216,21 +216,40 @@ export class Canvas {
   }
 
   getCardBaseDimensions(item) {
-    const rawW = Math.max(1, item.baseW || item.w || 185);
-    const rawH = Math.max(1, item.baseH || item.h || 140);
-    const ratio = rawW / rawH;
-    const normFactor = Math.sqrt((162 * 124) / (rawW * rawH));
-    let w = rawW * normFactor;
-    let h = rawH * normFactor;
-    if (w < 126) {
-      w = 126;
-      h = w / ratio;
+    const url = item?.thumbnailUrl || item?.mediaUrl;
+    const cachedImg = url ? this.imageCache.get(url) : null;
+    const tbW = Number(item?.technicalBreakdown?.width || 0);
+    const tbH = Number(item?.technicalBreakdown?.height || 0);
+    const rawAspect = Number(item?.aspect || 0);
+
+    let ratio = 0;
+    if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0 && cachedImg.naturalHeight > 0) {
+      ratio = cachedImg.naturalWidth / cachedImg.naturalHeight;
+    } else if (tbW > 0 && tbH > 0) {
+      ratio = tbW / tbH;
+    } else if (rawAspect >= 0.15 && rawAspect <= 6) {
+      ratio = rawAspect;
+    } else {
+      const rawW = Math.max(1, Number(item?.baseW || item?.w || 185));
+      const rawH = Math.max(1, Number(item?.baseH || item?.h || 140));
+      ratio = rawW / rawH;
     }
-    if (h < 108) {
-      h = 108;
-      w = h * ratio;
+
+    const clampedRatio = Math.max(0.55, Math.min(1.85, ratio || 1.33));
+    const targetArea = 162 * 124;
+    let w = Math.sqrt(targetArea * clampedRatio);
+    let h = w / clampedRatio;
+
+    if (w < 118) {
+      w = 118;
+      h = w / clampedRatio;
     }
-    return { baseW: Math.min(210, w), baseH: Math.min(185, h) };
+    if (h < 104) {
+      h = 104;
+      w = h * clampedRatio;
+    }
+    const fitScale = Math.min(1, 210 / w, 190 / h);
+    return { baseW: w * fitScale, baseH: h * fitScale };
   }
 
   getVisibleLatticeTiles(cam = this.camera) {
@@ -750,8 +769,27 @@ export class Canvas {
 
       const url = item.thumbnailUrl || item.mediaUrl;
       const img = url ? this.imageCache.get(url) : null;
-      if (img && img.complete && img.naturalWidth > 0) {
-        ctx.drawImage(img, -halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);
+      if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const dstX = -halfW + borderThick;
+        const dstY = -halfH + borderThick;
+        const dstW = w - borderThick * 2;
+        const dstH = h - borderThick * 2;
+        const natW = img.naturalWidth;
+        const natH = img.naturalHeight;
+        const srcAspect = natW / natH;
+        const dstAspect = dstW / Math.max(1, dstH);
+        let sx = 0;
+        let sy = 0;
+        let sw = natW;
+        let sh = natH;
+        if (srcAspect > dstAspect) {
+          sw = natH * dstAspect;
+          sx = (natW - sw) * 0.5;
+        } else if (srcAspect < dstAspect) {
+          sh = natW / dstAspect;
+          sy = (natH - sh) * 0.5;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, dstX, dstY, dstW, dstH);
       } else {
         ctx.fillStyle = '#232730';
         ctx.fillRect(-halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);

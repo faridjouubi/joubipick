@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeValuation } from '../server/economics.js';
+import { IDU } from '../src/domain/idu.js';
 import {
   PORTABLE_FICHA_METADATA_VERSION,
   generateNodeKeyPair,
@@ -104,4 +105,22 @@ test('Fase 2: Ficha portable enriquecida (v2) preserva técnica/IA/fecha y aísl
 
   const signed = await signPortableFicha(ficha, identity);
   assert.equal((await verifyPortableFicha(signed)).valid, true);
+
+  const verticalFicha = buildPortableFicha({
+    id: 'IDU-SHA-0011223344556677',
+    fileHash: 'c'.repeat(64),
+    title: 'Documento vertical',
+    aspect: 0.72,
+    baseW: 122,
+    baseH: 170,
+    technicalBreakdown: { width: 720, height: 1000, megapixels: 0.72 }
+  }, { nodeId: identity.nodeId, version: 1 });
+  assert.equal(verticalFicha.aspect, 0.72);
+  assert.equal(verticalFicha.baseW, 122);
+  assert.equal(verticalFicha.baseH, 170);
+
+  const iduFromTb = new IDU({ id: 'IDU-V-1', technicalBreakdown: { width: 720, height: 1000 } });
+  assert.ok(iduFromTb.baseW < iduFromTb.baseH);
+  const iduFromAspect = new IDU({ id: 'IDU-V-2', aspect: 0.72 });
+  assert.ok(iduFromAspect.baseW < iduFromAspect.baseH);
 });

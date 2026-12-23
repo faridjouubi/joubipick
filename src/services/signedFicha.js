@@ -125,6 +125,8 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
     burstGroupId: item?.burstGroupId || item?.sourceMetadata?.burstGroupId || null,
     title: item?.title || item?.id || 'UF',
     aspect: Number.isFinite(Number(item?.aspect)) ? Number(item.aspect) : null,
+    baseW: Number(item?.baseW) > 0 ? Number(item.baseW) : null,
+    baseH: Number(item?.baseH) > 0 ? Number(item.baseH) : null,
     technicalCapApplied: Boolean(item?.technicalCapApplied),
     technicalBreakdown: item?.technicalBreakdown && typeof item.technicalBreakdown === 'object'
       ? { ...item.technicalBreakdown }

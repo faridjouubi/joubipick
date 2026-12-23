@@ -4207,7 +4207,7 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
           Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
         )
       );
-      for (const item of candidates.slice(0, 25)) {
+      for (const item of candidates.slice(0, 50)) {
         const portable = buildPortableFicha(item, { nodeId: nodeIdentity.nodeId });
         const signed = await signPortableFicha(portable, nodeIdentity);
         const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);

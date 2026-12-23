@@ -93,9 +93,24 @@ export class IDU {
     this.license = data.license || 'Standard CC-BY-NC';
     this.x = data.x || 0;
     this.y = data.y || 0;
-    this.baseW = data.baseW || data.w || 185;
-    this.baseH = data.baseH || data.h || 140;
-    this.aspect = data.aspect || (this.baseW / this.baseH);
+    const tbW = Number(data.technicalBreakdown?.width || 0);
+    const tbH = Number(data.technicalBreakdown?.height || 0);
+    const rawAspect = Number(data.aspect || 0);
+    const explicitW = Number(data.baseW || data.w || 0);
+    const explicitH = Number(data.baseH || data.h || 0);
+    if (explicitW > 0 && explicitH > 0) {
+      this.baseW = explicitW;
+      this.baseH = explicitH;
+      this.aspect = rawAspect > 0 ? rawAspect : (explicitW / explicitH);
+    } else {
+      const derivedRatio = (tbW > 0 && tbH > 0)
+        ? (tbW / tbH)
+        : (rawAspect >= 0.15 && rawAspect <= 6 ? rawAspect : (185 / 140));
+      const baseArea = 185 * 140;
+      this.baseW = Math.round(Math.sqrt(baseArea * derivedRatio));
+      this.baseH = Math.round(this.baseW / derivedRatio);
+      this.aspect = Number(derivedRatio.toFixed(3));
+    }
     this.rot = data.rot ?? 0;
     this.originalidad = data.originalidad ?? 0.5;
     this.clusterKc = data.clusterKc ?? 1;
