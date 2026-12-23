@@ -75,8 +75,15 @@ import {
   buildPolicyDownloadJson,
   normalizePublicJwk,
   computeKeyId,
-  getPolicyParam
+  getPolicyParam,
+  isOwnerSessionActive
 } from '../domain/ownerGovernance.js';
+import {
+  getAccountActivityState,
+  evaluateAccountInactivity,
+  evaluateProfileUpgradeEligibility,
+  ACCOUNT_STATE_LABELS
+} from '../domain/accountLifecycle.js';
 import {
   DIFFUSION_SCOPES,
   getUserDiffusionScope,
@@ -154,6 +161,8 @@ export class ModalManager {
     onSharePonderSlides,
     onShareEqualizer,
     onProfileChange,
+    onDowngradeToPI,
+    onReactivateAccount,
     onShowToast,
     onApproveConsent,
     onExportVaultBackup,
@@ -226,6 +235,8 @@ export class ModalManager {
     this.onSharePonderSlides = onSharePonderSlides;
     this.onShareEqualizer = onShareEqualizer;
     this.onProfileChange = onProfileChange;
+    this.onDowngradeToPI = onDowngradeToPI;
+    this.onReactivateAccount = onReactivateAccount;
     this.onShowToast = onShowToast;
     this.onApproveConsent = onApproveConsent;
     this.onExportVaultBackup = onExportVaultBackup;
@@ -263,6 +274,7 @@ export class ModalManager {
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
     this.catalogKindFilter = 'Todos';
+    this.pendingDowngradeConfirm = false;
     this.notifCenterTab = 'notifs';
     this.adReturnOverlay = null;
     this.adAccessPoints = {
@@ -598,6 +610,16 @@ export class ModalManager {
       upDisplayName: document.getElementById('up-display-name')?.value,
       upContact: document.getElementById('up-contact')?.value,
       upTermsChecked: document.getElementById('up-terms-chk')?.checked !== false,
+      upThresholdMet: (() => {
+        if (this.activeOverlay !== 'profileUpgrade') return true;
+        const targetVal = document.getElementById('up-target-level')?.value || this.profileUpgradeContext?.targetProfile || 'PE';
+        const elig = evaluateProfileUpgradeEligibility({
+          targetProfile: targetVal,
+          validUfCount: Number(this.state.validUserUfCount || 0),
+          bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
+        });
+        return elig.allowed;
+      })(),
       hasUfiSection: Boolean(document.getElementById('ufi-node-url-inp')),
       ufiNodeUrlInput: document.getElementById('ufi-node-url-inp')?.value,
       ufiConnected: Boolean(this.state.ufiGlobalStats?.connected),
@@ -2286,6 +2308,91 @@ export class ModalManager {
               this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Actualización de perfil desde Configuración');
             });
             body.appendChild(upBtn);
+          }
+
+          const actState = this.state.accountActivity || getAccountActivityState();
+          const inactEval = evaluateAccountInactivity(actState.lastActivityAt);
+          const validCount = Number(this.state.validUserUfCount || 0);
+          const nextTier = this.userProfile === 'PI' ? 'PE' : 'PP';
+          const tierElig = evaluateProfileUpgradeEligibility({
+            targetProfile: nextTier,
+            validUfCount: validCount,
+            bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
+          });
+          const statusColor = inactEval.status === 'active'
+            ? '#137333'
+            : (inactEval.status === 'inactive' ? '#B06000' : '#B3261E');
+          const statusBg = inactEval.status === 'active'
+            ? '#E6F4EA'
+            : (inactEval.status === 'inactive' ? '#FEF7E0' : '#FCE8E6');
+          const lastActDate = actState.lastActivityAt
+            ? new Date(actState.lastActivityAt).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', year: 'numeric' })
+            : 'Hoy';
+
+          const lifecycleBox = document.createElement('div');
+          lifecycleBox.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:10px;background:#F1F3F4;border:1px solid #DADCE0;display:flex;flex-direction:column;gap:6px;font-size:0.72rem;color:#202124;';
+          lifecycleBox.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="font-weight:700;">Estado de cuenta</span>
+              <span style="padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.68rem;background:${statusBg};color:${statusColor};">${this.escAttr(ACCOUNT_STATE_LABELS[inactEval.status] || inactEval.label)}</span>
+            </div>
+            <div style="color:#5F6368;font-size:0.69rem;">Última actividad: ${this.escAttr(lastActDate)} · Inactivo a los ${inactEval.inactivityDays} d · En reposo a los ${inactEval.reposeDays} d</div>
+            ${inactEval.status !== 'active' ? `<button type="button" class="sub-fn-btn" id="cfg-reactivate-account-btn" style="justify-content:center;background:#E6F4EA;color:#0D652D;border-color:#137333;">Reactivar cuenta ahora</button>` : ''}
+            <div style="border-top:1px solid #DADCE0;padding-top:6px;display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;justify-content:space-between;font-size:0.69rem;">
+                <span style="font-weight:600;">${this.userProfile === 'PP' ? 'UF válidas en tu galería' : `Progreso hacia ${nextTier}`}</span>
+                <span style="font-weight:700;color:#0B57D0;">${this.userProfile === 'PP' ? `${validCount} UF · Nivel máximo` : `${validCount} / ${tierElig.requiredUfCount} UF válidas`}</span>
+              </div>
+              <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
+                <div style="height:100%;width:${this.userProfile === 'PP' ? 100 : tierElig.progressPct}%;background:${this.userProfile === 'PP' || tierElig.progressPct >= 100 ? '#137333' : '#0B57D0'};"></div>
+              </div>
+            </div>
+          `;
+          body.appendChild(lifecycleBox);
+
+          lifecycleBox.querySelector('#cfg-reactivate-account-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.onReactivateAccount?.();
+            this.render();
+          });
+
+          if (this.userProfile === 'PE' || this.userProfile === 'PP') {
+            if (!this.pendingDowngradeConfirm) {
+              const downBtn = document.createElement('button');
+              downBtn.type = 'button';
+              downBtn.className = 'sub-fn-btn';
+              downBtn.id = 'cfg-downgrade-pi-btn';
+              downBtn.style.cssText = 'margin-top:6px;justify-content:center;color:#8C1D18;border-color:#F2B8B5;background:#FFFFFF;';
+              downBtn.textContent = 'Volver a perfil PI (regreso ordenado)';
+              downBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.pendingDowngradeConfirm = true;
+                this.render();
+              });
+              body.appendChild(downBtn);
+            } else {
+              const confirmBox = document.createElement('div');
+              confirmBox.style.cssText = 'margin-top:6px;padding:8px 10px;border-radius:10px;background:#FCE8E6;border:1px solid #D93025;display:flex;flex-direction:column;gap:6px;font-size:0.70rem;color:#8C1D18;';
+              confirmBox.innerHTML = `
+                <div><strong>Confirmar regreso a PI:</strong> se liberarán tus colecciones CP/CC activas y se pausarán tus concursos/vallas activas. Tu saldo JPK y tus UF locales permanecen intactos.</div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-cancel" style="flex:1;justify-content:center;background:#FFFFFF;color:#202124;">Cancelar</button>
+                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-confirm" style="flex:1;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;">Confirmar regreso a PI</button>
+                </div>
+              `;
+              body.appendChild(confirmBox);
+              confirmBox.querySelector('#cfg-downgrade-cancel')?.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.pendingDowngradeConfirm = false;
+                this.render();
+              });
+              confirmBox.querySelector('#cfg-downgrade-confirm')?.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                this.pendingDowngradeConfirm = false;
+                this.onDowngradeToPI?.();
+                this.render();
+              });
+            }
           }
 
           if (testMode && isProfileTestModeAllowed()) {
@@ -4425,6 +4532,9 @@ export class ModalManager {
     const ctx = this.profileUpgradeContext || { targetProfile: 'PE', reason: '' };
     const verified = getProfileVerificationState();
     const target = ctx.targetProfile === 'PP' ? 'PP' : 'PE';
+    const validUfCount = Number(this.state.validUserUfCount || 0);
+    const bypassThresholds = Boolean(isOwnerSessionActive() || isProfileTestModeEnabled());
+    const initElig = evaluateProfileUpgradeEligibility({ targetProfile: target, validUfCount, bypassThresholds });
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
@@ -4432,6 +4542,21 @@ export class ModalManager {
         <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Verificación de Perfil · ${target === 'PP' ? 'JoubiPick Plus (PP)' : 'JoubiPick Especial (PE)'}</div>
         <div class="auth-title" style="font-size:0.96rem;">Sube a ${target === 'PP' ? 'PP Profesional' : 'PE Verificado'}</div>
         ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>Motivo:</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
+
+        <div class="ad-section" id="up-threshold-section">
+          <div class="ad-section-title">Requisito de UF válidas</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
+            <span id="up-threshold-label">Progreso hacia ${initElig.targetProfile}</span>
+            <strong id="up-threshold-count" style="color:${initElig.allowed ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} UF válidas</strong>
+          </div>
+          <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
+            <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.allowed ? '#137333' : '#0B57D0'};"></div>
+          </div>
+          <div style="font-size:0.69rem;color:var(--md-text-secondary);line-height:1.35;">
+            Solo suman UF propias comercializables con Ω &gt; 0 y OPOND ≤ 0.50; los documentos bloqueados no suman.
+          </div>
+          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.allowed ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount} UF)</button>
+        </div>
 
         <div class="ad-section">
           <div class="ad-section-title">Qué desbloqueas al verificar tu perfil</div>
@@ -4460,13 +4585,44 @@ export class ModalManager {
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="sub-fn-btn" id="up-cancel-btn" style="flex:1;justify-content:center;">Seguir como ${this.userProfile}</button>
-          <button type="button" class="sub-fn-btn primary-md" id="up-confirm-btn" style="flex:1;justify-content:center;">✓ Verificar y activar</button>
+          <button type="button" class="sub-fn-btn primary-md" id="up-confirm-btn" style="flex:1;justify-content:center;" ${initElig.allowed ? '' : 'disabled'}>Verificar y activar</button>
         </div>
       </div>
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    const syncUpgradeThresholdUi = () => {
+      const nextTarget = document.getElementById('up-target-level')?.value || 'PE';
+      const elig = evaluateProfileUpgradeEligibility({ targetProfile: nextTarget, validUfCount, bypassThresholds });
+      const lbl = document.getElementById('up-threshold-label');
+      const cnt = document.getElementById('up-threshold-count');
+      const bar = document.getElementById('up-threshold-bar');
+      const upMoreBtn = document.getElementById('up-upload-more-btn');
+      const confBtn = document.getElementById('up-confirm-btn');
+      if (lbl) lbl.textContent = `Progreso hacia ${elig.targetProfile}`;
+      if (cnt) {
+        cnt.textContent = `${elig.validUfCount} / ${elig.requiredUfCount} UF válidas`;
+        cnt.style.color = elig.allowed ? '#137333' : '#B3261E';
+      }
+      if (bar) {
+        bar.style.width = `${elig.progressPct}%`;
+        bar.style.background = elig.allowed ? '#137333' : '#0B57D0';
+      }
+      if (upMoreBtn) {
+        upMoreBtn.style.display = elig.allowed ? 'none' : 'flex';
+        upMoreBtn.textContent = `Subir fotos (faltan ${elig.missingUfCount} UF)`;
+      }
+      if (confBtn) confBtn.disabled = !elig.allowed;
+      this.applyVisualGuideCue();
+    };
+
+    document.getElementById('up-target-level')?.addEventListener('change', syncUpgradeThresholdUi);
+    document.getElementById('up-upload-more-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      this.onUploadClick?.();
+    });
     document.getElementById('up-display-name')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('up-contact')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('up-terms-chk')?.addEventListener('change', () => this.applyVisualGuideCue());
@@ -4483,7 +4639,13 @@ export class ModalManager {
       const nextLevel = document.getElementById('up-target-level')?.value || 'PE';
       const displayName = document.getElementById('up-display-name')?.value || '';
       const contact = document.getElementById('up-contact')?.value || '';
-      const res = saveProfileVerification({ targetProfile: nextLevel, displayName, contact });
+      const res = saveProfileVerification({
+        targetProfile: nextLevel,
+        displayName,
+        contact,
+        validUfCount,
+        bypassThresholds
+      });
       if (!res.ok) {
         this.onShowToast?.(res.error);
         return;

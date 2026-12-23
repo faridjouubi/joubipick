@@ -83,6 +83,14 @@ import {
   filterExportableUserCollections
 } from './services/collectionsEngine.js';
 import {
+  getAccountActivityState,
+  recordUserActivity,
+  countValidUserUfs,
+  runAccountLifecycleAudit,
+  downgradeProfileToPI,
+  mergeRestoredActivityState
+} from './domain/accountLifecycle.js';
+import {
   getDriveConfig,
   saveDriveConfig,
   isDriveSessionActive,
@@ -1272,9 +1280,11 @@ const modals = new ModalManager({
   onSearchText: (query, { silent = false } = {}) => {
     const rawInput = String(query || '').trim();
     textQuery = rawInput.toLowerCase();
+    if (textQuery) touchAccountActivity('search');
     const res = getFilterResult();
     refreshCanvas();
     syncBillboardSlides();
+    syncAtlasFabVisibility();
     if (res.matchedCount > 0) {
       canvas.focusOn({ x: 0, y: 0 });
     }
@@ -1287,6 +1297,7 @@ const modals = new ModalManager({
         if (!trans || textQuery !== targetQuery) return;
         const res2 = getFilterResult();
         refreshCanvas();
+        syncAtlasFabVisibility();
         if (res2.matchedCount > 0) {
           canvas.focusOn({ x: 0, y: 0 });
         }
@@ -1346,8 +1357,10 @@ const modals = new ModalManager({
   },
   onApplyTags: (terms) => {
     selectedTerms = terms.map((t) => t.toLowerCase());
+    if (selectedTerms.length > 0) touchAccountActivity('tag_filter');
     const res = getFilterResult();
     refreshCanvas();
+    syncAtlasFabVisibility();
     canvas.focusOn({ x: 0, y: 0 });
     saveSessionNow();
     if (selectedTerms.length > 0) {
@@ -1725,6 +1738,7 @@ const modals = new ModalManager({
     if (t) canvas.focusOn(t);
   },
   onBillboardConfigChange: () => {
+    touchAccountActivity('billboard_update');
     syncBillboardSlides();
     syncAtlasFabVisibility();
   },
@@ -1915,8 +1929,31 @@ const modals = new ModalManager({
   onSharePonderSlides: () => openSharePonderSlidesModal(),
   onShareEqualizer: () => openShareEqualizerModal(),
   onProfileChange: () => {
+    touchAccountActivity('profile_change');
+    syncAccountLifecycleToUi();
     saveSessionNow();
     syncAtlasFabVisibility();
+  },
+  onDowngradeToPI: () => {
+    const prev = modals.userProfile;
+    const balanceJpk = Number(modals.state?.commercialState?.balanceJpk ?? modals.commercialState?.balanceJpk ?? 0);
+    const res = downgradeProfileToPI({ currentProfile: prev, balanceJpk });
+    modals.userProfile = 'PI';
+    modals.syncBarStates();
+    syncBillboardSlides();
+    refreshCanvas();
+    syncAccountLifecycleToUi();
+    syncAtlasFabVisibility();
+    saveSessionNow();
+    showToast(
+      `Regreso a PI completado · ${res.releasedCollectionsCount} colecciones liberadas · ${res.pausedCampaignsCount} campañas pausadas · Saldo ${res.preservedBalanceJpk.toFixed(2)} JPK intacto`
+    );
+    return res;
+  },
+  onReactivateAccount: () => {
+    recordUserActivity('manual_reactivation');
+    syncAccountLifecycleToUi();
+    showToast('Cuenta reactivada · Estado: Activo');
   },
   onStartCollectionBuilder: () => {
     focusedCollectionId = null;
@@ -1949,6 +1986,7 @@ const modals = new ModalManager({
     syncCollectionBuilderUi();
   },
   onCollectionsUpdated: () => {
+    touchAccountActivity('collections_update');
     collectionBuilderActive = false;
     collectionSelectedIds = [];
     syncBillboardSlides();
@@ -2303,18 +2341,29 @@ function syncAtlasFabVisibility() {
   }
   if (mosaicViewPillEl) {
     const dateActive = isDateFilterActive(dateFilter);
-    const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive) && !baseBlocked && !focusedCollectionId;
+    const hasSearchFilter = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
+    const matchedNow = getFilterResult().matchedCount;
+    const zeroSearchMatch = hasSearchFilter && matchedNow === 0;
+    const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive || zeroSearchMatch) && !baseBlocked && !focusedCollectionId;
     mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
-    mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery));
-    mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode) && !onlyMyGallery);
-    mosaicViewPillEl.classList.toggle('is-date', Boolean(dateActive) && !onlyMyGallery && !onlyCollectionsMode);
+    mosaicViewPillEl.classList.toggle('is-empty-search', zeroSearchMatch);
+    mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery) && !zeroSearchMatch);
+    mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode) && !onlyMyGallery && !zeroSearchMatch);
+    mosaicViewPillEl.classList.toggle('is-date', Boolean(dateActive) && !onlyMyGallery && !onlyCollectionsMode && !zeroSearchMatch);
     if (showScopePill && mvpLabelEl) {
-      const parts = [];
-      if (onlyMyGallery) parts.push('Mi GP');
-      else if (onlyCollectionsMode) parts.push('Solo CP/CC');
-      if (dateActive) parts.push(formatDateFilterSummary(dateFilter));
-      const matchedNow = getFilterResult().matchedCount;
-      mvpLabelEl.textContent = `${parts.join(' · ')} · ${matchedNow} UF`;
+      if (zeroSearchMatch) {
+        const rawLabel = String(textQuery || selectedTerms.join(' + ')).trim();
+        const shortLabel = rawLabel.length > 24 ? `${rawLabel.slice(0, 23)}…` : rawLabel;
+        mvpLabelEl.textContent = `Sin coincidencias para "${shortLabel}"`;
+        if (mvpResetBtnEl) mvpResetBtnEl.textContent = 'Limpiar';
+      } else {
+        const parts = [];
+        if (onlyMyGallery) parts.push('Mi GP');
+        else if (onlyCollectionsMode) parts.push('Solo CP/CC');
+        if (dateActive) parts.push(formatDateFilterSummary(dateFilter));
+        mvpLabelEl.textContent = `${parts.join(' · ')} · ${matchedNow} UF`;
+        if (mvpResetBtnEl) mvpResetBtnEl.textContent = 'Ver UFI';
+      }
     }
   }
   if (ponderFabStackEl) {
@@ -2851,6 +2900,8 @@ cfExitBtnEl?.addEventListener('click', (e) => {
 });
 mvpResetBtnEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  textQuery = '';
+  selectedTerms = [];
   onlyMyGallery = false;
   onlyCollectionsMode = false;
   dateFilter = { ...DEFAULT_DATE_FILTER };
@@ -3143,9 +3194,13 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   }
 
   if (vaultClearEpoch !== myEpoch) return;
-  if (addedCount > 0) reconcileCollectionsAndGuides();
+  if (addedCount > 0) {
+    touchAccountActivity('upload');
+    reconcileCollectionsAndGuides();
+  }
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
+  syncAccountLifecycleToUi();
   enqueuePendingAiGallery();
   if (addedCount > 0) {
     scheduleContinuitySync();
@@ -3544,6 +3599,20 @@ async function bootstrap() {
   }
 
   reevaluateLegacyItems();
+  const lifecycleAudit = runAccountLifecycleAudit({
+    currentProfile: modals.userProfile,
+    balanceJpk: Number(modals.state?.commercialState?.balanceJpk ?? modals.commercialState?.balanceJpk ?? 0)
+  });
+  syncAccountLifecycleToUi();
+  if (lifecycleAudit?.released) {
+    const r = lifecycleAudit.released;
+    const stLabel = lifecycleAudit.evaluation?.label || 'Inactivo';
+    if (r.releasedCollectionsCount > 0 || r.pausedCampaignsCount > 0) {
+      setTimeout(() => showToast(
+        `Cuenta ${stLabel} (${lifecycleAudit.evaluation.daysInactive} d): ${r.releasedCollectionsCount} colecciones liberadas · ${r.pausedCampaignsCount} campañas pausadas · Saldo ${r.preservedBalanceJpk.toFixed(2)} JPK intacto`
+      ), 1200);
+    }
+  }
   enqueuePendingAiGallery();
   syncBillboardSlides();
   syncGlobalUfiIndex({ silent: true });
@@ -3631,10 +3700,29 @@ function pushLocalContinuityStateToUi() {
   }
 }
 
+let lastActivityWriteMs = 0;
+function touchAccountActivity(action = 'interaction') {
+  const now = Date.now();
+  if (now - lastActivityWriteMs < 60000) return;
+  lastActivityWriteMs = now;
+  recordUserActivity(action, now);
+  modals.setState({ accountActivity: getAccountActivityState(now) });
+}
+
+function syncAccountLifecycleToUi() {
+  modals.setState({
+    validUserUfCount: countValidUserUfs(baseCatalog),
+    accountActivity: getAccountActivityState()
+  });
+}
+
 async function applyRestoredContinuityPayload(payload) {
   let mergeStats = { addedCount: 0, updatedCount: 0, totalAfter: 0 };
   if (Array.isArray(payload?.items) && payload.items.length > 0) {
     mergeStats = await importVaultBackup(payload);
+  }
+  if (payload?.accountActivity) {
+    mergeRestoredActivityState(payload.accountActivity);
   }
 
   if (Array.isArray(payload?.gpIds)) {
@@ -3685,6 +3773,7 @@ async function applyRestoredContinuityPayload(payload) {
 
   canvas.setCameraImmediate({ x: 0, y: 0, zoom: 1.0 });
   refreshCanvas();
+  syncAccountLifecycleToUi();
   saveSessionNow();
   enqueuePendingAiGallery();
   if (getUfiNodeConfig().nodeUrl || serverConnected) {
@@ -3791,7 +3880,8 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
         baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
       ),
       nodeId: nodeIdentity.nodeId,
-      consent: currentConsent
+      consent: currentConsent,
+      accountActivity: getAccountActivityState()
     });
     const dl = downloadContinuityIndexFile(payload);
     saveLocalContinuityConfig({
@@ -3839,7 +3929,8 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
         baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
       ),
       nodeId: nodeIdentity.nodeId,
-      consent: currentConsent
+      consent: currentConsent,
+      accountActivity: getAccountActivityState()
     });
     if (!silent && payload.count === 0 && Number(cfg.lastIndexCount || 0) > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
       const proceedZero = window.confirm(
@@ -4077,7 +4168,8 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
         baseCatalog.filter((it) => it?.isUserUpload).map((it) => it.id)
       ),
       nodeId: nodeIdentity.nodeId,
-      consent: currentConsent
+      consent: currentConsent,
+      accountActivity: getAccountActivityState()
     });
     const idxRes = await syncIndexToDrive({
       accessToken,

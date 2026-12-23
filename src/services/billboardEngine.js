@@ -182,6 +182,9 @@ export function buildContextualBillboardSlides({
 
   for (let i = 0; i < customConfigs.length; i++) {
     const c = customConfigs[i];
+    if (!c || c.paused === true || c.status === 'paused_inactive' || c.status === 'paused_downgrade' || c.status === 'closed') {
+      continue;
+    }
     const rawKind = String(c.kind || 'Comercial');
     const isPaid = rawKind === 'Comercial' || rawKind === 'Promoción' || rawKind === 'Patrocinado';
     const displayKind = isPaid ? 'PATROCINADO' : rawKind;
@@ -538,4 +541,49 @@ export async function downloadShareStoryCardPng({
   a.remove();
   setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
   return true;
+}
+
+/**
+ * Pausa de forma ordenada campañas, concursos y vallas patrocinadas del usuario
+ * ante inactividad (30/90 días) o regreso voluntario a perfil PI.
+ */
+export function pauseSponsoredEventsAndBillboards({ reason = 'inactivity', nowMs = Date.now() } = {}) {
+  let rawList = [];
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const parsed = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+      if (Array.isArray(parsed)) rawList = parsed;
+    }
+  } catch {}
+
+  const nextStatus = reason === 'downgrade_to_pi' ? 'paused_downgrade' : 'paused_inactive';
+  const nowIso = new Date(nowMs).toISOString();
+  const pausedIds = [];
+
+  const updated = rawList.map((cfg, idx) => {
+    if (!cfg || typeof cfg !== 'object') return cfg;
+    if (cfg.isGuideExample || cfg.isExample || cfg.paused === true || cfg.status === 'closed') return cfg;
+    const cid = cfg.id || `cfg_${idx}`;
+    pausedIds.push(cid);
+    return {
+      ...cfg,
+      paused: true,
+      status: nextStatus,
+      pausedAt: nowIso,
+      pauseReason: reason
+    };
+  });
+
+  if (pausedIds.length > 0) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(updated));
+      }
+    } catch {}
+  }
+
+  return {
+    pausedCount: pausedIds.length,
+    pausedIds
+  };
 }

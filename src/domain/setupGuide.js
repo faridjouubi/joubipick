@@ -149,6 +149,9 @@ export function computeActiveGuideCue(ctx = {}) {
 
   // 4. Verificación / Cambio de Perfil PI -> PE -> PP
   if (overlay === 'profileUpgrade') {
+    if (ctx.upThresholdMet === false) {
+      return { targetSelector: '#up-upload-more-btn', tone: 'next', label: 'Subir UF', flow: 'profile' };
+    }
     const nameLen = String(ctx.upDisplayName || '').trim().length;
     const contactLen = String(ctx.upContact || '').trim().length;
     if (nameLen < 2) {

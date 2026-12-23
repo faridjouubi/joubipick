@@ -272,7 +272,8 @@ export function buildCloudIndexPayload({
   gpIds = [],
   collections = [],
   nodeId = '',
-  consent = null
+  consent = null,
+  accountActivity = null
 } = {}) {
   const seenIds = new Set();
   const sanitizedItems = [];
@@ -298,6 +299,7 @@ export function buildCloudIndexPayload({
     count: sanitizedItems.length,
     gpIds: Array.from(new Set(Array.from(gpIds || []).filter(Boolean))),
     collections: Array.isArray(collections) ? collections : [],
+    accountActivity: accountActivity || null,
     items: sanitizedItems
   };
 }

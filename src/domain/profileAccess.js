@@ -9,6 +9,7 @@
  */
 
 import { getGovernanceSession, isGovernanceDevOverrideAllowed } from './ownerGovernance.js';
+import { evaluateProfileUpgradeEligibility } from './accountLifecycle.js';
 
 export const PROFILE_RANK = Object.freeze({ PI: 1, PE: 2, PP: 3 });
 
@@ -242,7 +243,13 @@ export function getProfileVerificationState() {
   return { verifiedLevel: 'PI', displayName: '', contact: '', verifiedAt: null };
 }
 
-export function saveProfileVerification({ targetProfile = 'PE', displayName = '', contact = '' } = {}) {
+export function saveProfileVerification({
+  targetProfile = 'PE',
+  displayName = '',
+  contact = '',
+  validUfCount,
+  bypassThresholds
+} = {}) {
   const level = PROFILE_RANK[targetProfile] ? targetProfile : 'PE';
   const cleanName = String(displayName || '').trim().slice(0, 48);
   const cleanContact = String(contact || '').trim().slice(0, 96);
@@ -251,6 +258,20 @@ export function saveProfileVerification({ targetProfile = 'PE', displayName = ''
   }
   if (!cleanContact || cleanContact.length < 5) {
     return { ok: false, error: 'Ingresa un correo o dirección de billetera USDT/USDC válida.' };
+  }
+  if (validUfCount !== undefined && level !== 'PI') {
+    const elig = evaluateProfileUpgradeEligibility({
+      targetProfile: level,
+      validUfCount,
+      bypassThresholds: Boolean(bypassThresholds || isProfileTestModeEnabled())
+    });
+    if (!elig.allowed) {
+      return {
+        ok: false,
+        error: `Necesitas al menos ${elig.requiredUfCount} UF válidas en tu galería para subir a ${elig.targetProfile} (tienes ${elig.validUfCount}/${elig.requiredUfCount}).`,
+        eligibility: elig
+      };
+    }
   }
   const payload = {
     verifiedLevel: level,

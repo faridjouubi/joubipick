@@ -1145,3 +1145,48 @@ export function filterExportableUserCollections(collections = [], validUserIduId
     return ids.some((id) => userSet.has(id));
   });
 }
+
+/**
+ * Libera de forma ordenada las colecciones CP/CC activas patrocinadas por un usuario
+ * (inactividad 30/90 días o regreso voluntario a perfil PI), liberando sus UF.
+ */
+export function releaseCommercialCollectionsBySponsor({
+  sponsorOwnerKey = 'self:local',
+  reason = 'inactivity',
+  nowMs = Date.now()
+} = {}) {
+  const normSponsor = String(sponsorOwnerKey || 'self:local').trim().toLowerCase();
+  const current = readJsonStorage(COLLECTIONS_STORAGE_KEY, []);
+  const list = Array.isArray(current) ? current : [];
+  const nextStatus = reason === 'downgrade_to_pi' ? 'released_downgrade' : 'released_inactive';
+  const nowIso = new Date(nowMs).toISOString();
+  const releasedIds = [];
+  let freedIduCount = 0;
+
+  const updated = list.map((col) => {
+    if (!col || col.status !== 'active') return col;
+    if (col.isSeedGuide || col.isGuideExample) return col;
+    const colSponsor = String(col.sponsorOwnerKey || 'self:local').trim().toLowerCase();
+    const matchesSponsor = !colSponsor || colSponsor === normSponsor || (normSponsor === 'self:local' && colSponsor === 'self:local');
+    if (!matchesSponsor) return col;
+    releasedIds.push(col.id);
+    freedIduCount += Array.isArray(col.iduIds) ? col.iduIds.length : 0;
+    return {
+      ...col,
+      status: nextStatus,
+      releasedAt: nowIso,
+      releaseReason: reason
+    };
+  });
+
+  if (releasedIds.length > 0) {
+    saveAllCollections(updated);
+    removeBillboardSlidesForCollectionIds(new Set(releasedIds));
+  }
+
+  return {
+    releasedCount: releasedIds.length,
+    freedIduCount,
+    releasedIds
+  };
+}
