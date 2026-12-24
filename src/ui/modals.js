@@ -115,10 +115,18 @@ import {
   buildIndividualLicenseConfirmation
 } from '../domain/purchaseConfirmation.js';
 import {
+  PICK_DIMENSIONS,
+  extractFocalItemTerms,
+  buildPickTermCatalog,
+  filterAndSortPickTerms
+} from '../domain/pickEngine.js';
+import { evaluateSearchCollectionSuggestion } from '../domain/collectionSuggestion.js';
+import {
   COLLECTION_LICENSE_LABELS,
   MAX_THIRD_PARTY_COLLECTION_DAYS,
   MAX_OWN_COLLECTION_DAYS,
   loadCommercialCollections,
+  evaluateCollectionEligibility,
   computeCollectionEconomics,
   computeNextNegotiationAmount,
   createCommercialCollection,
@@ -149,6 +157,8 @@ export class ModalManager {
     onSetDateFilter,
     onOpenCertificate,
     onSelectLicense,
+    onOpenAtlas,
+    onLaunchSuggestedCollection,
     onInspectCenter,
     onInspectCenterAd,
     onAnalyzeItemWithAi,
@@ -223,6 +233,8 @@ export class ModalManager {
     this.onSetDateFilter = onSetDateFilter;
     this.onOpenCertificate = onOpenCertificate;
     this.onSelectLicense = onSelectLicense;
+    this.onOpenAtlas = onOpenAtlas;
+    this.onLaunchSuggestedCollection = onLaunchSuggestedCollection;
     this.onInspectCenter = onInspectCenter;
     this.onInspectCenterAd = onInspectCenterAd;
     this.onAnalyzeItemWithAi = onAnalyzeItemWithAi;
@@ -308,6 +320,10 @@ export class ModalManager {
     this.collectionsFilter = 'all';
     this.collectionsVisibleCount = 20;
     this.pickScrollTop = 0;
+    this.pickSortMode = 'popular';
+    this.pickDimFilter = 'all';
+    this.pickFilterQuery = '';
+    this.pickShowAllPopular = false;
     this.currentCardItem = null;
     this.sharePayload = null;
     this.voiceState = {
@@ -484,6 +500,8 @@ export class ModalManager {
   close() {
     this.stopVoiceCapture();
     this.pickScrollTop = 0;
+    this.pickFilterQuery = '';
+    this.pickShowAllPopular = false;
     this.activeOverlay = null;
     this.adReturnOverlay = null;
     this.expandedBoxId = null;
@@ -2974,46 +2992,40 @@ export class ModalManager {
       ? this.state.matchedItems
       : this.state.allItems;
 
-    // Extraer TODAS las etiquetas presentes en las imágenes del mosaico actual y ordenar A–Z
-    const termCounts = new Map();
-    const seenIds = new Set();
-    for (const it of sourceItems) {
-      const uid = it?.id || it?.iduId;
-      if (uid && seenIds.has(uid)) continue;
-      if (uid) seenIds.add(uid);
+    const isIgnoredTerm = (term) => isNonContentWord(term) || isHashOrGarbageToken(term);
+    const catalog = buildPickTermCatalog({
+      sourceItems,
+      selectedTerms: this.state.selectedTerms,
+      isIgnored: isIgnoredTerm
+    });
 
-      const perItemSeen = new Set();
-      for (const raw of it?.tags || []) {
-        const term = String(typeof raw === 'string' ? raw : raw?.termino || '')
-          .trim()
-          .toLowerCase();
-        if (!term || perItemSeen.has(term)) continue;
-        if (isNonContentWord(term) || isHashOrGarbageToken(term)) continue;
-        perItemSeen.add(term);
-        termCounts.set(term, (termCounts.get(term) || 0) + 1);
-      }
-    }
-
-    for (const sel of this.state.selectedTerms) {
-      const cleanSel = String(sel || '').trim().toLowerCase();
-      if (cleanSel && !termCounts.has(cleanSel)) {
-        termCounts.set(cleanSel, 0);
-      }
-    }
-
-    // Orden estricto: primero palabras alfabéticas A–Z (sin artículos ni conectores) y al final los números
-    const sortedTerms = Array.from(termCounts.entries())
-      .map(([term, count]) => ({ term, count }))
-      .sort((a, b) => {
-        const aNum = /^\d+$/.test(a.term);
-        const bNum = /^\d+$/.test(b.term);
-        if (aNum !== bNum) return aNum ? 1 : -1;
-        if (aNum && bNum) return Number(a.term) - Number(b.term);
-        return a.term.localeCompare(b.term, 'es', { sensitivity: 'base' });
-      });
+    const focalItem = this.state.focalItem || null;
+    const focalThumb = focalItem?.thumbnailUrl || focalItem?.mediaUrl || '';
+    const focalTitle = String(focalItem?.title || focalItem?.id || 'UF en foco').slice(0, 32);
+    const focalTerms = extractFocalItemTerms(focalItem, catalog.termCounts, {
+      isIgnored: isIgnoredTerm,
+      maxTerms: 20
+    });
 
     const activeSelected = Array.from(this.state.selectedTerms);
-    const matchedCount = seenIds.size || sourceItems.length;
+    const hasFilterContext = Boolean(activeSelected.length > 0 || String(this.state.textQuery || '').trim());
+    const colSuggestion = hasFilterContext
+      ? evaluateSearchCollectionSuggestion({
+          query: this.state.textQuery,
+          selectedTerms: activeSelected,
+          matchedItems: sourceItems,
+          activeCollections: loadCommercialCollections(),
+          userProfile: this.userProfile,
+          canCreateDirect: canAccessMasterCounter(),
+          evaluateEligibility: evaluateCollectionEligibility
+        })
+      : null;
+
+    const modeLabelMap = {
+      popular: 'Populares',
+      az: 'A–Z',
+      '5d': '5D'
+    };
 
     const card = document.createElement('div');
     card.className = 'pick-dropdown-card';
@@ -3022,24 +3034,42 @@ export class ModalManager {
     card.innerHTML = `
       <div class="pick-dropdown-head">
         <div class="pick-head-info">
-          <span class="pick-head-title">${sortedTerms.length} etiquetas · A–Z</span>
-          <span class="pick-head-sub">${matchedCount} UF en foco${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
+          <span class="pick-head-title">${catalog.allEntries.length} etiquetas · ${modeLabelMap[this.pickSortMode] || 'Populares'}</span>
+          <span class="pick-head-sub">${catalog.totalUfs} UF en foco${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
         </div>
         <div class="pick-head-actions">
           ${activeSelected.length > 0 ? `<button type="button" class="g1-link-btn" id="btn-pick-reset">Limpiar</button>` : ''}
           <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
         </div>
       </div>
-      <div class="pick-help-guide" style="display:flex;flex-direction:column;gap:4px;">
-        <div>Toca una o varias palabras para filtrar las fotos.</div>
-        <details class="jp-tech-details">
-          <summary>¿Cómo funciona?</summary>
-          <div class="jp-tech-details-body">
-            <div>• <strong>Número a la derecha:</strong> cuántas UF del foco actual contienen esa etiqueta.</div>
-            <div>• <strong>Tocar una o más (✓):</strong> perfila y acota tu búsqueda en vivo sobre el mosaico.</div>
-            <div>• <strong>Listo / Limpiar:</strong> cierra conservando el perfilado o quita los filtros elegidos.</div>
+      ${focalTerms.length > 0 ? `
+        <div class="pick-focal-strip">
+          <div class="pick-focal-head">
+            ${focalThumb ? `<img class="pick-focal-thumb" src="${focalThumb}" alt="${this.escAttr(focalTitle)}" />` : ''}
+            <span>Foto en foco · ${this.escAttr(focalTitle)}</span>
           </div>
-        </details>
+          <div class="pick-focal-chips">
+            ${focalTerms.map(({ term, count }) => {
+              const isAct = this.state.selectedTerms.has(term);
+              return `<button type="button" class="pick-focal-chip${isAct ? ' active' : ''}" data-pick-focal="${this.escAttr(term)}">${this.escAttr(term)} · ${isAct ? '✓' : count}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+      <div class="pick-controls-bar">
+        <div class="pick-mode-tabs" role="tablist" aria-label="Orden de etiquetas">
+          <button type="button" class="pick-mode-tab${this.pickSortMode === 'popular' ? ' active' : ''}" data-pick-mode="popular">Populares</button>
+          <button type="button" class="pick-mode-tab${this.pickSortMode === 'az' ? ' active' : ''}" data-pick-mode="az">A–Z</button>
+          <button type="button" class="pick-mode-tab${this.pickSortMode === '5d' ? ' active' : ''}" data-pick-mode="5d">5D</button>
+        </div>
+        ${this.pickSortMode === '5d' ? `
+          <div class="pick-dim-strip">
+            ${PICK_DIMENSIONS.map((d) => `
+              <button type="button" class="pick-chip${this.pickDimFilter === d.id ? ' active' : ''}" data-pick-dim="${d.id}">${d.label}</button>
+            `).join('')}
+          </div>
+        ` : ''}
+        <input type="search" id="pick-filter-input" class="pick-filter-input" placeholder="Filtrar palabras…" value="${this.escAttr(this.pickFilterQuery)}" autocomplete="off" />
       </div>
       ${activeSelected.length > 0 ? `
         <div class="pick-active-strip" id="pick-active-strip">
@@ -3049,14 +3079,44 @@ export class ModalManager {
         </div>
       ` : ''}
       <div class="pick-terms-scroll" id="pick-terms-scroll"></div>
+      <div class="pick-footer-actions">
+        <button type="button" class="pick-foot-btn is-atlas" id="btn-pick-open-atlas">
+          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver en Atlas</span></span>
+        </button>
+        ${colSuggestion ? `
+          <button type="button" class="pick-foot-btn is-collect${colSuggestion.mode === 'upgrade_hint' ? ' is-pe-hint' : ''}" id="btn-pick-collect">
+            <span class="jp-btn-ic">${this.ic('layers', { size: 13 })}<span>${this.escAttr(colSuggestion.actionText)} (${colSuggestion.totalEligibleCount})</span></span>
+          </button>
+        ` : ''}
+      </div>
     `;
 
     const scrollEl = card.querySelector('#pick-terms-scroll');
-    if (sortedTerms.length === 0) {
-      scrollEl.innerHTML = `<div class="pick-empty-msg">No hay etiquetas disponibles en la vista actual.</div>`;
-    } else {
+    const toggleTermAndRefresh = (term) => {
+      this.pickScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+      if (this.state.selectedTerms.has(term)) this.state.selectedTerms.delete(term);
+      else this.state.selectedTerms.add(term);
+      this.onApplyTags?.(Array.from(this.state.selectedTerms));
+      this.render();
+    };
+
+    const paintTermRows = () => {
+      if (!scrollEl) return;
+      const res = filterAndSortPickTerms(catalog.allEntries, {
+        mode: this.pickSortMode,
+        dimension: this.pickDimFilter,
+        filterText: this.pickFilterQuery,
+        selectedTerms: this.state.selectedTerms,
+        popularLimit: 40,
+        expanded: this.pickShowAllPopular
+      });
+      scrollEl.innerHTML = '';
+      if (res.visible.length === 0) {
+        scrollEl.innerHTML = `<div class="pick-empty-msg">Sin palabras para este filtro.</div>`;
+        return;
+      }
       const frag = document.createDocumentFragment();
-      for (const { term, count } of sortedTerms) {
+      for (const { term, count } of res.visible) {
         const isActive = this.state.selectedTerms.has(term);
         const row = document.createElement('button');
         row.type = 'button';
@@ -3067,16 +3127,26 @@ export class ModalManager {
         `;
         row.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          this.pickScrollTop = scrollEl.scrollTop;
-          if (this.state.selectedTerms.has(term)) this.state.selectedTerms.delete(term);
-          else this.state.selectedTerms.add(term);
-          this.onApplyTags?.(Array.from(this.state.selectedTerms));
-          this.render();
+          toggleTermAndRefresh(term);
         });
         frag.appendChild(row);
       }
+      if (res.truncated) {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'pick-more-btn';
+        moreBtn.textContent = `Ver todas (${res.totalMatching})`;
+        moreBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.pickShowAllPopular = true;
+          paintTermRows();
+        });
+        frag.appendChild(moreBtn);
+      }
       scrollEl.appendChild(frag);
-    }
+    };
+
+    paintTermRows();
 
     stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
@@ -3084,6 +3154,38 @@ export class ModalManager {
     if (scrollEl && this.pickScrollTop > 0) {
       scrollEl.scrollTop = this.pickScrollTop;
     }
+
+    card.querySelector('#pick-filter-input')?.addEventListener('input', (ev) => {
+      this.pickFilterQuery = ev.target.value || '';
+      if (scrollEl) scrollEl.scrollTop = 0;
+      paintTermRows();
+    });
+
+    card.querySelectorAll('[data-pick-mode]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.pickSortMode = btn.dataset.pickMode || 'popular';
+        this.pickScrollTop = 0;
+        this.pickShowAllPopular = false;
+        this.render();
+      });
+    });
+
+    card.querySelectorAll('[data-pick-dim]').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.pickDimFilter = btn.dataset.pickDim || 'all';
+        this.pickScrollTop = 0;
+        this.render();
+      });
+    });
+
+    card.querySelectorAll('[data-pick-focal]').forEach((chip) => {
+      chip.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (chip.dataset.pickFocal) toggleTermAndRefresh(chip.dataset.pickFocal);
+      });
+    });
 
     card.querySelectorAll('[data-pick-toggle]').forEach((chip) => {
       chip.addEventListener('click', (ev) => {
@@ -3096,6 +3198,19 @@ export class ModalManager {
       });
     });
 
+    document.getElementById('btn-pick-open-atlas')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.close();
+      this.onOpenAtlas?.();
+    });
+
+    document.getElementById('btn-pick-collect')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!colSuggestion) return;
+      this.close();
+      this.onLaunchSuggestedCollection?.(colSuggestion);
+    });
+
     document.getElementById('btn-pick-close')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.close();
@@ -3104,6 +3219,7 @@ export class ModalManager {
     document.getElementById('btn-pick-reset')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.pickScrollTop = 0;
+      this.pickFilterQuery = '';
       this.state.selectedTerms.clear();
       this.onApplyTags?.([]);
       this.render();

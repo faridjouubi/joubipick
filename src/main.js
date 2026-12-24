@@ -1388,7 +1388,8 @@ const modals = new ModalManager({
     const res = getFilterResult();
     refreshCanvas();
     syncAtlasFabVisibility();
-    canvas.focusOn({ x: 0, y: 0 });
+    canvas.focusOn({ x: 0, y: 0 }, { zoom: selectedTerms.length > 0 ? 1.35 : 1.0 });
+    modals.setState({ focalItem: canvas.getCenterFocalItem() || res.items?._matchedItems?.[0] || null });
     saveSessionNow();
     if (selectedTerms.length > 0) {
       showToast(
@@ -2071,6 +2072,8 @@ const modals = new ModalManager({
     }
   },
   onShowToast: showToast,
+  onOpenAtlas: () => openAtlasMode(),
+  onLaunchSuggestedCollection: (sug) => launchCollectionSuggestion(sug),
   onSelectLicense: async (item, licenseType) => {
     if (!serverConnected) {
       showToast('Enciende el servidor (npm run server) para cotizar y liquidar licencias reales');
@@ -2411,6 +2414,7 @@ function applyFocalObsText(nextText) {
 }
 
 function handleFocalItemChange(focalItem) {
+  modals.setState({ focalItem: focalItem || canvas.getCenterFocalItem() || lastSelectedMosaicItem || null });
   const nextText = extractFocalAiObservation(focalItem);
   clearTimeout(focalObsDebounceTimer);
   if (!nextText) {
@@ -2783,9 +2787,7 @@ cspDismissBtnEl?.addEventListener('click', (e) => {
   collectionSuggestPillEl?.classList.add('is-hidden');
 });
 
-cspActionBtnEl?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const sug = currentCollectionSuggestion;
+function launchCollectionSuggestion(sug) {
   if (!sug) return;
   if (sug.mode === 'builder') {
     collectionBuilderActive = true;
@@ -2800,6 +2802,11 @@ cspActionBtnEl?.addEventListener('click', (e) => {
     modals.open('profileUpgrade');
     showToast('Las colecciones CP/CC se activan al pasar a perfil PP');
   }
+}
+
+cspActionBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  launchCollectionSuggestion(currentCollectionSuggestion);
 });
 
 function syncCollectionSuggestionPill(matchedItems = [], activeCols = null) {
@@ -3118,6 +3125,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   mapExplorer.close();
+  modals.setState({ focalItem: canvas.getCenterFocalItem() || lastSelectedMosaicItem || null });
   modals.open('pick');
   syncAtlasFabVisibility();
 });
