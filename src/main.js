@@ -1389,7 +1389,7 @@ const modals = new ModalManager({
     refreshCanvas();
     syncAtlasFabVisibility();
     canvas.focusOn({ x: 0, y: 0 }, { zoom: selectedTerms.length > 0 ? 1.35 : 1.0 });
-    modals.setState({ focalItem: canvas.getCenterFocalItem() || res.items?._matchedItems?.[0] || null });
+    modals.setState({ focalItem: canvas.getActiveFocalItem() || res.items?._matchedItems?.[0] || null });
     saveSessionNow();
     if (selectedTerms.length > 0) {
       showToast(
@@ -2414,7 +2414,7 @@ function applyFocalObsText(nextText) {
 }
 
 function handleFocalItemChange(focalItem) {
-  modals.setState({ focalItem: focalItem || canvas.getCenterFocalItem() || lastSelectedMosaicItem || null });
+  modals.setState({ focalItem: focalItem || canvas.getActiveFocalItem() || lastSelectedMosaicItem || null });
   const nextText = extractFocalAiObservation(focalItem);
   clearTimeout(focalObsDebounceTimer);
   if (!nextText) {
@@ -2537,7 +2537,7 @@ function buildLiveAtlasData() {
 }
 
 function openAtlasMode() {
-  const focusedItem = modals.currentCardItem || lastSelectedMosaicItem || canvas.getCenterFocalItem();
+  const focusedItem = modals.currentCardItem || lastSelectedMosaicItem || canvas.getActiveFocalItem();
   modals.close();
   const filterRes = getFilterResult();
   const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
@@ -3125,7 +3125,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   mapExplorer.close();
-  modals.setState({ focalItem: canvas.getCenterFocalItem() || lastSelectedMosaicItem || null });
+  modals.setState({ focalItem: canvas.getActiveFocalItem() || lastSelectedMosaicItem || null });
   modals.open('pick');
   syncAtlasFabVisibility();
 });

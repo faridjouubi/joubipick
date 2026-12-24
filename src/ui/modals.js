@@ -118,7 +118,8 @@ import {
   PICK_DIMENSIONS,
   extractFocalItemTerms,
   buildPickTermCatalog,
-  filterAndSortPickTerms
+  filterAndSortPickTerms,
+  formatHumanFocalLabel
 } from '../domain/pickEngine.js';
 import { evaluateSearchCollectionSuggestion } from '../domain/collectionSuggestion.js';
 import {
@@ -320,7 +321,8 @@ export class ModalManager {
     this.collectionsFilter = 'all';
     this.collectionsVisibleCount = 20;
     this.pickScrollTop = 0;
-    this.pickSortMode = 'popular';
+    this.pickScope = 'focal';
+    this.pickSortMode = 'relevant';
     this.pickDimFilter = 'all';
     this.pickFilterQuery = '';
     this.pickShowAllPopular = false;
@@ -500,6 +502,7 @@ export class ModalManager {
   close() {
     this.stopVoiceCapture();
     this.pickScrollTop = 0;
+    this.pickScope = 'focal';
     this.pickFilterQuery = '';
     this.pickShowAllPopular = false;
     this.activeOverlay = null;
@@ -3001,11 +3004,14 @@ export class ModalManager {
 
     const focalItem = this.state.focalItem || null;
     const focalThumb = focalItem?.thumbnailUrl || focalItem?.mediaUrl || '';
-    const focalTitle = String(focalItem?.title || focalItem?.id || 'UF en foco').slice(0, 32);
     const focalTerms = extractFocalItemTerms(focalItem, catalog.termCounts, {
       isIgnored: isIgnoredTerm,
-      maxTerms: 20
+      maxTerms: 40,
+      totalUfs: catalog.totalUfs,
+      termDims: catalog.termDims
     });
+    const effectiveScope = focalTerms.length === 0 ? 'batch' : (this.pickScope === 'batch' ? 'batch' : 'focal');
+    const humanFocalTitle = formatHumanFocalLabel(focalItem, focalTerms);
 
     const activeSelected = Array.from(this.state.selectedTerms);
     const hasFilterContext = Boolean(activeSelected.length > 0 || String(this.state.textQuery || '').trim());
@@ -3021,11 +3027,9 @@ export class ModalManager {
         })
       : null;
 
-    const modeLabelMap = {
-      popular: 'Populares',
-      az: 'A–Z',
-      '5d': '5D'
-    };
+    const headTitle = effectiveScope === 'focal'
+      ? `${focalTerms.length} palabras · Esta foto`
+      : `Top lote · ${catalog.allEntries.length} palabras`;
 
     const card = document.createElement('div');
     card.className = 'pick-dropdown-card';
@@ -3034,7 +3038,7 @@ export class ModalManager {
     card.innerHTML = `
       <div class="pick-dropdown-head">
         <div class="pick-head-info">
-          <span class="pick-head-title">${catalog.allEntries.length} etiquetas · ${modeLabelMap[this.pickSortMode] || 'Populares'}</span>
+          <span class="pick-head-title">${headTitle}</span>
           <span class="pick-head-sub">${catalog.totalUfs} UF en foco${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
         </div>
         <div class="pick-head-actions">
@@ -3042,33 +3046,35 @@ export class ModalManager {
           <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
         </div>
       </div>
-      ${focalTerms.length > 0 ? `
-        <div class="pick-focal-strip">
-          <div class="pick-focal-head">
-            ${focalThumb ? `<img class="pick-focal-thumb" src="${focalThumb}" alt="${this.escAttr(focalTitle)}" />` : ''}
-            <span>Foto en foco · ${this.escAttr(focalTitle)}</span>
-          </div>
-          <div class="pick-focal-chips">
-            ${focalTerms.map(({ term, count }) => {
-              const isAct = this.state.selectedTerms.has(term);
-              return `<button type="button" class="pick-focal-chip${isAct ? ' active' : ''}" data-pick-focal="${this.escAttr(term)}">${this.escAttr(term)} · ${isAct ? '✓' : count}</button>`;
-            }).join('')}
+      ${effectiveScope === 'focal' && focalItem ? `
+        <div class="pick-focal-banner">
+          ${focalThumb ? `<img class="pick-focal-thumb" src="${focalThumb}" alt="${this.escAttr(humanFocalTitle)}" />` : ''}
+          <div class="pick-focal-meta">
+            <span class="pick-focal-title">${this.escAttr(humanFocalTitle)}</span>
+            <span class="pick-focal-sub">Toca palabras de esta foto para encontrar afines</span>
           </div>
         </div>
       ` : ''}
       <div class="pick-controls-bar">
-        <div class="pick-mode-tabs" role="tablist" aria-label="Orden de etiquetas">
-          <button type="button" class="pick-mode-tab${this.pickSortMode === 'popular' ? ' active' : ''}" data-pick-mode="popular">Populares</button>
-          <button type="button" class="pick-mode-tab${this.pickSortMode === 'az' ? ' active' : ''}" data-pick-mode="az">A–Z</button>
-          <button type="button" class="pick-mode-tab${this.pickSortMode === '5d' ? ' active' : ''}" data-pick-mode="5d">5D</button>
-        </div>
-        ${this.pickSortMode === '5d' ? `
-          <div class="pick-dim-strip">
-            ${PICK_DIMENSIONS.map((d) => `
-              <button type="button" class="pick-chip${this.pickDimFilter === d.id ? ' active' : ''}" data-pick-dim="${d.id}">${d.label}</button>
-            `).join('')}
+        ${effectiveScope === 'focal' ? `
+          <div class="pick-mode-tabs" role="tablist" aria-label="Orden de etiquetas">
+            <button type="button" class="pick-mode-tab${this.pickSortMode === 'relevant' ? ' active' : ''}" data-pick-mode="relevant">Relevantes</button>
+            <button type="button" class="pick-mode-tab${this.pickSortMode === 'az' ? ' active' : ''}" data-pick-mode="az">A–Z</button>
+            <button type="button" class="pick-mode-tab${this.pickSortMode === '5d' ? ' active' : ''}" data-pick-mode="5d">5D</button>
           </div>
-        ` : ''}
+          ${this.pickSortMode === '5d' ? `
+            <div class="pick-dim-strip">
+              ${PICK_DIMENSIONS.map((d) => `
+                <button type="button" class="pick-chip${this.pickDimFilter === d.id ? ' active' : ''}" data-pick-dim="${d.id}">${d.label}</button>
+              `).join('')}
+            </div>
+          ` : ''}
+        ` : `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="font-size:0.69rem;font-weight:700;color:var(--md-text-secondary);">Top 40 del lote (${catalog.totalUfs} UF)</span>
+            ${focalTerms.length > 0 ? '<button type="button" class="g1-link-btn" id="btn-pick-back-focal">← Solo esta foto</button>' : ''}
+          </div>
+        `}
         <input type="search" id="pick-filter-input" class="pick-filter-input" placeholder="Filtrar palabras…" value="${this.escAttr(this.pickFilterQuery)}" autocomplete="off" />
       </div>
       ${activeSelected.length > 0 ? `
@@ -3102,13 +3108,16 @@ export class ModalManager {
 
     const paintTermRows = () => {
       if (!scrollEl) return;
-      const res = filterAndSortPickTerms(catalog.allEntries, {
-        mode: this.pickSortMode,
+      const sourceList = effectiveScope === 'focal' ? focalTerms : catalog.allEntries;
+      const mode = effectiveScope === 'focal' ? this.pickSortMode : 'popular';
+      const res = filterAndSortPickTerms(sourceList, {
+        mode,
         dimension: this.pickDimFilter,
         filterText: this.pickFilterQuery,
         selectedTerms: this.state.selectedTerms,
         popularLimit: 40,
-        expanded: this.pickShowAllPopular
+        expanded: this.pickShowAllPopular,
+        totalUfs: catalog.totalUfs
       });
       scrollEl.innerHTML = '';
       if (res.visible.length === 0) {
@@ -3131,7 +3140,20 @@ export class ModalManager {
         });
         frag.appendChild(row);
       }
-      if (res.truncated) {
+      if (effectiveScope === 'focal' && !this.pickFilterQuery && catalog.allEntries.length > focalTerms.length) {
+        const batchBtn = document.createElement('button');
+        batchBtn.type = 'button';
+        batchBtn.className = 'pick-more-btn';
+        batchBtn.textContent = `Ver Top 40 del lote (${catalog.totalUfs} UF)`;
+        batchBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.pickScope = 'batch';
+          this.pickScrollTop = 0;
+          this.pickShowAllPopular = false;
+          this.render();
+        });
+        frag.appendChild(batchBtn);
+      } else if (effectiveScope === 'batch' && res.truncated) {
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'pick-more-btn';
@@ -3164,7 +3186,7 @@ export class ModalManager {
     card.querySelectorAll('[data-pick-mode]').forEach((btn) => {
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        this.pickSortMode = btn.dataset.pickMode || 'popular';
+        this.pickSortMode = btn.dataset.pickMode || 'relevant';
         this.pickScrollTop = 0;
         this.pickShowAllPopular = false;
         this.render();
@@ -3180,11 +3202,12 @@ export class ModalManager {
       });
     });
 
-    card.querySelectorAll('[data-pick-focal]').forEach((chip) => {
-      chip.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (chip.dataset.pickFocal) toggleTermAndRefresh(chip.dataset.pickFocal);
-      });
+    document.getElementById('btn-pick-back-focal')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.pickScope = 'focal';
+      this.pickScrollTop = 0;
+      this.pickFilterQuery = '';
+      this.render();
     });
 
     card.querySelectorAll('[data-pick-toggle]').forEach((chip) => {

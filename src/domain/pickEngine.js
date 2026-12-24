@@ -1,8 +1,9 @@
 /**
- * Motor puro para `⌖ pick` (Fase 1 v30):
- * - Fila superior "Foto en foco" (palabras exactas de la UF central + su frecuencia en el foco/UFI).
- * - Selector rápido: Populares (defecto, Top 40 expandible) | A–Z | 5D (por dimensión POND).
- * - Filtro instantáneo de palabras sin distinción de acentos ni mayúsculas.
+ * Motor puro para `⌖ pick` (Variante A · v31):
+ * - Muestra únicamente las palabras exactas de la foto en el Foco Central por defecto.
+ * - Orden por especificidad (`relevant`): envía al final palabras comodín o presentes en ≥ 85% del lote.
+ * - Nombre humano legible cuando el archivo tiene timestamp/código técnico.
+ * - Respaldo discreto `Top 40 del lote` y soporte 5D + filtro instantáneo sin acentos.
  */
 
 export const PICK_DIMENSIONS = [
@@ -15,6 +16,13 @@ export const PICK_DIMENSIONS = [
 ];
 
 const VALID_DIM_IDS = new Set(['social', 'artistico', 'funcional', 'economico', 'cultural']);
+
+const GENERIC_FILLER_TERMS = new Set([
+  'fotografia', 'foto', 'imagen', 'imagenes', 'captura', 'escena', 'vista',
+  'detalle', 'fondo', 'general', 'elemento', 'objeto', 'primer', 'plano'
+]);
+
+const TECHNICAL_TITLE_RE = /^(\d{7,}|img[-_\s]|dsc[-_\s]|pxl[-_\s]|vid[-_\s]|wa\d+|whatsapp\s+image|screenshot|captura|p\d{5,}|copilot_|idu-)/i;
 
 export function normalizePickText(raw) {
   return String(raw || '')
@@ -32,6 +40,78 @@ function addDimIfValid(dimMap, term, dimId) {
     dimMap.set(term, set);
   }
   set.add(dimId);
+}
+
+export function isGenericPickTerm(term, count = 0, totalUfs = 0) {
+  const norm = normalizePickText(term);
+  if (!norm) return true;
+  if (GENERIC_FILLER_TERMS.has(norm)) return true;
+  const tot = Number(totalUfs) || 0;
+  const c = Number(count) || 0;
+  if (tot >= 4 && c >= Math.ceil(tot * 0.85)) return true;
+  return false;
+}
+
+export function computeSpecificityScore(entry, totalUfs = 0) {
+  const count = Number(entry?.count) || 0;
+  const isGen = entry?.isGeneric !== undefined
+    ? Boolean(entry.isGeneric)
+    : isGenericPickTerm(entry?.term, count, totalUfs);
+  if (isGen) return -1000 + count;
+  if (count >= 2) {
+    const ratio = totalUfs > 0 ? count / totalUfs : 0.35;
+    const ideal = Math.max(0.12, 1 - Math.abs(ratio - 0.35));
+    return 100 + ideal * 50 + Math.min(count, 30) * 0.4;
+  }
+  return 10;
+}
+
+function trimCleanly(text, maxLen = 34) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= 12 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[,.;:]+$/, '').trim()}…`;
+}
+
+function capitalizeFirst(text) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export function formatHumanFocalLabel(item, focalEntries = []) {
+  if (!item || typeof item !== 'object') return 'Foto en foco';
+  const rawTitle = String(item.title || '').trim();
+  if (rawTitle && !TECHNICAL_TITLE_RE.test(rawTitle)) {
+    return trimCleanly(rawTitle, 34);
+  }
+  const desc = String(item.sourceMetadata?.aiDescription || '').trim();
+  if (desc) {
+    const stripped = desc
+      .replace(/^(primer plano de (un|una|los|las)?|fotograf[ií]a de (un|una|los|las)?|foto de (un|una|los|las)?|imagen de (un|una|los|las)?|vista de (un|una|los|las)?)\s+/i, '')
+      .trim();
+    if (stripped.length >= 3) {
+      return trimCleanly(capitalizeFirst(stripped), 34);
+    }
+  }
+  const distinct = (Array.isArray(focalEntries) ? focalEntries : [])
+    .filter((e) => e?.term && !e.isGeneric)
+    .slice(0, 2)
+    .map((e) => capitalizeFirst(e.term));
+  if (distinct.length > 0) {
+    return trimCleanly(distinct.join(' · '), 34);
+  }
+  return 'Foto en foco';
+}
+
+function compareAlphaEs(a, b) {
+  const aNum = /^\d+$/.test(a.term);
+  const bNum = /^\d+$/.test(b.term);
+  if (aNum !== bNum) return aNum ? 1 : -1;
+  if (aNum && bNum) return Number(a.term) - Number(b.term);
+  return a.term.localeCompare(b.term, 'es', { sensitivity: 'base' });
 }
 
 /**
@@ -94,14 +174,16 @@ export function buildPickTermCatalog({
     }
   }
 
+  const totalUfs = seenIds.size || (Array.isArray(sourceItems) ? sourceItems.length : 0);
   const allEntries = Array.from(termCounts.entries()).map(([term, count]) => ({
     term,
     count,
-    dims: termDims.has(term) ? Array.from(termDims.get(term)) : []
+    dims: termDims.has(term) ? Array.from(termDims.get(term)) : [],
+    isGeneric: isGenericPickTerm(term, count, totalUfs)
   }));
 
   return {
-    totalUfs: seenIds.size || (Array.isArray(sourceItems) ? sourceItems.length : 0),
+    totalUfs,
     termCounts,
     termDims,
     allEntries
@@ -110,63 +192,86 @@ export function buildPickTermCatalog({
 
 /**
  * Extrae únicamente las etiquetas limpias de la foto en el Foco Central,
- * anotadas con su conteo real dentro del conjunto visible/UFI.
+ * ordenadas por especificidad (rasgos que discriminan primero; comodines y ≥85% al final).
  */
 export function extractFocalItemTerms(
   focalItem,
   globalTermCounts = new Map(),
-  { isIgnored = () => false, maxTerms = 24 } = {}
+  { isIgnored = () => false, maxTerms = 40, totalUfs = 0, termDims = null } = {}
 ) {
   if (!focalItem || typeof focalItem !== 'object') return [];
   const seen = new Set();
+  const localDims = new Map();
   const collected = [];
 
-  const pushTerm = (raw) => {
+  const macro = focalItem.geografia?.macro || {};
+  const geoTerms = new Set(
+    [macro.ciudad, macro.region, macro.pais]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const pushTerm = (raw, explicitDim = '') => {
     const term = String(typeof raw === 'string' ? raw : raw?.termino || '').trim().toLowerCase();
-    if (!term || seen.has(term) || isIgnored(term)) return;
+    if (!term || isIgnored(term)) return;
+    if (explicitDim && VALID_DIM_IDS.has(explicitDim)) addDimIfValid(localDims, term, explicitDim);
+    if (geoTerms.has(term)) addDimIfValid(localDims, term, 'cultural');
+    if (seen.has(term)) return;
     seen.add(term);
     const count = Math.max(1, Number(globalTermCounts?.get?.(term) || 1));
     collected.push({ term, count });
   };
 
+  const byDim = focalItem.atomicTagsByDimension || {};
+  for (const [rawDim, list] of Object.entries(byDim)) {
+    const dimId = String(rawDim || '').toLowerCase();
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) pushTerm(raw, dimId);
+  }
   for (const raw of (Array.isArray(focalItem.tags) ? focalItem.tags : [])) {
     pushTerm(raw);
   }
-  const byDim = focalItem.atomicTagsByDimension || {};
-  for (const list of Object.values(byDim)) {
-    if (!Array.isArray(list)) continue;
-    for (const raw of list) pushTerm(raw);
-  }
 
-  collected.sort((a, b) => {
-    if (b.count !== a.count) return b.count - a.count;
-    return a.term.localeCompare(b.term, 'es', { sensitivity: 'base' });
+  const enriched = collected.map((entry) => {
+    const dimsSet = new Set();
+    if (localDims.has(entry.term)) {
+      for (const d of localDims.get(entry.term)) dimsSet.add(d);
+    }
+    if (termDims?.has?.(entry.term)) {
+      for (const d of termDims.get(entry.term)) dimsSet.add(d);
+    }
+    return {
+      term: entry.term,
+      count: entry.count,
+      dims: Array.from(dimsSet),
+      isGeneric: isGenericPickTerm(entry.term, entry.count, totalUfs)
+    };
   });
 
-  return collected.slice(0, Math.max(1, Number(maxTerms) || 24));
-}
+  enriched.sort((a, b) => {
+    const sa = computeSpecificityScore(a, totalUfs);
+    const sb = computeSpecificityScore(b, totalUfs);
+    if (sb !== sa) return sb - sa;
+    return compareAlphaEs(a, b);
+  });
 
-function compareAlphaEs(a, b) {
-  const aNum = /^\d+$/.test(a.term);
-  const bNum = /^\d+$/.test(b.term);
-  if (aNum !== bNum) return aNum ? 1 : -1;
-  if (aNum && bNum) return Number(a.term) - Number(b.term);
-  return a.term.localeCompare(b.term, 'es', { sensitivity: 'base' });
+  return enriched.slice(0, Math.max(1, Number(maxTerms) || 40));
 }
 
 /**
- * Filtra y ordena la lista de etiquetas según modo (`popular` | `az` | `5d`),
+ * Filtra y ordena la lista de etiquetas según modo (`relevant` | `popular` | `az` | `5d`),
  * dimensión 5D y texto de filtro instantáneo.
  */
 export function filterAndSortPickTerms(
   entries = [],
   {
-    mode = 'popular',
+    mode = 'relevant',
     dimension = 'all',
     filterText = '',
     selectedTerms = new Set(),
     popularLimit = 40,
-    expanded = false
+    expanded = false,
+    totalUfs = 0
   } = {}
 ) {
   const q = normalizePickText(filterText);
@@ -184,7 +289,16 @@ export function filterAndSortPickTerms(
 
   const sorted = [...filtered].sort((a, b) => {
     if (mode === 'az') return compareAlphaEs(a, b);
-    if (b.count !== a.count) return b.count - a.count;
+    if (mode === 'popular') {
+      const ag = a?.isGeneric !== undefined ? Boolean(a.isGeneric) : isGenericPickTerm(a.term, a.count, totalUfs);
+      const bg = b?.isGeneric !== undefined ? Boolean(b.isGeneric) : isGenericPickTerm(b.term, b.count, totalUfs);
+      if (ag !== bg) return ag ? 1 : -1;
+      if (b.count !== a.count) return b.count - a.count;
+      return compareAlphaEs(a, b);
+    }
+    const sa = computeSpecificityScore(a, totalUfs);
+    const sb = computeSpecificityScore(b, totalUfs);
+    if (sb !== sa) return sb - sa;
     return compareAlphaEs(a, b);
   });
 

@@ -25,6 +25,7 @@ export class Canvas {
     this.onFocalItemChange = onFocalItemChange;
     this.onMosaicActivity = onMosaicActivity;
     this._lastFocalKey = '';
+    this.lastFocalItem = null;
     this._wasMoving = false;
 
     this.canvas = document.createElement('canvas');
@@ -337,6 +338,10 @@ export class Canvas {
       w: baseW * scale,
       h: baseH * scale
     };
+  }
+
+  getActiveFocalItem() {
+    return this.lastFocalItem || this.getCenterFocalItem();
   }
 
   getCenterFocalItem() {
@@ -661,6 +666,7 @@ export class Canvas {
       }
     }
 
+    this.lastFocalItem = focalItem || null;
     const nextFocalKey = focalItem
       ? `${focalItem.id}|${String(focalItem.sourceMetadata?.aiDescription || '').trim()}`
       : '';
