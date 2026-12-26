@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPwaPlatform, resolveInstallActionState } from '../src/domain/pwaInstall.js';
+import { detectPwaPlatform, resolveInstallActionState, resolveInstallFabLayout } from '../src/domain/pwaInstall.js';
 
 test('detectPwaPlatform detects iPhone, iPadOS desktop UA, Android, Desktop and installed states', () => {
   const iphone = detectPwaPlatform({
@@ -92,4 +92,32 @@ test('resolveInstallActionState handles installed, native prompt, iOS guide and 
   assert.equal(desktopFallback.mode, 'browser_menu_guide');
   assert.match(desktopFallback.subtitle, /Instalar JoubiPick/i);
   assert.ok(Array.isArray(desktopFallback.instructions) && desktopFallback.instructions.length === 3);
+  assert.equal(desktopFallback.androidTip, null);
+  assert.match(androidFallback.androidTip || '', /App de inicio/i);
+});
+
+test('resolveInstallFabLayout positions breathing install FAB and hides when installed or blocked', () => {
+  const promptState = resolveInstallActionState({ hasDeferredPrompt: true, isAndroid: true });
+  const installedState = resolveInstallActionState({ isInstalled: true });
+
+  assert.deepEqual(
+    resolveInstallFabLayout({ installState: installedState, hideTopFabs: false, modalOpen: false, notifFabVisible: false }),
+    { visible: false, useTopSlot: true, title: 'Acceso directo activo' }
+  );
+  assert.equal(
+    resolveInstallFabLayout({ installState: promptState, hideTopFabs: true, modalOpen: false, notifFabVisible: false }).visible,
+    false
+  );
+  assert.equal(
+    resolveInstallFabLayout({ installState: promptState, hideTopFabs: false, modalOpen: true, notifFabVisible: false }).visible,
+    false
+  );
+  assert.deepEqual(
+    resolveInstallFabLayout({ installState: promptState, hideTopFabs: false, modalOpen: false, notifFabVisible: true }),
+    { visible: true, useTopSlot: false, title: 'Instalar acceso directo en pantalla (1 toque)' }
+  );
+  assert.deepEqual(
+    resolveInstallFabLayout({ installState: promptState, hideTopFabs: false, modalOpen: false, notifFabVisible: false }),
+    { visible: true, useTopSlot: true, title: 'Instalar acceso directo en pantalla (1 toque)' }
+  );
 });

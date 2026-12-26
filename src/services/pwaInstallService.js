@@ -26,14 +26,21 @@ export function initPwaInstallMonitor({ isNative = false } = {}) {
   if (typeof window === 'undefined' || initialized) return;
   initialized = true;
 
+  if (window.__jpDeferredInstallPrompt && !deferredPrompt) {
+    deferredPrompt = window.__jpDeferredInstallPrompt;
+    window.__jpDeferredInstallPrompt = null;
+  }
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    window.__jpDeferredInstallPrompt = null;
     notifyListeners();
   });
 
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
+    window.__jpDeferredInstallPrompt = null;
     installedViaEvent = true;
     notifyListeners();
   });

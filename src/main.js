@@ -201,6 +201,7 @@ import {
 } from './domain/dateFilter.js';
 import { evaluateSearchCollectionSuggestion } from './domain/collectionSuggestion.js';
 import { resolveTopBackAction } from './domain/navHistory.js';
+import { resolveInstallFabLayout } from './domain/pwaInstall.js';
 import {
   initPwaInstallMonitor,
   getPwaInstallState,
@@ -229,6 +230,7 @@ const shareAppFabEl = document.getElementById('share-app-fab');
 const ponderFabStackEl = document.getElementById('ponder-fab-stack');
 const notifFabEl = document.getElementById('notif-fab');
 const notifFabBadgeEl = document.getElementById('notif-fab-badge');
+const installFabEl = document.getElementById('install-fab');
 const collectionsFabEl = document.getElementById('collections-fab');
 const collectionsFabBadgeEl = document.getElementById('collections-fab-badge');
 const collectionBuilderBarEl = document.getElementById('collection-builder-bar');
@@ -2519,6 +2521,7 @@ function syncAtlasFabVisibility() {
       btn.setAttribute('aria-pressed', String(isOn));
     });
   }
+  let showNotifFab = false;
   if (notifFabEl) {
     const userUploadCount = baseCatalog.filter(
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
@@ -2530,7 +2533,7 @@ function syncAtlasFabVisibility() {
       ufiGlobalStats,
       defaultAtlasEvents: [...globalUfiEvents, ...atlasEvents]
     });
-    const showNotifFab = !hideTopFabs && feed.totalUnread > 0;
+    showNotifFab = !hideTopFabs && feed.totalUnread > 0;
     notifFabEl.classList.toggle('is-hidden', !showNotifFab);
     if (notifFabBadgeEl) {
       if (feed.totalUnread > 0) {
@@ -2540,6 +2543,18 @@ function syncAtlasFabVisibility() {
         notifFabBadgeEl.style.display = 'none';
       }
     }
+  }
+  if (installFabEl) {
+    const fabLayout = resolveInstallFabLayout({
+      installState: getPwaInstallState(),
+      hideTopFabs,
+      modalOpen: modals.isOpen(),
+      notifFabVisible: showNotifFab
+    });
+    installFabEl.classList.toggle('is-hidden', !fabLayout.visible);
+    installFabEl.classList.toggle('is-top-slot', fabLayout.useTopSlot);
+    installFabEl.setAttribute('title', fabLayout.title);
+    installFabEl.setAttribute('aria-label', fabLayout.title);
   }
   syncCameraFabPosition();
   syncFocalObsPillVisibility();
@@ -3150,6 +3165,27 @@ notifFabEl?.addEventListener('click', (e) => {
   else modals.open('notifCenter');
   syncAtlasFabVisibility();
 });
+installFabEl?.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  atlasReturnState = null;
+  mapExplorer.close();
+  const st = getPwaInstallState();
+  if (st.mode === 'native_prompt') {
+    const res = await triggerPwaInstallPrompt();
+    const nextSt = getPwaInstallState();
+    modals.setState({ pwaInstall: nextSt });
+    syncAtlasFabVisibility();
+    if (res.outcome === 'accepted') {
+      showToast('Acceso directo de JoubiPick creado en tu pantalla');
+    } else if (res.outcome === 'dismissed') {
+      showToast('Cuando quieras, toca el botón azul de la derecha para crear el acceso');
+    }
+    return;
+  }
+  modals.setState({ pwaInstall: st });
+  modals.open('installGuide');
+  syncAtlasFabVisibility();
+});
 collectionsFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
   atlasReturnState = null;
@@ -3752,7 +3788,12 @@ async function bootstrap() {
   modals.setState({ pwaInstall: getPwaInstallState() });
   subscribePwaInstallState((st) => {
     modals.setState({ pwaInstall: st });
-    if (modals.activeOverlay === 'menu' || modals.activeOverlay === 'menuBottom') {
+    syncAtlasFabVisibility();
+    if (
+      modals.activeOverlay === 'menu' ||
+      modals.activeOverlay === 'menuBottom' ||
+      modals.activeOverlay === 'installGuide'
+    ) {
       modals.render();
     }
   });

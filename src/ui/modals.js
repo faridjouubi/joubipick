@@ -698,6 +698,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
     else if (this.activeOverlay === 'certificate') this.renderCertificateOverlay();
     else if (this.activeOverlay === 'ownerGovernance') this.renderOwnerGovernanceOverlay();
+    else if (this.activeOverlay === 'installGuide') this.renderInstallGuideOverlay();
     this.applyVisualGuideCue();
   }
 
@@ -2365,6 +2366,85 @@ export class ModalManager {
     }
 
     container.appendChild(wrap);
+  }
+
+  renderInstallGuideOverlay() {
+    const st = this.state.pwaInstall || { visible: true, mode: 'browser_menu_guide', label: 'Crear acceso directo en pantalla', subtitle: 'Agrega JoubiPick a tu pantalla de inicio', instructions: [] };
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+
+    const card = document.createElement('div');
+    card.className = 'auth-card';
+    card.style.cssText = 'max-width:340px;display:flex;flex-direction:column;gap:11px;';
+
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;gap:11px;';
+    header.innerHTML = `
+      <img src="./icons/icon-192.png" alt="JoubiPick" width="44" height="44" style="border-radius:12px;border:1px solid #E8EAED;flex-shrink:0;background:#FFFFFF;" />
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+        <div class="auth-title" style="font-size:0.96rem;margin:0;line-height:1.25;">Acceso directo en tu pantalla</div>
+        <div style="font-size:0.73rem;color:var(--md-text-secondary);line-height:1.35;">${this.escAttr(st.subtitle || 'Abre JoubiPick en 1 toque')}</div>
+      </div>
+    `;
+    card.appendChild(header);
+
+    if (st.mode === 'native_prompt') {
+      const p = document.createElement('div');
+      p.style.cssText = 'font-size:0.76rem;color:#334155;line-height:1.45;';
+      p.textContent = 'Agrega el ícono oficial de JoubiPick para entrar directo en pantalla completa, sin barra del navegador.';
+      card.appendChild(p);
+
+      const installBtn = document.createElement('button');
+      installBtn.type = 'button';
+      installBtn.className = 'sub-fn-btn primary-md';
+      installBtn.style.justifyContent = 'center';
+      installBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('smartphone', { size: 15 })}<span>Instalar JoubiPick ahora</span></span>`;
+      installBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        await this.onInstallShortcut?.();
+        if (this.state.pwaInstall?.isInstalled) {
+          this.close();
+        }
+      });
+      card.appendChild(installBtn);
+    } else if (Array.isArray(st.instructions) && st.instructions.length > 0) {
+      const box = document.createElement('div');
+      box.style.cssText = 'background:#F8FAFC;border:1px solid #DADCE0;border-radius:12px;padding:10px 12px;';
+      const list = document.createElement('ol');
+      list.style.cssText = 'margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:0.75rem;color:#202124;line-height:1.42;';
+      st.instructions.forEach((step) => {
+        const li = document.createElement('li');
+        li.textContent = step;
+        list.appendChild(li);
+      });
+      box.appendChild(list);
+      card.appendChild(box);
+
+      if (st.androidTip) {
+        const tip = document.createElement('div');
+        tip.style.cssText = 'background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:8px 10px;font-size:0.71rem;color:#1E3A8A;line-height:1.4;';
+        tip.textContent = st.androidTip;
+        card.appendChild(tip);
+      }
+    }
+
+    const footer = document.createElement('div');
+    footer.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:2px;';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = st.mode === 'native_prompt' ? 'sub-fn-btn' : 'sub-fn-btn primary-md';
+    closeBtn.style.cssText = 'width:auto;padding:8px 16px;justify-content:center;';
+    closeBtn.textContent = st.mode === 'native_prompt' ? 'Más tarde' : 'Entendido';
+    closeBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.close();
+    });
+    footer.appendChild(closeBtn);
+    card.appendChild(footer);
+
+    card.addEventListener('click', (e) => e.stopPropagation());
+    stack.appendChild(card);
+    this.floatingLayer.appendChild(stack);
   }
 
   renderMenuOverlay() {

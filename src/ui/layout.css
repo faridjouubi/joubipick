@@ -386,6 +386,45 @@ body {
   background: #B3261E;
 }
 
+@keyframes jpInstallBreath {
+  0%, 100% {
+    box-shadow: 0 4px 12px rgba(11, 87, 208, 0.28), 0 0 0 0 rgba(11, 87, 208, 0.34);
+    transform: scale(1);
+  }
+  55% {
+    box-shadow: 0 4px 14px rgba(11, 87, 208, 0.34), 0 0 0 8px rgba(11, 87, 208, 0);
+    transform: scale(1.04);
+  }
+}
+
+.install-fab {
+  top: 58px;
+  left: auto;
+  right: 12px;
+  bottom: auto;
+  background: #0B57D0;
+  cursor: pointer;
+  animation: jpInstallBreath 3.2s ease-in-out infinite;
+}
+
+.install-fab.is-top-slot {
+  top: 12px;
+}
+
+.install-fab:hover {
+  background: #0842A0;
+}
+
+.install-fab.is-hidden {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-fab {
+    animation: none;
+  }
+}
+
 .collections-fab {
   top: auto;
   bottom: 12px;

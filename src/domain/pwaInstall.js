@@ -87,6 +87,28 @@ export function resolveInstallActionState({
       ? 'Menú del navegador → Agregar a pantalla principal'
       : 'Menú del navegador → Instalar JoubiPick',
     badge: 'Guía rápida',
-    instructions
+    instructions,
+    androidTip: isAndroid
+      ? 'Si en Chrome no aparece la opción en ⋮, verifica Ajustes → App de inicio o prueba abrir el enlace en Brave.'
+      : null
   };
+}
+
+export function resolveInstallFabLayout({
+  installState = null,
+  hideTopFabs = false,
+  modalOpen = false,
+  notifFabVisible = false
+} = {}) {
+  const visible = Boolean(
+    installState?.visible &&
+    !installState?.isInstalled &&
+    !hideTopFabs &&
+    !modalOpen
+  );
+  const useTopSlot = !notifFabVisible;
+  const title = installState?.mode === 'native_prompt'
+    ? 'Instalar acceso directo en pantalla (1 toque)'
+    : (installState?.label || 'Crear acceso directo en pantalla');
+  return { visible, useTopSlot, title };
 }

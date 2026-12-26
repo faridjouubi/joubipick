@@ -24,6 +24,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="JoubiPick">
   <meta name="mobile-web-app-capable" content="yes">
+  <script>
+    window.__jpDeferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__jpDeferredInstallPrompt = e;
+    });
+  </script>
   <link rel="stylesheet" href="./src/ui/themes.css">
   <link rel="stylesheet" href="./src/ui/layout.css">
   <link rel="stylesheet" href="./src/ui/modals.css">
@@ -84,6 +91,9 @@
         <button type="button" id="notif-fab" class="atlas-fab notif-fab is-hidden" aria-label="Notificaciones y Novedades" title="Notificaciones y Novedades">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span id="notif-fab-badge" class="ponder-fab-badge" style="display:none;">0</span>
+        </button>
+        <button type="button" id="install-fab" class="atlas-fab install-fab is-hidden" aria-label="Crear acceso directo de JoubiPick en pantalla" title="Crear acceso directo en pantalla">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 7v6"/><path d="m9.5 10.5 2.5 2.5 2.5-2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
         </button>
         <button type="button" id="collections-fab" class="atlas-fab collections-fab is-hidden" aria-label="Catálogo de Colecciones CP y CC" title="Catálogo infinito de colecciones CP y CC">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
