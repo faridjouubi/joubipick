@@ -968,10 +968,19 @@ function getFilterResult() {
   const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
   const dateActive = isDateFilterActive(dateFilter);
   const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec || dateActive);
-  const localMatched = activePool.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
-  let baseMatched = localMatched.length > 0 || strictCollection
-    ? localMatched
+  const hasActiveSearch = Boolean(textQuery || selectedTerms.length > 0 || selectedLocation || selectedGeo);
+  const searchPool = (hasActiveSearch && !strictCollection) ? fullUniverse : activePool;
+  const primaryMatched = searchPool.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
+  let baseMatched = primaryMatched.length > 0 || strictCollection
+    ? primaryMatched
     : fullUniverse.filter((idu) => matchesBaseCriteria(idu, activeColIndex));
+
+  const isBlockedForSearchRanking = (idu) => Boolean(
+    idu?.available === false ||
+    idu?.sourceMetadata?.isSensitiveDocument === true ||
+    Number(idu?.dimensions?.control ?? idu?.dimensions?.opond ?? 0) > 0.5 ||
+    (Number(idu?.omega) || 0) <= 0
+  );
 
   const allRankingTokens = Array.from(new Set([
     ...getSearchTokens(textQuery),
@@ -983,11 +992,19 @@ function getFilterResult() {
     baseMatched = sortPoolByActivePonderDimensions(
       baseMatched,
       activePonderDimensions,
-      idfCtx ? (a, b) => getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx) : null
+      (a, b) => {
+        const bA = isBlockedForSearchRanking(a);
+        const bB = isBlockedForSearchRanking(b);
+        if (bA !== bB) return bA ? 1 : -1;
+        return idfCtx ? getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx) : 0;
+      }
     );
   } else if (allRankingTokens.length > 0 && baseMatched.length > 1) {
     const idfCtx = getCatalogIdfContext(fullUniverse);
     baseMatched = [...baseMatched].sort((a, b) => {
+      const bA = isBlockedForSearchRanking(a);
+      const bB = isBlockedForSearchRanking(b);
+      if (bA !== bB) return bA ? 1 : -1;
       const diff = getTextMatchScore(b, allRankingTokens, idfCtx) - getTextMatchScore(a, allRankingTokens, idfCtx);
       return diff !== 0 ? diff : (Number(b.omega) || 0) - (Number(a.omega) || 0);
     });
@@ -3387,6 +3404,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       namingPattern: metaInfo.namingPattern,
       sourceChannel: fromCamera ? 'camera' : metaInfo.sourceChannel,
       fromCamera: Boolean(fromCamera),
+      isPostInstallCapture: Boolean(fromCamera),
       fileExt: binaryForensics?.fileExt || '',
       hasCameraExif: Boolean(binaryForensics?.hasCameraExif),
       cameraMake: binaryForensics?.cameraMake || '',

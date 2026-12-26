@@ -334,18 +334,32 @@ export function mergeAtlasEvents({ localConfigs = [], globalUfiEvents = [], guid
  * 6. Cian (#06B6D4): representante de ráfaga
  * 7. Base: Azul JoubiPick (#0B57D0) propias / Turquesa (#007B83) terceros UFI
  */
+export function isLiveCameraGpsPostInstall(item = {}, vaultInstalledMs = 0) {
+  const src = item?.sourceMetadata || {};
+  const macro = item?.geografia?.macro || {};
+  const geoSrc = String(macro.source || '');
+  const isLiveCamera = Boolean(src.fromCamera || src.sourceChannel === 'camera');
+  const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
+  if (!hasLiveCameraGps) return false;
+  // Fotos remotas del UFI con cámara + GPS real (o marcadas post-instalación por el autor) conservan el marco amarillo para terceros.
+  if (!item?.isUserUpload || src.isPostInstallCapture === true) return true;
+  const capturedMs =
+    Number(src.capturedTimestampMs) ||
+    Date.parse(String(src.exifDateTimeOriginal || '')) ||
+    Date.parse(String(src.capturedOrIngestedDate || '')) ||
+    0;
+  if (vaultInstalledMs <= 0) return true;
+  return capturedMs > 0 && capturedMs >= (vaultInstalledMs - 60000);
+}
+
 export function resolveAtlasFrameStyle(item = {}, { isSelected = false, vaultInstalledMs = 0 } = {}) {
   if (isSelected) return { color: '#3B82F6', kind: 'selected', priority: 6 };
   const src = item?.sourceMetadata || {};
   const macro = item?.geografia?.macro || {};
   const geoSrc = String(macro.source || '');
   const hasOwnExifGps = geoSrc === 'exif_imagen';
-  const isLiveCamera = Boolean(src.fromCamera);
-  const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
-  const capturedMs = Number(src.capturedTimestampMs) || Date.parse(String(src.capturedOrIngestedDate || '')) || 0;
-  const isPostInstall = vaultInstalledMs > 0 && capturedMs > 0 && capturedMs >= (vaultInstalledMs - 60000);
 
-  if (hasLiveCameraGps && isPostInstall) {
+  if (isLiveCameraGpsPostInstall(item, vaultInstalledMs)) {
     return { color: '#F5B400', kind: 'live_camera', priority: 5 };
   }
   if (hasOwnExifGps) {

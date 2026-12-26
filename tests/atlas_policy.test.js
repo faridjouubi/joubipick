@@ -155,6 +155,13 @@ test('Atlas: resolveAtlasFrameStyle aplica prioridades exactas de marcos del mos
     geografia: { macro: { source: 'exif_imagen' } },
     sourceMetadata: { fromCamera: true, capturedTimestampMs: 100000 }
   }, { vaultInstalledMs: 90000 }).color, '#F5B400');
+  // Remote UFI photo captured with live camera + GPS keeps yellow frame even if viewer installed app later
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    isUserUpload: false,
+    geografia: { macro: { source: 'gps_dispositivo' } },
+    sourceMetadata: { sourceChannel: 'camera', exifDateTimeOriginal: '2026-12-26T09:17:21' }
+  }, { vaultInstalledMs: Date.parse('2026-12-30T00:00:00Z') }).color, '#F5B400');
   assert.equal(resolveAtlasFrameStyle({
     ...base,
     geografia: { macro: { source: 'exif_imagen' } }

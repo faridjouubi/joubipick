@@ -48,19 +48,31 @@ function normTagTerm(val) {
     .trim();
 }
 
+const SEMANTIC_NOISE_TAGS = new Set([
+  'fotografia', 'foto', 'imagen', 'vertical', 'horizontal', 'cuadrado',
+  'nitida', 'nitido', 'difusa', 'difuso', 'enfoque', 'desenfoque',
+  'macro', 'plano', 'primer', 'natural', 'diurno', 'nocturno', 'dia', 'noche',
+  'exterior', 'interior', 'luminoso', 'luminosa', 'luz', 'sombra',
+  'color', 'colores', 'textura', 'calido', 'calida', 'frio', 'fria',
+  'neutro', 'minimalista', 'abierto', 'cerrado', 'fondo', 'sujeto',
+  'escena', 'detalle', 'camara', 'estado', 'state',
+  'venezuela', 'anzoategui', 'lecheria', 'monagas', 'caracas', 'barcelona', 'maturin'
+]);
+
 function getTagWeightsMap(idu) {
   const map = new Map();
   for (const raw of idu?.tags || []) {
     const term = normTagTerm(typeof raw === 'string' ? raw : raw?.termino);
     if (!term || term.length < 2) continue;
-    const peso = typeof raw === 'object' && raw?.peso !== undefined ? Number(raw.peso) || 0.7 : 0.75;
+    const rawPeso = typeof raw === 'object' && raw?.peso !== undefined ? Number(raw.peso) || 0.7 : 0.75;
+    const peso = SEMANTIC_NOISE_TAGS.has(term) ? rawPeso * 0.10 : rawPeso;
     if (!map.has(term) || peso > map.get(term)) map.set(term, peso);
   }
   const macro = idu?.geografia?.macro || {};
   for (const geoPart of [macro.pais, macro.region, macro.ciudad]) {
     const gTerm = normTagTerm(geoPart);
     if (gTerm && !/pendiente|local|dispositivo/.test(gTerm) && !map.has(gTerm)) {
-      map.set(gTerm, 0.55);
+      map.set(gTerm, 0.08);
     }
   }
   return map;
@@ -121,9 +133,30 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
     return tagCache.get(key);
   };
 
+  // Mapa temático ancla de las semillas de búsqueda (sin ruido técnico/geográfico).
+  const seedAnchorMap = new Map();
+  for (const s of seedList) {
+    for (const [term, w] of getMap(s).entries()) {
+      if (w >= 0.25 && (!seedAnchorMap.has(term) || w > seedAnchorMap.get(term))) {
+        seedAnchorMap.set(term, w);
+      }
+    }
+  }
+
   while (remaining.length > 0) {
     const tail1 = chain.length > 0 ? getMap(chain[chain.length - 1]) : null;
     const tail2 = chain.length > 1 ? getMap(chain[chain.length - 2]) : null;
+
+    let maxAnchorSim = 0;
+    const anchorSims = seedAnchorMap.size > 0 ? new Float64Array(remaining.length) : null;
+    if (anchorSims) {
+      for (let i = 0; i < remaining.length; i++) {
+        const s = computeTagAffinity(seedAnchorMap, getMap(remaining[i]));
+        anchorSims[i] = s;
+        if (s > maxAnchorSim) maxAnchorSim = s;
+      }
+    }
+    const useAnchorMode = Boolean(anchorSims && maxAnchorSim >= 0.06);
 
     let bestIdx = 0;
     let bestScore = -1;
@@ -133,7 +166,9 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
       const cMap = getMap(cand);
       const a1 = tail1 ? computeTagAffinity(tail1, cMap) : 0;
       const a2 = tail2 ? computeTagAffinity(tail2, cMap) : 0;
-      const score = a1 + 0.45 * a2 + 0.02 * (Number(cand.omega) || 0);
+      const score = useAnchorMode
+        ? (1.8 * anchorSims[i] + 0.35 * a1 + 0.02 * (Number(cand.omega) || 0))
+        : (a1 + 0.45 * a2 + 0.02 * (Number(cand.omega) || 0));
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -267,9 +302,10 @@ function extractTagWeightMap(item) {
   for (const raw of item?.tags || []) {
     const term = typeof raw === 'string' ? raw : raw?.termino;
     if (!term) continue;
-    const key = String(term).trim().toLowerCase();
+    const key = normTagTerm(term);
     if (key.length < 2) continue;
-    const weight = Number(typeof raw === 'object' ? raw?.peso : 0.75) || 0.75;
+    const rawWeight = Number(typeof raw === 'object' ? raw?.peso : 0.75) || 0.75;
+    const weight = SEMANTIC_NOISE_TAGS.has(key) ? rawWeight * 0.12 : rawWeight;
     if (!map.has(key) || map.get(key) < weight) map.set(key, weight);
   }
   return map;
@@ -303,7 +339,7 @@ function angularDiff(a, b) {
  * `bestS` y `minRepeatPx` (cero impacto en no-repetición por pantalla) y
  * manteniendo el foco principal en el centro `(0,0)`.
  */
-export function organizeDirectionalPool(pool) {
+export function organizeDirectionalPool(pool, { lockedPrefixCount = 1 } = {}) {
   const list = Array.isArray(pool) ? pool : [];
   const n = list.length;
   if (n <= 4) return list;
@@ -371,30 +407,51 @@ export function organizeDirectionalPool(pool) {
     itemAngles[i] = totalW > 0 ? Math.atan2(sy, sx) : ((i * 2.39996) % (2 * Math.PI)) - Math.PI;
   }
 
-  // 3. Asignar ranura 0 al foco principal y emparejar ranuras 1..n-1 por ventana de relevancia + ángulo
+  // 3. Asignar ranura 0 al foco principal; mantener coincidencias exactas bloqueadas en el anillo interior
   const result = new Array(n);
   result[0] = list[0];
 
-  const available = [];
-  for (let i = 1; i < n; i++) available.push(i);
-
-  const windowSize = Math.max(10, Math.min(48, Math.ceil(n * 0.25)));
-  for (let slot = 1; slot < n; slot++) {
+  const lockCount = Math.max(1, Math.min(n, Math.trunc(Number(lockedPrefixCount) || 1)));
+  const lockedAvailable = [];
+  for (let i = 1; i < lockCount; i++) lockedAvailable.push(i);
+  for (let slot = 1; slot < lockCount; slot++) {
     const slotAng = homes[slot].ang;
-    const scanLen = Math.min(available.length, windowSize);
     let bestPos = 0;
     let bestCost = Infinity;
+    const scanLen = lockedAvailable.length;
     for (let p = 0; p < scanLen; p++) {
-      const itemIdx = available[p];
+      const itemIdx = lockedAvailable[p];
       const angDist = angularDiff(itemAngles[itemIdx], slotAng);
-      const relPenalty = (p / scanLen) * 0.65;
+      const relPenalty = (p / Math.max(1, scanLen)) * 0.45;
       const cost = angDist + relPenalty;
       if (cost < bestCost) {
         bestCost = cost;
         bestPos = p;
       }
     }
-    const chosenIdx = available.splice(bestPos, 1)[0];
+    const chosenIdx = lockedAvailable.splice(bestPos, 1)[0];
+    result[slot] = list[chosenIdx];
+  }
+
+  const outerAvailable = [];
+  for (let i = lockCount; i < n; i++) outerAvailable.push(i);
+  const windowSize = Math.max(8, Math.min(28, Math.ceil(outerAvailable.length * 0.18)));
+  for (let slot = lockCount; slot < n; slot++) {
+    const slotAng = homes[slot].ang;
+    const scanLen = Math.min(outerAvailable.length, windowSize);
+    let bestPos = 0;
+    let bestCost = Infinity;
+    for (let p = 0; p < scanLen; p++) {
+      const itemIdx = outerAvailable[p];
+      const angDist = angularDiff(itemAngles[itemIdx], slotAng);
+      const relPenalty = (p / Math.max(1, scanLen)) * 0.65;
+      const cost = angDist + relPenalty;
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestPos = p;
+      }
+    }
+    const chosenIdx = outerAvailable.splice(bestPos, 1)[0];
     result[slot] = list[chosenIdx];
   }
 

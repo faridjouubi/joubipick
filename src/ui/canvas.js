@@ -11,6 +11,7 @@ import {
   computeLatticeCellPosition
 } from '../domain/filters.js';
 import { classifyImageQualityTier } from '../services/deviceVault.js';
+import { isLiveCameraGpsPostInstall } from '../domain/atlasPolicy.js';
 import { isEligibleForGreenFrame, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 
 const MIN_ZOOM = 0.35;
@@ -147,8 +148,13 @@ export class Canvas {
 
   setItems(items) {
     this.items = items || [];
+    const isSearchActive = Boolean(this.searchMatchContext?.active);
+    const rawSeedCount = Number(items?._seedCount) || 1;
     if (Array.isArray(items?._sourcePool) && items._sourcePool.length > 0) {
-      this.pool = organizeDirectionalPool(items._sourcePool);
+      const lockedPrefixCount = isSearchActive
+        ? Math.max(1, Math.min(items._sourcePool.length, rawSeedCount))
+        : 1;
+      this.pool = organizeDirectionalPool(items._sourcePool, { lockedPrefixCount });
     } else {
       const seen = new Set();
       const unique = [];
@@ -586,13 +592,9 @@ export class Canvas {
     const macro = item?.geografia?.macro || {};
     const geoSrc = String(macro.source || '');
     const hasOwnExifGps = geoSrc === 'exif_imagen';
-    const isLiveCamera = Boolean(src.fromCamera);
-    const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
-    const capturedMs = Number(src.capturedTimestampMs) || Date.parse(String(src.capturedOrIngestedDate || '')) || 0;
-    const isPostInstall = capturedMs > 0 && capturedMs >= (this.getVaultInstalledMs() - 60000);
 
     // 1. Amarillo: captura en vivo con cámara post-instalación + GPS
-    if (hasLiveCameraGps && isPostInstall) {
+    if (isLiveCameraGpsPostInstall(item, this.getVaultInstalledMs())) {
       return { stroke: '#F5B400', width: 2.1, isColored: true };
     }
     // 2. Rojo: únicamente imágenes con GPS propio incrustado en el archivo (EXIF)
