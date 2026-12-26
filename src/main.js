@@ -201,6 +201,12 @@ import {
 } from './domain/dateFilter.js';
 import { evaluateSearchCollectionSuggestion } from './domain/collectionSuggestion.js';
 import { resolveTopBackAction } from './domain/navHistory.js';
+import {
+  initPwaInstallMonitor,
+  getPwaInstallState,
+  subscribePwaInstallState,
+  triggerPwaInstallPrompt
+} from './services/pwaInstallService.js';
 import { canAccessMasterCounter } from './domain/profileAccess.js';
 import { recordInternalAnalyticsTelemetry } from './services/internalAnalyticsVault.js';
 import { Canvas } from './ui/canvas.js';
@@ -1298,6 +1304,8 @@ const introPlayer = new IntroPresentationPlayer({
   }
 });
 
+initPwaInstallMonitor({ isNative: isNativeAndroidApp() });
+
 const modals = new ModalManager({
   floatingLayer: floatingLayerEl,
   btnMenu: document.getElementById('btn-bottom-menu'),
@@ -1305,6 +1313,16 @@ const modals = new ModalManager({
   btnEntry: document.getElementById('btn-top-entry'),
   btnPick: document.getElementById('btn-bottom-pick'),
   btnProfile: document.getElementById('btn-top-profile'),
+  onInstallShortcut: async () => {
+    const res = await triggerPwaInstallPrompt();
+    modals.setState({ pwaInstall: getPwaInstallState() });
+    if (res.outcome === 'accepted') {
+      showToast('Acceso directo de JoubiPick creado en tu pantalla');
+      if (modals.activeOverlay === 'menu' || modals.activeOverlay === 'menuBottom') modals.render();
+    } else if (res.outcome === 'dismissed') {
+      showToast('Puedes crear el acceso directo cuando quieras desde Configuración');
+    }
+  },
   onSearchText: (query, { silent = false } = {}) => {
     const rawInput = String(query || '').trim();
     textQuery = rawInput.toLowerCase();
@@ -3731,6 +3749,13 @@ async function reevaluateLegacyItems() {
 
 async function bootstrap() {
   runOpeningSequence();
+  modals.setState({ pwaInstall: getPwaInstallState() });
+  subscribePwaInstallState((st) => {
+    modals.setState({ pwaInstall: st });
+    if (modals.activeOverlay === 'menu' || modals.activeOverlay === 'menuBottom') {
+      modals.render();
+    }
+  });
   getOrCreateLocalNodeIdentity()
     .then((ni) => {
       if (ni?.nodeId) {

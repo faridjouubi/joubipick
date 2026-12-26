@@ -224,6 +224,7 @@ export class ModalManager {
     onSyncLocalContinuityNow,
     onRestoreLocalContinuity,
     onSaveLocalContinuityConfig,
+    onInstallShortcut,
     adAccessPoints = null
   }) {
     this.floatingLayer = floatingLayer;
@@ -301,6 +302,7 @@ export class ModalManager {
     this.onSyncLocalContinuityNow = onSyncLocalContinuityNow;
     this.onRestoreLocalContinuity = onRestoreLocalContinuity;
     this.onSaveLocalContinuityConfig = onSaveLocalContinuityConfig;
+    this.onInstallShortcut = onInstallShortcut;
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
     this.navHistory = [];
@@ -324,6 +326,7 @@ export class ModalManager {
     this.vaultCloudOpen = false;
     this.vaultLocalCloudCfgOpen = false;
     this.vaultOAuthDriveOpen = false;
+    this.installGuideOpen = false;
     this.aiHubTab = 'engine';
     this.aiHubAdFilter = 'all';
     this.aiHubTagScope = 'user';
@@ -593,6 +596,7 @@ export class ModalManager {
     this.currentCardItem = null;
     this.pendingConfirm = null;
     this.vaultCameraDirty = false;
+    this.installGuideOpen = false;
     this.floatingLayer.classList.remove('is-active');
     this.floatingLayer.innerHTML = '';
     this.syncBarStates();
@@ -2312,6 +2316,57 @@ export class ModalManager {
     });
   }
 
+  renderInstallShortcutBlock(container, { compact = false } = {}) {
+    if (!container) return;
+    const st = this.state.pwaInstall;
+    if (!st || !st.visible) return;
+
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:4px;';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = compact ? 'sub-fn-btn' : 'sub-fn-btn tonal-md';
+    btn.dataset.installShortcut = '1';
+    const badgeHtml = `<span style="background:#E8F0FE;color:#0B57D0;border-radius:999px;padding:2px 8px;font-size:0.66rem;font-weight:700;white-space:nowrap;">${this.escAttr(st.badge || 'Acceso directo')}</span>`;
+    if (compact) {
+      btn.innerHTML = `<span class="menu-flat-label">${this.renderFlatIcon('smartphone', 0)}<span>${this.escAttr(st.label)}</span></span>${badgeHtml}`;
+    } else {
+      btn.innerHTML = `<span class="jp-btn-ic">${this.ic('smartphone', { size: 14 })}<span>${this.escAttr(st.label)}</span></span>${badgeHtml}`;
+    }
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (st.mode === 'native_prompt') {
+        this.onInstallShortcut?.();
+      } else {
+        this.installGuideOpen = !this.installGuideOpen;
+        this.render();
+      }
+    });
+    wrap.appendChild(btn);
+
+    if (this.installGuideOpen && Array.isArray(st.instructions) && st.instructions.length > 0) {
+      const guide = document.createElement('div');
+      guide.style.cssText = 'background:#F8FAFC;border:1px solid #DADCE0;border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:5px;font-size:0.71rem;color:#334155;line-height:1.42;';
+      const head = document.createElement('div');
+      head.style.cssText = 'font-weight:700;color:#202124;font-size:0.72rem;';
+      head.textContent = st.subtitle || 'Cómo crear el acceso directo';
+      guide.appendChild(head);
+
+      const list = document.createElement('ol');
+      list.style.cssText = 'margin:0;padding-left:16px;display:flex;flex-direction:column;gap:3px;';
+      st.instructions.forEach((step) => {
+        const li = document.createElement('li');
+        li.textContent = step;
+        list.appendChild(li);
+      });
+      guide.appendChild(list);
+      wrap.appendChild(guide);
+    }
+
+    container.appendChild(wrap);
+  }
+
   renderMenuOverlay() {
     const MENU_GROUPS = [
       {
@@ -2662,6 +2717,7 @@ export class ModalManager {
             advBody?.appendChild(testToggle);
           }
           body.appendChild(advDetails);
+          this.renderInstallShortcutBlock(body, { compact: false });
         } else if (group.isPonder) {
           body.innerHTML = this.renderPonderControlsHtml({ compact: true });
           this.bindPonderControls(body);
@@ -4136,6 +4192,14 @@ export class ModalManager {
       </details>
     `;
     card.addEventListener('click', (e) => e.stopPropagation());
+    const shortcutHost = document.createElement('div');
+    shortcutHost.style.marginTop = '4px';
+    this.renderInstallShortcutBlock(shortcutHost, { compact: true });
+    if (shortcutHost.childElementCount > 0) {
+      const actionsList = card.querySelector('div[style*="flex-direction:column"]');
+      if (actionsList) actionsList.after(shortcutHost);
+      else card.appendChild(shortcutHost);
+    }
     stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
 

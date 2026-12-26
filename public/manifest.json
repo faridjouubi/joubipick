@@ -1,18 +1,45 @@
 {
+  "id": "./",
   "short_name": "JoubiPick",
-  "name": "JoubiPick - Omnidirectional Photo Experience",
-  "description": "Plataforma PWA anónima, universal y no manipulada para curación y valorización de fotografías.",
+  "name": "JoubiPick · Universo Fotográfico Infinito",
+  "description": "Plataforma PWA universal para explorar, valorar en 6D y resguardar fotografías reales con privacidad por diseño.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "display": "standalone",
+  "orientation": "any",
   "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    },
     {
       "src": "./icons/icon.svg",
       "type": "image/svg+xml",
       "sizes": "any",
       "purpose": "any"
     }
-  ],
-  "start_url": "./",
-  "background_color": "#0a0a0f",
-  "theme_color": "#12121c",
-  "display": "standalone",
-  "orientation": "any"
+  ]
 }

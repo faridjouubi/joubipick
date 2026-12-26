@@ -1,8 +1,10 @@
-const CACHE_NAME = 'joubipick-v32';
+const CACHE_NAME = 'joubipick-v33';
 const ASSETS = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  './icons/icon.svg',
+  './icons/icon-192.png'
 ];
 
 self.addEventListener('install', (event) => {
