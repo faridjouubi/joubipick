@@ -2388,6 +2388,16 @@ export class ModalManager {
     `;
     card.appendChild(header);
 
+    const swReady = typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller);
+    const statusPill = document.createElement('div');
+    statusPill.style.cssText = swReady
+      ? 'align-self:flex-start;background:#E6F4EA;color:#137333;border-radius:999px;padding:3px 9px;font-size:0.68rem;font-weight:700;'
+      : 'align-self:flex-start;background:#FEF7E0;color:#B06000;border-radius:999px;padding:3px 9px;font-size:0.68rem;font-weight:700;';
+    statusPill.textContent = swReady
+      ? 'SW activo · Manifiesto listo'
+      : 'Recarga la página para activar modo app';
+    card.appendChild(statusPill);
+
     if (st.mode === 'native_prompt') {
       const p = document.createElement('div');
       p.style.cssText = 'font-size:0.76rem;color:#334155;line-height:1.45;';
@@ -2429,7 +2439,27 @@ export class ModalManager {
     }
 
     const footer = document.createElement('div');
-    footer.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:2px;';
+    footer.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px;';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'sub-fn-btn';
+    copyBtn.style.cssText = 'width:auto;padding:8px 12px;justify-content:center;';
+    copyBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('link', { size: 13 })}<span>Copiar enlace</span></span>`;
+    copyBtn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const url = typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://faridjouubi.github.io/joubipick/';
+      try {
+        await navigator.clipboard.writeText(url);
+        this.onShowToast?.('Enlace copiado · Ábrelo en Chrome, Brave o Edge');
+      } catch {
+        this.onShowToast?.(url);
+      }
+    });
+    footer.appendChild(copyBtn);
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = st.mode === 'native_prompt' ? 'sub-fn-btn' : 'sub-fn-btn primary-md';

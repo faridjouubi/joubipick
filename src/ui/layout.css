@@ -386,14 +386,36 @@ body {
   background: #B3261E;
 }
 
-@keyframes jpInstallBreath {
+@keyframes jpInstallPulseCore {
   0%, 100% {
-    box-shadow: 0 4px 12px rgba(11, 87, 208, 0.28), 0 0 0 0 rgba(11, 87, 208, 0.34);
+    background: #0B57D0;
     transform: scale(1);
+    box-shadow: 0 4px 12px rgba(11, 87, 208, 0.30);
   }
-  55% {
-    box-shadow: 0 4px 14px rgba(11, 87, 208, 0.34), 0 0 0 8px rgba(11, 87, 208, 0);
-    transform: scale(1.04);
+  50% {
+    background: #1A73E8;
+    transform: scale(1.09);
+    box-shadow: 0 6px 18px rgba(26, 115, 232, 0.45);
+  }
+}
+
+@keyframes jpInstallHalo {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  75%, 100% {
+    transform: scale(1.52);
+    opacity: 0;
+  }
+}
+
+@keyframes jpInstallFadeReduced {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
   }
 }
 
@@ -404,7 +426,19 @@ body {
   bottom: auto;
   background: #0B57D0;
   cursor: pointer;
-  animation: jpInstallBreath 3.2s ease-in-out infinite;
+  overflow: visible;
+  animation: jpInstallPulseCore 2.6s ease-in-out infinite;
+}
+
+.install-fab::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: var(--radius-pill);
+  border: 2.5px solid #1A73E8;
+  background: rgba(26, 115, 232, 0.22);
+  pointer-events: none;
+  animation: jpInstallHalo 2.6s ease-out infinite;
 }
 
 .install-fab.is-top-slot {
@@ -415,13 +449,18 @@ body {
   background: #0842A0;
 }
 
-.install-fab.is-hidden {
+.install-fab.is-hidden,
+.install-fab.is-hidden::after {
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .install-fab {
+    animation: jpInstallFadeReduced 3.2s ease-in-out infinite;
+  }
+  .install-fab::after {
     animation: none;
+    opacity: 0;
   }
 }
 
