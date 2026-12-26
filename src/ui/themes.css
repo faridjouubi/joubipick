@@ -18,11 +18,11 @@
   --md-primary-container: #D3E3FD;
   --md-on-primary-container: #041E49;
 
-  /* Cuatricolor de marca JoubiPick */
-  --brand-blue: #1A73E8;
-  --brand-red: #EA4335;
-  --brand-yellow: #FBBC05;
-  --brand-green: #34A853;
+  /* Paleta editorial propia JoubiPick (E1) */
+  --brand-blue: #1D4ED8;
+  --brand-red: #F43F5E;
+  --brand-yellow: #F59E0B;
+  --brand-green: #0D9488;
 
   /* Tonos funcionales MD3 para 5 POND + OPOND */
   --md-tint-blue: #E8F0FE;

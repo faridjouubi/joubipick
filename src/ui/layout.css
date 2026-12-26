@@ -111,7 +111,7 @@ body {
   100% { opacity: 1; transform: scale(1); }
 }
 
-/* Logotipo JoubiPick calibrado al estilo Google One (Joubi 600 cuatricolor + Pick 400 gris) */
+/* Logotipo JoubiPick con paleta editorial propia E1 (Joubi 600 cuatricolor + Pick 400 gris pizarra) */
 .brand-lockup {
   display: inline-flex;
   align-items: baseline;
@@ -135,7 +135,7 @@ body {
 
 .brand-pick {
   font-weight: 400;
-  color: var(--md-text-secondary);
+  color: #475569;
   margin-left: 0.14em;
   letter-spacing: -0.015em;
 }
