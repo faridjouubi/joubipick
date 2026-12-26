@@ -900,7 +900,7 @@ export class ModalManager {
 
         <div style="font-size:11px;color:#5F6368;line-height:1.35;padding:0 2px;">
           ${this.state.isNativeApp
-            ? 'Automático en Android: JoubiPick crea y gestiona /Pictures/Galeria JoubiPick/ por ti.'
+            ? 'Automático en Android: JoubiPick crea y gestiona /Documents/Galeria JoubiPick/ por ti.'
             : (this.state.dirPickerSupported
               ? 'Sin configuración previa: tus fotos se resguardan automáticamente en la bóveda del navegador.'
               : 'En celular web: abre tu carpeta, mantén presionada la 1.ª foto (o toca ⋮ → Seleccionar todo) y pulsa Seleccionar.')}
@@ -1728,7 +1728,7 @@ export class ModalManager {
   renderAuthOverlay() {
     const consent = this.state.consent || {};
     const vaultMode = this.state.vaultInfo?.mode === 'capacitor-android'
-      ? 'Carpeta nativa Android (/Pictures/Galeria JoubiPick)'
+      ? 'Carpeta nativa Android (/Documents/Galeria JoubiPick)'
       : 'Bóveda offline persistente del dispositivo + respaldo servidor';
 
     const stack = document.createElement('div');

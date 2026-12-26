@@ -1,12 +1,13 @@
 /**
  * Puente local y bóveda offline "Galeria JoubiPick".
  * - En PWA web: persiste miniaturas, IDUs y consentimiento legal en IndexedDB (+ OPFS si hay contexto seguro).
- * - En Android nativo (Capacitor APK): preparado para crear /Pictures/Galeria JoubiPick automáticamente como WhatsApp/Instagram.
+ * - En Android nativo (Capacitor APK): crea /Documents/Galeria JoubiPick automáticamente con @capacitor/filesystem (compatible con Scoped Storage).
  */
 
 import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
+export const CAPACITOR_NATIVE_DIRECTORY = 'DOCUMENTS';
 const VAULT_INSTALLED_AT_KEY = 'joubipick_vault_installed_at_v1';
 
 export function getVaultInstalledAt() {
@@ -91,12 +92,21 @@ export async function ensureVaultFolder() {
       }
       await nativeFs.mkdir({
         path: VAULT_FOLDER_NAME,
-        directory: 'PICTURES',
+        directory: CAPACITOR_NATIVE_DIRECTORY,
         recursive: true
       });
       return { folderName: VAULT_FOLDER_NAME, mode: 'capacitor-android', isNativeFolder: true };
     } catch {
-      // Continuar con bóveda web si el permiso nativo aún no fue concedido
+      try {
+        await nativeFs.mkdir({
+          path: VAULT_FOLDER_NAME,
+          directory: 'EXTERNAL',
+          recursive: true
+        });
+        return { folderName: VAULT_FOLDER_NAME, mode: 'capacitor-android', isNativeFolder: true };
+      } catch {
+        // Continuar con bóveda web si el permiso nativo aún no fue concedido
+      }
     }
   }
 
@@ -249,7 +259,7 @@ export async function ensureNativeGalleryMediaScan(filename) {
   const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.JoubiPickFolder : null;
   if (!plugin?.scanMediaFile) return;
   try {
-    await plugin.scanMediaFile({ relativePath: `Pictures/${VAULT_FOLDER_NAME}/${filename}` });
+    await plugin.scanMediaFile({ relativePath: `Documents/${VAULT_FOLDER_NAME}/${filename}` });
   } catch {
     // Opcional en entornos sin plugin nativo
   }
@@ -271,7 +281,7 @@ export async function saveFileToNativeVaultFolder(file) {
     await nativeFs.writeFile({
       path: `${VAULT_FOLDER_NAME}/${safeName}`,
       data: base64,
-      directory: 'PICTURES',
+      directory: CAPACITOR_NATIVE_DIRECTORY,
       recursive: true
     });
     await ensureNativeGalleryMediaScan(safeName);
@@ -291,7 +301,7 @@ export async function readNewFilesFromNativeVaultFolder(existingSignatures = new
   const foldersToCheck = [VAULT_FOLDER_NAME, ALT_NATIVE_FOLDER_NAME];
   for (const folder of foldersToCheck) {
     try {
-      const res = await nativeFs.readdir({ path: folder, directory: 'PICTURES' });
+      const res = await nativeFs.readdir({ path: folder, directory: CAPACITOR_NATIVE_DIRECTORY });
       const entries = Array.isArray(res?.files) ? res.files : [];
       for (const entry of entries) {
         const name = typeof entry === 'string' ? entry : entry?.name;
@@ -300,7 +310,7 @@ export async function readNewFilesFromNativeVaultFolder(existingSignatures = new
         const sizeHint = Number(entry?.size || 0);
         if (sizeHint > 0 && existingSignatures.has(`${name}::${sizeHint}`)) continue;
         try {
-          const fileData = await nativeFs.readFile({ path: `${folder}/${name}`, directory: 'PICTURES' });
+          const fileData = await nativeFs.readFile({ path: `${folder}/${name}`, directory: CAPACITOR_NATIVE_DIRECTORY });
           if (!fileData?.data) continue;
           const file = base64ToFile(fileData.data, name, guessMimeFromFilename(name));
           const sig = `${file.name}::${file.size}`;

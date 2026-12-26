@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   NATIVE_CONTINUITY_ROOT,
   ensureLocalFolderStructure,
@@ -138,18 +139,27 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
     assert.equal(rRes.payload.items[0].reservedData.geoExact, null);
   });
 
-  it('Operaciones nativas APK Android (Capacitor Filesystem) escriben y restauran /Pictures/Galeria JoubiPick', async () => {
+  it('Operaciones nativas APK Android (Capacitor Filesystem) escriben y restauran /Documents/Galeria JoubiPick con directorio válido', async () => {
+    const validCapacitorDirs = new Set(['DOCUMENTS', 'DATA', 'LIBRARY', 'CACHE', 'EXTERNAL', 'EXTERNAL_STORAGE']);
+    const assertValidDir = (directory) => {
+      if (!validCapacitorDirs.has(directory)) {
+        throw new Error(`NullPointerException simulado: directorio Capacitor inválido "${directory}"`);
+      }
+    };
     const storage = new Map();
     const mockNativeFs = {
-      async stat({ path }) {
+      async stat({ path, directory }) {
+        assertValidDir(directory);
         if (!storage.has(path)) throw new Error('not found');
         return { uri: path };
       },
-      async writeFile({ path, data }) {
+      async writeFile({ path, data, directory }) {
+        assertValidDir(directory);
         storage.set(path, data);
         return { uri: path };
       },
-      async readFile({ path }) {
+      async readFile({ path, directory }) {
+        assertValidDir(directory);
         if (!storage.has(path)) throw new Error('not found');
         return { data: storage.get(path) };
       }
@@ -227,5 +237,12 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
     assert.equal(rZero.ok, true);
     assert.equal(rZero.payload.count, 0);
     assert.deepEqual(rZero.payload.items, []);
+  });
+
+  it('ningún servicio nativo pasa directory inválido "PICTURES" a Capacitor Filesystem', () => {
+    for (const rel of ['src/services/deviceVault.js', 'src/services/localContinuityFolder.js']) {
+      const src = readFileSync(rel, 'utf8');
+      assert.equal(/directory\s*:\s*['"]PICTURES['"]/.test(src), false, `Directorio inválido encontrado en ${rel}`);
+    }
   });
 });

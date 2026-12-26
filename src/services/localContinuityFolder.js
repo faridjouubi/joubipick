@@ -3,7 +3,7 @@
  * Disponible en Venezuela y cualquier país del mundo:
  * - PC / Chrome / Edge: vincula una carpeta elegida por el usuario (ej. sincronizada con Drive, MEGA, Dropbox, OneDrive o Syncthing)
  *   para mantener /originales/ (<IDU>__<archivo>) + indice_ad_idu.json (geoExact: null).
- * - APK Android nativo (Capacitor Filesystem): mantiene /Pictures/Galeria JoubiPick/originales/ + indice_ad_idu.json.
+ * - APK Android nativo (Capacitor Filesystem): mantiene /Documents/Galeria JoubiPick/originales/ + indice_ad_idu.json.
  * - Navegador móvil web (sin showDirectoryPicker): permite guardar/restaurar indice_ad_idu.json directamente.
  */
 
@@ -16,6 +16,7 @@ import {
 
 export const LOCAL_CONTINUITY_CFG_KEY = 'joubipick_local_continuity_cfg_v1';
 export const NATIVE_CONTINUITY_ROOT = 'Galeria JoubiPick';
+export const NATIVE_CONTINUITY_DIRECTORY = 'DOCUMENTS';
 
 const _localSession = {
   busy: false,
@@ -94,7 +95,7 @@ export function getLocalContinuityStatus({
   if (isNativeApp) {
     mode = 'capacitor-android';
     ready = true;
-    folderName = `/Pictures/${NATIVE_CONTINUITY_ROOT}`;
+    folderName = `/Documents/${NATIVE_CONTINUITY_ROOT}`;
   } else if (fsaSupported) {
     mode = 'fsa-folder';
     if (linkedHandle) {
@@ -237,7 +238,7 @@ export async function writeOriginalToNativeContinuity({ nativeFs, item, file } =
 
   if (typeof nativeFs.stat === 'function') {
     try {
-      const st = await nativeFs.stat({ path: relPath, directory: 'PICTURES' });
+      const st = await nativeFs.stat({ path: relPath, directory: NATIVE_CONTINUITY_DIRECTORY });
       if (st) return { ok: true, name: targetName, skippedExisting: true };
     } catch {
       // No existe aún
@@ -249,7 +250,7 @@ export async function writeOriginalToNativeContinuity({ nativeFs, item, file } =
   await nativeFs.writeFile({
     path: relPath,
     data: base64,
-    directory: 'PICTURES',
+    directory: NATIVE_CONTINUITY_DIRECTORY,
     recursive: true
   });
   return { ok: true, name: targetName, skippedExisting: false };
@@ -269,7 +270,7 @@ export async function writeIndexToNativeContinuity({ nativeFs, payload } = {}) {
   await nativeFs.writeFile({
     path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
     data: JSON.stringify(safePayload, null, 2),
-    directory: 'PICTURES',
+    directory: NATIVE_CONTINUITY_DIRECTORY,
     encoding: 'utf8',
     recursive: true
   });
@@ -288,18 +289,18 @@ export async function readIndexFromNativeContinuity({ nativeFs } = {}) {
   try {
     const res = await nativeFs.readFile({
       path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
-      directory: 'PICTURES',
+      directory: NATIVE_CONTINUITY_DIRECTORY,
       encoding: 'utf8'
     });
     if (!res?.data) {
-      return { ok: false, notFound: true, error: `No se encontró ${DRIVE_INDEX_FILENAME} en /Pictures/${NATIVE_CONTINUITY_ROOT}.` };
+      return { ok: false, notFound: true, error: `No se encontró ${DRIVE_INDEX_FILENAME} en /Documents/${NATIVE_CONTINUITY_ROOT}.` };
     }
     return parseContinuityIndexFile(res.data);
   } catch {
     return {
       ok: false,
       notFound: true,
-      error: `Aún no existe /Pictures/${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}.`
+      error: `Aún no existe /Documents/${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}.`
     };
   }
 }
