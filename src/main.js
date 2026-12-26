@@ -46,14 +46,17 @@ import {
 import {
   getUfiNodeConfig,
   saveUfiNodeConfig,
-  fetchGlobalUfiFeed,
-  fetchGlobalUfiEvents,
-  fetchGlobalUfiCollections,
+  fetchGlobalUfiSync,
   publishUfiEvent,
   publishUfiCollection,
   publishSignedFichaToUfi,
+  publishSignedFichasBatchToUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
+import {
+  shouldRunUfiSync,
+  resolveSyncVersionParams
+} from './domain/ufiSyncPolicy.js';
 import {
   ATLAS_KNOWN_HUBS,
   buildAtlasCollectionMarkers,
@@ -1724,7 +1727,7 @@ const modals = new ModalManager({
     }
     modals.setState({ consent: currentConsent, vaultInfo: currentVaultInfo, geoStatus: currentGeoStatus });
     const queuedAi = enqueuePendingAiGallery();
-    syncGlobalUfiIndex({ silent: true }).catch(() => {});
+    syncGlobalUfiIndex({ silent: true, trigger: 'consent' }).catch(() => {});
     const aiMsg = queuedAi > 0 ? ` · Cola Visión IA: ${queuedAi} UF` : '';
     showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}${aiMsg}`);
   },
@@ -1804,7 +1807,7 @@ const modals = new ModalManager({
   },
   onSyncUfiNode: async ({ nodeUrl, autoPublish } = {}) => {
     saveUfiNodeConfig({ nodeUrl, autoPublish });
-    await syncGlobalUfiIndex({ silent: false });
+    await syncGlobalUfiIndex({ silent: false, trigger: 'manual', force: true });
   },
   onNavigateCardItem: (nextItem) => {
     if (!nextItem?.id) return;
@@ -3063,6 +3066,7 @@ function resetHomeView() {
   refreshCanvas();
   saveSessionNow();
   syncAtlasFabVisibility();
+  syncGlobalUfiIndex({ silent: true, trigger: 'home' }).catch(() => {});
 }
 
 function runOpeningSequence() {
@@ -3994,7 +3998,7 @@ async function bootstrap() {
   }
   enqueuePendingAiGallery();
   syncBillboardSlides();
-  syncGlobalUfiIndex({ silent: true });
+  syncGlobalUfiIndex({ silent: true, trigger: 'bootstrap' });
 
   // Auto-sincronizar únicamente carpeta nativa Android si ya existe galería previa (evita reimportar lotes recién borrados)
   if (isNativeAndroidApp() && currentCameraConfig?.watchNativeFolders !== false && vaultItems.length > 0) {
@@ -4156,7 +4160,7 @@ async function applyRestoredContinuityPayload(payload) {
   saveSessionNow();
   enqueuePendingAiGallery();
   if (getUfiNodeConfig().nodeUrl || serverConnected) {
-    syncGlobalUfiIndex({ silent: true }).catch(() => {});
+    syncGlobalUfiIndex({ silent: true, trigger: 'backup' }).catch(() => {});
   }
   return mergeStats;
 }
@@ -4279,7 +4283,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
         publishFicha: publishSignedFichaToUfi,
         saveItem: saveVaultItem
       });
-      await syncGlobalUfiIndex({ silent: true });
+      await syncGlobalUfiIndex({ silent: true, trigger: 'backup' });
     }
     pushLocalContinuityStateToUi();
     showToast(`indice_ad_idu.json generado (${dl.count} UF) · Guárdalo en tu carpeta /JoubiPick/`);
@@ -4347,7 +4351,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
         saveItem: saveVaultItem
       });
       ufiPublished = bridgeRes.published || 0;
-      await syncGlobalUfiIndex({ silent: true });
+      await syncGlobalUfiIndex({ silent: true, trigger: 'backup' });
     }
 
     setLocalContinuityBusy(false);
@@ -4446,7 +4450,7 @@ function scheduleContinuitySync() {
     if (ufiSyncDebounceTimer) clearTimeout(ufiSyncDebounceTimer);
     ufiSyncDebounceTimer = setTimeout(() => {
       ufiSyncDebounceTimer = null;
-      syncGlobalUfiIndex({ silent: true }).catch(() => {});
+      syncGlobalUfiIndex({ silent: true, trigger: 'upload' }).catch(() => {});
     }, 4000);
   }
 }
@@ -4579,7 +4583,7 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
         saveItem: saveVaultItem
       });
       ufiPublished = bridgeRes.published || 0;
-      await syncGlobalUfiIndex({ silent: true });
+      await syncGlobalUfiIndex({ silent: true, trigger: 'backup' });
     }
 
     setDriveBusyState(false);
@@ -4664,7 +4668,20 @@ async function restoreFromGoogleDrive() {
   }
 }
 
-async function syncGlobalUfiIndex({ silent = false } = {}) {
+let ufiSyncInFlight = false;
+let lastUfiSyncAtMs = 0;
+let ufiSyncVersionState = { nodeUrl: '', viewerNodeId: '', radiusKm: null, limit: 250, vf: '', va: '' };
+
+async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = false } = {}) {
+  const decision = shouldRunUfiSync({
+    trigger,
+    nowMs: Date.now(),
+    lastSyncAtMs: lastUfiSyncAtMs,
+    inFlight: ufiSyncInFlight,
+    force
+  });
+  if (!decision.run) return;
+
   const cfg = getUfiNodeConfig();
   if (!cfg.nodeUrl && !serverConnected) {
     ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: '' };
@@ -4673,187 +4690,237 @@ async function syncGlobalUfiIndex({ silent = false } = {}) {
     return;
   }
 
-  const blockMinorsInUfi = Boolean(getPolicyParam('blockMinorsInUfi'));
-  const shieldRadiusKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
-  const userDiffusionScope = getUserDiffusionScope();
-  let nodeIdentity = null;
+  ufiSyncInFlight = true;
   try {
-    nodeIdentity = await getOrCreateLocalNodeIdentity();
-    if (nodeIdentity?.nodeId) {
-      cachedLocalNodeId = nodeIdentity.nodeId;
-      modals.setState({ localNodeId: nodeIdentity.nodeId });
-    }
-  } catch {}
-
-  let publishedCount = 0;
-  if (cfg.autoPublish && Boolean(currentConsent?.accepted) && nodeIdentity) {
+    const blockMinorsInUfi = Boolean(getPolicyParam('blockMinorsInUfi'));
+    const shieldRadiusKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+    const userDiffusionScope = getUserDiffusionScope();
+    let nodeIdentity = null;
     try {
-      const candidates = baseCatalog.filter(
-        (it) =>
-          Boolean(it.isUserUpload) &&
-          !it.isDerivative &&
-          evaluateUfiPublicationEligibility(it, {
-            blockMinorsInUfi,
-            shieldRadiusKm,
-            userDiffusionScope
-          }).eligible &&
-          (
-            !it.sourceMetadata?.publishedToUfiAt ||
-            Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
-          )
-      );
-      const batch = candidates.slice(0, 150);
-      for (let i = 0; i < batch.length; i += 4) {
-        const chunk = batch.slice(i, i + 4);
-        await Promise.all(chunk.map(async (item) => {
-          const scopedItem = { ...item, diffusionSettings: { ...(item.diffusionSettings || {}), visibilityScope: userDiffusionScope } };
-          const portable = buildPortableFicha(scopedItem, { nodeId: nodeIdentity.nodeId });
-          const signed = await signPortableFicha(portable, nodeIdentity);
-          const pubRes = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
-          if (pubRes.success) {
-            item.sourceMetadata = {
-              ...(item.sourceMetadata || {}),
-              publishedToUfiAt: new Date().toISOString(),
-              publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
-            };
-            await saveVaultItem(item);
-            publishedCount++;
-          }
-        }));
+      nodeIdentity = await getOrCreateLocalNodeIdentity();
+      if (nodeIdentity?.nodeId) {
+        cachedLocalNodeId = nodeIdentity.nodeId;
+        modals.setState({ localNodeId: nodeIdentity.nodeId });
       }
     } catch {}
-  }
 
-  // Publicar colecciones locales propias que aún no estén en el nodo UFI (p.ej. creadas antes de v26)
-  if (cfg.nodeUrl && nodeIdentity?.nodeId) {
-    try {
-      const localCols = loadCommercialCollections();
-      const pendingCols = localCols.filter((c) => {
-        if (!c?.id || c.isSeedGuide || c.isGlobalUfi) return false;
-        if (!isCollectionOwnedByNode(c, nodeIdentity.nodeId)) return false;
-        const missingNode = !String(c.sponsorNodeId || '').trim();
-        const updMs = Date.parse(c.updatedAtIso || c.soldAtIso || c.expiredAtIso || c.createdAtIso || '') || 0;
-        const pubMs = Date.parse(c.publishedToUfiAt || '') || 0;
-        return missingNode || updMs > pubMs;
-      });
-      if (pendingCols.length > 0) {
-        const publishedMap = new Map();
-        await Promise.all(pendingCols.slice(0, 20).map(async (c) => {
-          const payload = { ...c, sponsorNodeId: c.sponsorNodeId || nodeIdentity.nodeId };
-          const r = await publishUfiCollection(payload, cfg.nodeUrl);
-          if (r.success) {
-            publishedMap.set(c.id, {
-              sponsorNodeId: payload.sponsorNodeId,
-              publishedToUfiAt: new Date().toISOString()
-            });
+    let publishedCount = 0;
+    if (cfg.autoPublish && Boolean(currentConsent?.accepted) && nodeIdentity) {
+      try {
+        const candidates = baseCatalog.filter(
+          (it) =>
+            Boolean(it.isUserUpload) &&
+            !it.isDerivative &&
+            evaluateUfiPublicationEligibility(it, {
+              blockMinorsInUfi,
+              shieldRadiusKm,
+              userDiffusionScope
+            }).eligible &&
+            (
+              !it.sourceMetadata?.publishedToUfiAt ||
+              Number(it.sourceMetadata?.publishedUfiMetaVersion || 0) < PORTABLE_FICHA_METADATA_VERSION
+            )
+        );
+        const batch = candidates.slice(0, 150);
+        if (batch.length > 0) {
+          const signedPairs = [];
+          for (const item of batch) {
+            const scopedItem = { ...item, diffusionSettings: { ...(item.diffusionSettings || {}), visibilityScope: userDiffusionScope } };
+            const portable = buildPortableFicha(scopedItem, { nodeId: nodeIdentity.nodeId });
+            const signed = await signPortableFicha(portable, nodeIdentity);
+            signedPairs.push({ item, signed });
           }
-        }));
-        if (publishedMap.size > 0) {
-          const refreshed = loadCommercialCollections().map((c) => (
-            publishedMap.has(c?.id) ? { ...c, ...publishedMap.get(c.id) } : c
-          ));
-          saveMergedCollections(refreshed);
+          const batchRes = await publishSignedFichasBatchToUfi(
+            signedPairs.map((p) => p.signed),
+            cfg.nodeUrl
+          );
+          const nowIso = new Date().toISOString();
+          for (const pair of signedPairs) {
+            if (batchRes.acceptedIds.has(pair.signed.idu)) {
+              pair.item.sourceMetadata = {
+                ...(pair.item.sourceMetadata || {}),
+                publishedToUfiAt: nowIso,
+                publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
+              };
+              await saveVaultItem(pair.item);
+              publishedCount++;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // Publicar colecciones locales propias que aún no estén en el nodo UFI (p.ej. creadas antes de v26)
+    let publishedCollectionsCount = 0;
+    if (cfg.nodeUrl && nodeIdentity?.nodeId) {
+      try {
+        const localCols = loadCommercialCollections();
+        const pendingCols = localCols.filter((c) => {
+          if (!c?.id || c.isSeedGuide || c.isGlobalUfi) return false;
+          if (!isCollectionOwnedByNode(c, nodeIdentity.nodeId)) return false;
+          const missingNode = !String(c.sponsorNodeId || '').trim();
+          const updMs = Date.parse(c.updatedAtIso || c.soldAtIso || c.expiredAtIso || c.createdAtIso || '') || 0;
+          const pubMs = Date.parse(c.publishedToUfiAt || '') || 0;
+          return missingNode || updMs > pubMs;
+        });
+        if (pendingCols.length > 0) {
+          const publishedMap = new Map();
+          await Promise.all(pendingCols.slice(0, 20).map(async (c) => {
+            const payload = { ...c, sponsorNodeId: c.sponsorNodeId || nodeIdentity.nodeId };
+            const r = await publishUfiCollection(payload, cfg.nodeUrl);
+            if (r.success) {
+              publishedMap.set(c.id, {
+                sponsorNodeId: payload.sponsorNodeId,
+                publishedToUfiAt: new Date().toISOString()
+              });
+            }
+          }));
+          if (publishedMap.size > 0) {
+            publishedCollectionsCount = publishedMap.size;
+            const refreshed = loadCommercialCollections().map((c) => (
+              publishedMap.has(c?.id) ? { ...c, ...publishedMap.get(c.id) } : c
+            ));
+            saveMergedCollections(refreshed);
+          }
+        }
+      } catch {}
+    }
+
+    const { vf, va } = resolveSyncVersionParams(ufiSyncVersionState, {
+      nodeUrl: cfg.nodeUrl,
+      viewerNodeId: nodeIdentity?.nodeId || '',
+      radiusKm: shieldRadiusKm,
+      limit: 250,
+      invalidateFeed: publishedCount > 0 || force,
+      invalidateAtlas: publishedCollectionsCount > 0 || force
+    });
+
+    const syncRes = await fetchGlobalUfiSync(cfg.nodeUrl, {
+      limit: 250,
+      viewerNodeId: nodeIdentity?.nodeId || '',
+      radiusKm: shieldRadiusKm,
+      vf,
+      va
+    });
+
+    if (!syncRes.connected) {
+      ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
+      modals.setState({ ufiGlobalStats });
+      if (!silent) showToast('No se pudo conectar al nodo UFI configurado');
+      return;
+    }
+
+    lastUfiSyncAtMs = Date.now();
+    ufiSyncVersionState = {
+      nodeUrl: cfg.nodeUrl,
+      viewerNodeId: nodeIdentity?.nodeId || '',
+      radiusKm: shieldRadiusKm,
+      limit: 250,
+      vf: syncRes.versions?.feed || '',
+      va: syncRes.versions?.atlas || ''
+    };
+
+    if (!syncRes.atlasUnchanged) {
+      if (syncRes.eventsConnected !== false) {
+        globalUfiEvents = syncRes.events || [];
+        syncBillboardSlides();
+        if (mapExplorer.isOpen()) {
+          const liveAtlas = buildLiveAtlasData();
+          mapExplorer.refreshAtlasData({
+            allItems: baseCatalog,
+            atlasCollections: liveAtlas.collections,
+            atlasEvents: liveAtlas.events
+          });
         }
       }
-    } catch {}
-  }
+      if (syncRes.collectionsConnected !== false) {
+        const colMerge = mergeLocalAndGlobalCollections(
+          loadCommercialCollections(),
+          syncRes.collections || [],
+          nodeIdentity?.nodeId || cachedLocalNodeId || ''
+        );
+        if (colMerge.addedFromGlobal > 0 || colMerge.updatedFromGlobal > 0) {
+          saveMergedCollections(colMerge.merged);
+          syncBillboardSlides();
+          refreshCanvas();
+          syncCollectionBuilderUi();
+          if (mapExplorer.isOpen()) {
+            const liveAtlas = buildLiveAtlasData();
+            mapExplorer.refreshAtlasData({
+              allItems: baseCatalog,
+              atlasCollections: liveAtlas.collections,
+              atlasEvents: liveAtlas.events
+            });
+          }
+          if (modals.isOpen() && (modals.activeOverlay === 'collections' || modals.activeOverlay === 'collectionDetail')) {
+            modals.render();
+          }
+        }
+      }
+    }
 
-  const [feedRes, eventsRes, collectionsRes] = await Promise.all([
-    fetchGlobalUfiFeed(cfg.nodeUrl, {
-      viewerNodeId: nodeIdentity?.nodeId || '',
-      radiusKm: shieldRadiusKm
-    }),
-    fetchGlobalUfiEvents(cfg.nodeUrl),
-    fetchGlobalUfiCollections(cfg.nodeUrl)
-  ]);
-  if (eventsRes?.connected) {
-    globalUfiEvents = eventsRes.events;
-    syncBillboardSlides();
-    if (mapExplorer.isOpen()) {
-      const liveAtlas = buildLiveAtlasData();
-      mapExplorer.refreshAtlasData({
-        allItems: baseCatalog,
-        atlasCollections: liveAtlas.collections,
-        atlasEvents: liveAtlas.events
+    let addedFromGlobal = 0;
+    let uniqueNodesCount = ufiGlobalStats?.uniqueNodes || 0;
+    let totalGlobalAdCount = Math.max(Number(syncRes.totalGlobalAd || 0), baseCatalog.length);
+
+    if (!syncRes.feedUnchanged) {
+      const liveGlobalIds = new Set(syncRes.items.map((x) => x?.id || x?.idu).filter(Boolean));
+      const prunedLocalBase = baseCatalog.filter((it) => {
+        if (it?.isGlobalUfi && !it?.isUserUpload) {
+          return liveGlobalIds.has(it.id);
+        }
+        return true;
       });
-    }
-  }
-  if (collectionsRes?.connected) {
-    const colMerge = mergeLocalAndGlobalCollections(
-      loadCommercialCollections(),
-      collectionsRes.collections,
-      nodeIdentity?.nodeId || cachedLocalNodeId || ''
-    );
-    if (colMerge.addedFromGlobal > 0 || colMerge.updatedFromGlobal > 0) {
-      saveMergedCollections(colMerge.merged);
-      syncBillboardSlides();
-      refreshCanvas();
-      syncCollectionBuilderUi();
-      if (mapExplorer.isOpen()) {
-        const liveAtlas = buildLiveAtlasData();
-        mapExplorer.refreshAtlasData({
-          allItems: baseCatalog,
-          atlasCollections: liveAtlas.collections,
-          atlasEvents: liveAtlas.events
-        });
+      const removedFromFeed = baseCatalog.length - prunedLocalBase.length;
+
+      const mergeRes = mergeLocalAndGlobalCatalog(prunedLocalBase, syncRes.items.map((raw) => new IDU(raw)));
+      addedFromGlobal = mergeRes.addedFromGlobal;
+      if (removedFromFeed > 0 || mergeRes.addedFromGlobal > 0 || mergeRes.updatedFromGlobal > 0) {
+        baseCatalog = mergeRes.merged;
+        tiledDeskItems = buildDeskGrid(baseCatalog);
+        refreshCanvas();
       }
-      if (modals.isOpen() && (modals.activeOverlay === 'collections' || modals.activeOverlay === 'collectionDetail')) {
-        modals.render();
-      }
+      uniqueNodesCount = Math.max(syncRes.uniqueNodes, mergeRes.globalNodesCount);
+      totalGlobalAdCount = Math.max(syncRes.totalGlobalAd, mergeRes.globalTotalCount);
     }
-  }
-  if (!feedRes.connected) {
-    ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
+
+    ufiGlobalStats = {
+      connected: true,
+      uniqueNodes: uniqueNodesCount,
+      totalGlobalAd: totalGlobalAdCount,
+      nodeUrl: cfg.nodeUrl
+    };
     modals.setState({ ufiGlobalStats });
-    if (!silent) showToast('No se pudo conectar al nodo UFI configurado');
-    return;
-  }
 
-  const liveGlobalIds = new Set(feedRes.items.map((x) => x?.id || x?.idu).filter(Boolean));
-  const prunedLocalBase = baseCatalog.filter((it) => {
-    if (it?.isGlobalUfi && !it?.isUserUpload) {
-      return liveGlobalIds.has(it.id);
+    // Alerta automática de escala Fase 4 (Ajustes #1 D1 índice invertido + #3 R2 miniaturas)
+    try {
+      const totalAd = Math.max(baseCatalog.length, Number(ufiGlobalStats.totalGlobalAd || 0));
+      const nodes = Number(ufiGlobalStats.uniqueNodes || 0);
+      const level = (totalAd >= 4000 || nodes >= 50)
+        ? 'critical'
+        : ((totalAd >= 2000 || nodes >= 15) ? 'warning' : 'ok');
+      const seenKey = 'joubipick_ufi_scale_alert_level_v1';
+      const prevLevel = localStorage.getItem(seenKey) || 'ok';
+      if (level !== 'ok' && level !== prevLevel) {
+        localStorage.setItem(seenKey, level);
+        const msg = level === 'critical'
+          ? `Alerta Fase 4 (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): activar índice invertido D1 y miniaturas R2.`
+          : `Aviso de escala (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): conviene preparar Ajustes #1 y #3 (D1 + R2).`;
+        showToast(msg);
+      }
+    } catch {}
+
+    if (trigger === 'home' && addedFromGlobal > 0) {
+      showToast(`+${addedFromGlobal} fotos nuevas del UFI`);
+    } else if (!silent) {
+      const pubPart = publishedCount > 0 ? ` · ${publishedCount} publicadas` : '';
+      const statusPart = syncRes.feedUnchanged
+        ? `Índice UFI al día (${ufiGlobalStats.uniqueNodes} nodos)`
+        : `Índice UFI sincronizado: +${addedFromGlobal} UF globales (${ufiGlobalStats.uniqueNodes} nodos)`;
+      showToast(`${statusPart}${pubPart}`);
     }
-    return true;
-  });
-  const removedFromFeed = baseCatalog.length - prunedLocalBase.length;
-
-  const mergeRes = mergeLocalAndGlobalCatalog(prunedLocalBase, feedRes.items.map((raw) => new IDU(raw)));
-  if (removedFromFeed > 0 || mergeRes.addedFromGlobal > 0 || mergeRes.updatedFromGlobal > 0) {
-    baseCatalog = mergeRes.merged;
-    tiledDeskItems = buildDeskGrid(baseCatalog);
-    refreshCanvas();
-  }
-
-  ufiGlobalStats = {
-    connected: true,
-    uniqueNodes: Math.max(feedRes.uniqueNodes, mergeRes.globalNodesCount),
-    totalGlobalAd: Math.max(feedRes.totalGlobalAd, mergeRes.globalTotalCount),
-    nodeUrl: cfg.nodeUrl
-  };
-  modals.setState({ ufiGlobalStats });
-
-  // Alerta automática de escala Fase 4 (Ajustes #1 D1 índice invertido + #3 R2 miniaturas)
-  try {
-    const totalAd = Math.max(baseCatalog.length, Number(ufiGlobalStats.totalGlobalAd || 0));
-    const nodes = Number(ufiGlobalStats.uniqueNodes || 0);
-    const level = (totalAd >= 4000 || nodes >= 50)
-      ? 'critical'
-      : ((totalAd >= 2000 || nodes >= 15) ? 'warning' : 'ok');
-    const seenKey = 'joubipick_ufi_scale_alert_level_v1';
-    const prevLevel = localStorage.getItem(seenKey) || 'ok';
-    if (level !== 'ok' && level !== prevLevel) {
-      localStorage.setItem(seenKey, level);
-      const msg = level === 'critical'
-        ? `Alerta Fase 4 (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): activar índice invertido D1 y miniaturas R2.`
-        : `Aviso de escala (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): conviene preparar Ajustes #1 y #3 (D1 + R2).`;
-      showToast(msg);
-    }
-  } catch {}
-
-  if (!silent) {
-    const pubPart = publishedCount > 0 ? ` · ${publishedCount} publicadas` : '';
-    showToast(`Índice UFI sincronizado: +${mergeRes.addedFromGlobal} UF globales (${ufiGlobalStats.uniqueNodes} nodos)${pubPart}`);
+  } finally {
+    ufiSyncInFlight = false;
   }
 }
 

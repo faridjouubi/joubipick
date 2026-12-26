@@ -88,6 +88,190 @@ const VALID_COLLECTION_KINDS = new Set(['CP', 'CC']);
 const VALID_COLLECTION_STATUSES = new Set(['active', 'sold', 'expired', 'released_inactive', 'released_downgrade']);
 const MAX_COLLECTION_THUMB_CHARS = 60000;
 const COLLECTION_TTL_SECONDS = 60 * 60 * 24 * 180;
+const SNAPSHOT_FICHAS_KEY = '__snapshot_fichas_v1__';
+const SNAPSHOT_ATLAS_KEY = '__snapshot_atlas_v1__';
+const MAX_SNAPSHOT_FICHAS = 500;
+const MAX_SNAPSHOT_BYTES = 18000000;
+const MAX_BATCH_FICHAS = 25;
+const UTF8_ENCODER = new TextEncoder();
+
+function trimFichasForSnapshot(items = []) {
+  const byIdu = new Map();
+  for (const it of items) {
+    if (!it || typeof it !== 'object' || !it.idu) continue;
+    const prev = byIdu.get(it.idu);
+    if (!prev || String(it.issuedAt || '').localeCompare(String(prev.issuedAt || '')) >= 0) {
+      byIdu.set(it.idu, it);
+    }
+  }
+  const sorted = Array.from(byIdu.values())
+    .sort((a, b) => String(b.issuedAt || '').localeCompare(String(a.issuedAt || '')))
+    .slice(0, MAX_SNAPSHOT_FICHAS);
+  while (sorted.length > 0 && UTF8_ENCODER.encode(JSON.stringify(sorted)).length > MAX_SNAPSHOT_BYTES) {
+    sorted.pop();
+  }
+  return sorted;
+}
+
+function buildFichaMetadata(ficha, check, request) {
+  const issuedAt = ficha.issuedAt || new Date().toISOString();
+  const photoCity = normCity(ficha.geografia?.macro?.ciudad || '');
+  const photoCoords = parseValidCoordPair(ficha.geografia?.macro?.lat, ficha.geografia?.macro?.lng);
+  const photoLat = photoCoords ? roundMacroCoord(photoCoords.lat) : null;
+  const photoLng = photoCoords ? roundMacroCoord(photoCoords.lng) : null;
+
+  const galleryCity = normCity(ficha.geografia?.galleryMacro?.ciudad || request.cf?.city || '');
+  const galleryCoords =
+    parseValidCoordPair(ficha.geografia?.galleryMacro?.lat, ficha.geografia?.galleryMacro?.lng) ||
+    parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
+  const galleryLat = galleryCoords ? roundMacroCoord(galleryCoords.lat) : null;
+  const galleryLng = galleryCoords ? roundMacroCoord(galleryCoords.lng) : null;
+
+  const originCity = photoCity || galleryCity;
+  const originLat = photoLat ?? galleryLat;
+  const originLng = photoLng ?? galleryLng;
+
+  return {
+    metaVersion: 4,
+    nodeId: ficha.nodeId,
+    issuedAt,
+    containsPeople: Boolean(check.hasPeople),
+    visibilityScope: check.scope || 'global_out_of_locality',
+    photoCity,
+    photoLat,
+    photoLng,
+    galleryCity,
+    galleryLat,
+    galleryLng,
+    originCity,
+    originLat,
+    originLng
+  };
+}
+
+async function loadFichasSnapshot(env) {
+  const snap = await env.UFI_INDEX.get(SNAPSHOT_FICHAS_KEY, { type: 'json' });
+  if (snap && Array.isArray(snap.items) && typeof snap.version === 'string' && snap.version) {
+    return snap;
+  }
+
+  const allKeys = [];
+  let cursor;
+  do {
+    const page = await env.UFI_INDEX.list({ prefix: 'ficha:', limit: 1000, cursor });
+    if (Array.isArray(page.keys)) allKeys.push(...page.keys);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor && allKeys.length < 5000);
+
+  allKeys.sort((a, b) => String(b.metadata?.issuedAt || '').localeCompare(String(a.metadata?.issuedAt || '')));
+  const rawItems = (await Promise.all(allKeys.slice(0, MAX_SNAPSHOT_FICHAS).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
+  const eligible = rawItems.filter((it) => checkFichaEligibility(it).ok);
+  const items = trimFichasForSnapshot(eligible);
+  const nextSnap = {
+    version: `f-${Date.now().toString(36)}-${items.length}`,
+    updatedAt: new Date().toISOString(),
+    totalGlobalAd: allKeys.length,
+    items
+  };
+  await env.UFI_INDEX.put(SNAPSHOT_FICHAS_KEY, JSON.stringify(nextSnap));
+  return nextSnap;
+}
+
+async function loadAtlasSnapshot(env) {
+  const snap = await env.UFI_INDEX.get(SNAPSHOT_ATLAS_KEY, { type: 'json' });
+  if (snap && Array.isArray(snap.events) && Array.isArray(snap.collections) && typeof snap.version === 'string' && snap.version) {
+    return snap;
+  }
+
+  const eventKeys = [];
+  let evCursor;
+  do {
+    const page = await env.UFI_INDEX.list({ prefix: 'event:', limit: 500, cursor: evCursor });
+    if (Array.isArray(page.keys)) eventKeys.push(...page.keys);
+    evCursor = page.list_complete ? undefined : page.cursor;
+  } while (evCursor && eventKeys.length < 500);
+  eventKeys.sort((a, b) => String(b.metadata?.createdAt || '').localeCompare(String(a.metadata?.createdAt || '')));
+
+  const colKeys = [];
+  let colCursor;
+  do {
+    const page = await env.UFI_INDEX.list({ prefix: 'col:', limit: 200, cursor: colCursor });
+    if (Array.isArray(page.keys)) colKeys.push(...page.keys);
+    colCursor = page.list_complete ? undefined : page.cursor;
+  } while (colCursor && colKeys.length < 200);
+
+  const [rawEvents, rawCols] = await Promise.all([
+    Promise.all(eventKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' }))),
+    Promise.all(colKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))
+  ]);
+
+  const events = rawEvents
+    .filter((ev) => ev && !ev.paused && ev.status !== 'closed')
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 200);
+  const collections = rawCols
+    .filter((c) => c && c.id && VALID_COLLECTION_KINDS.has(c.kind))
+    .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a))
+    .slice(0, 200);
+
+  const nextSnap = {
+    version: `a-${Date.now().toString(36)}-${events.length}-${collections.length}`,
+    updatedAt: new Date().toISOString(),
+    events,
+    collections
+  };
+  await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify(nextSnap));
+  return nextSnap;
+}
+
+function parseViewerFromRequest(request) {
+  const viewerCoords = parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
+  return {
+    city: normCity(request.cf?.city || ''),
+    lat: viewerCoords?.lat ?? null,
+    lng: viewerCoords?.lng ?? null
+  };
+}
+
+function filterFeedForViewer(fichasSnap, { viewerNodeId = '', viewer, radiusKm = 50, limit = 250 }) {
+  const sourceItems = Array.isArray(fichasSnap?.items) ? fichasSnap.items : [];
+  let filteredLocalPeopleCount = 0;
+  const items = [];
+
+  for (let i = 0; i < sourceItems.length; i++) {
+    const it = sourceItems[i];
+    const elig = checkFichaEligibility(it);
+    if (!elig.ok) continue;
+    if (
+      elig.hasPeople &&
+      elig.scope !== 'local_commercial_promo' &&
+      (!viewerNodeId || it.nodeId !== viewerNodeId)
+    ) {
+      const origin = {
+        photoCity: it.geografia?.macro?.ciudad || '',
+        photoLat: it.geografia?.macro?.lat,
+        photoLng: it.geografia?.macro?.lng,
+        galleryCity: it.geografia?.galleryMacro?.ciudad || '',
+        galleryLat: it.geografia?.galleryMacro?.lat,
+        galleryLng: it.geografia?.galleryMacro?.lng
+      };
+      if (isWithinLocalShield(origin, viewer, radiusKm)) {
+        filteredLocalPeopleCount++;
+        continue;
+      }
+    }
+    items.push(it);
+    if (items.length >= limit) break;
+  }
+
+  const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
+  return {
+    items,
+    filteredLocalPeopleCount,
+    totalGlobalAd: Math.max(Number(fichasSnap?.totalGlobalAd || 0), sourceItems.length),
+    uniqueNodes
+  };
+}
 
 function getColTimestampMs(col) {
   const raw = col?.updatedAtIso || col?.soldAtIso || col?.expiredAtIso || col?.releasedAt || col?.createdAtIso || '';
@@ -223,7 +407,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/health') {
-      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v6' });
+      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v7' });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
@@ -278,6 +462,71 @@ export default {
       return jsonResponse({ success: true, cached: false, es, en: [] });
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/ufi/sync') {
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
+      const viewerNodeId = String(url.searchParams.get('viewerNodeId') || '').trim();
+      const rawRadius = url.searchParams.get('radiusKm');
+      const radiusKm = rawRadius !== null && rawRadius !== ''
+        ? Math.min(500, Math.max(0, Number(rawRadius) || 0))
+        : 50;
+      const vf = String(url.searchParams.get('vf') || '');
+      const va = String(url.searchParams.get('va') || '');
+      const viewer = parseViewerFromRequest(request);
+
+      const [fichasSnap, atlasSnap] = await Promise.all([
+        loadFichasSnapshot(env),
+        loadAtlasSnapshot(env)
+      ]);
+
+      const feedVersion = `${fichasSnap.version}|${viewerNodeId || 'anon'}|${viewer.city || ''}|${radiusKm}|${limit}`;
+      const atlasVersion = atlasSnap.version;
+
+      let feed;
+      if (vf && vf === feedVersion) {
+        feed = {
+          unchanged: true,
+          version: feedVersion,
+          totalGlobalAd: Math.max(Number(fichasSnap.totalGlobalAd || 0), fichasSnap.items.length)
+        };
+      } else {
+        const filtered = filterFeedForViewer(fichasSnap, { viewerNodeId, viewer, radiusKm, limit });
+        feed = {
+          unchanged: false,
+          version: feedVersion,
+          shieldSummary: {
+            radiusKm,
+            viewerCity: viewer.city || null
+          },
+          ...filtered
+        };
+      }
+
+      let atlas;
+      if (va && va === atlasVersion) {
+        atlas = {
+          unchanged: true,
+          version: atlasVersion
+        };
+      } else {
+        atlas = {
+          unchanged: false,
+          version: atlasVersion,
+          totalEvents: atlasSnap.events.length,
+          events: atlasSnap.events,
+          totalCollections: atlasSnap.collections.length,
+          collections: atlasSnap.collections
+        };
+      }
+
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v7',
+        versions: { feed: feedVersion, atlas: atlasVersion },
+        feed,
+        atlas
+      });
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/ufi/feed') {
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 250));
       const viewerNodeId = String(url.searchParams.get('viewerNodeId') || '').trim();
@@ -285,117 +534,38 @@ export default {
       const radiusKm = rawRadius !== null && rawRadius !== ''
         ? Math.min(500, Math.max(0, Number(rawRadius) || 0))
         : 50;
-      const viewerCoords = parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
-      const viewer = {
-        city: normCity(request.cf?.city || ''),
-        lat: viewerCoords?.lat ?? null,
-        lng: viewerCoords?.lng ?? null
-      };
+      const viewer = parseViewerFromRequest(request);
+      const fichasSnap = await loadFichasSnapshot(env);
+      const filtered = filterFeedForViewer(fichasSnap, { viewerNodeId, viewer, radiusKm, limit });
 
-      const allKeys = [];
-      let cursor;
-      do {
-        const page = await env.UFI_INDEX.list({ prefix: 'ficha:', limit: 1000, cursor });
-        if (Array.isArray(page.keys)) allKeys.push(...page.keys);
-        cursor = page.list_complete ? undefined : page.cursor;
-      } while (cursor && allKeys.length < 5000);
-
-      allKeys.sort((a, b) => String(b.metadata?.issuedAt || '').localeCompare(String(a.metadata?.issuedAt || '')));
-      let filteredLocalPeopleCount = 0;
-      const candidateKeys = [];
-      for (const k of allKeys) {
-        const meta = k.metadata || {};
-        if (
-          meta.containsPeople === true &&
-          meta.visibilityScope !== 'local_commercial_promo' &&
-          (!viewerNodeId || meta.nodeId !== viewerNodeId) &&
-          isWithinLocalShield(meta, viewer, radiusKm)
-        ) {
-          filteredLocalPeopleCount++;
-          continue;
-        }
-        candidateKeys.push(k);
-        if (candidateKeys.length >= limit) break;
-      }
-
-      const rawItems = (await Promise.all(candidateKeys.map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
-      const items = [];
-      for (let i = 0; i < rawItems.length; i++) {
-        const it = rawItems[i];
-        const elig = checkFichaEligibility(it);
-        if (!elig.ok) continue;
-        if (
-          elig.hasPeople &&
-          elig.scope !== 'local_commercial_promo' &&
-          (!viewerNodeId || it.nodeId !== viewerNodeId)
-        ) {
-          const fallbackOrigin = {
-            photoCity: it.geografia?.macro?.ciudad || '',
-            photoLat: it.geografia?.macro?.lat,
-            photoLng: it.geografia?.macro?.lng,
-            galleryCity: it.geografia?.galleryMacro?.ciudad || '',
-            galleryLat: it.geografia?.galleryMacro?.lat,
-            galleryLng: it.geografia?.galleryMacro?.lng
-          };
-          if (isWithinLocalShield(fallbackOrigin, viewer, radiusKm)) {
-            filteredLocalPeopleCount++;
-            continue;
-          }
-        }
-        items.push(it);
-      }
-
-      const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v6',
+        nodeVersion: 'ufi-index-v7',
         shieldSummary: {
           radiusKm,
           viewerCity: viewer.city || null
         },
-        filteredLocalPeopleCount,
-        totalGlobalAd: allKeys.length,
-        uniqueNodes,
-        items
+        ...filtered
       });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/events') {
-      const eventKeys = [];
-      let cursor;
-      do {
-        const page = await env.UFI_INDEX.list({ prefix: 'event:', limit: 500, cursor });
-        if (Array.isArray(page.keys)) eventKeys.push(...page.keys);
-        cursor = page.list_complete ? undefined : page.cursor;
-      } while (cursor && eventKeys.length < 500);
-      eventKeys.sort((a, b) => String(b.metadata?.createdAt || '').localeCompare(String(a.metadata?.createdAt || '')));
-      const rawEvents = (await Promise.all(eventKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
-      const events = rawEvents.filter((ev) => !ev.paused && ev.status !== 'closed');
+      const atlasSnap = await loadAtlasSnapshot(env);
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v6',
-        totalEvents: events.length,
-        events
+        nodeVersion: 'ufi-index-v7',
+        totalEvents: atlasSnap.events.length,
+        events: atlasSnap.events
       });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/collections') {
-      const colKeys = [];
-      let cursor;
-      do {
-        const page = await env.UFI_INDEX.list({ prefix: 'col:', limit: 200, cursor });
-        if (Array.isArray(page.keys)) colKeys.push(...page.keys);
-        cursor = page.list_complete ? undefined : page.cursor;
-      } while (cursor && colKeys.length < 200);
-      const rawCols = (await Promise.all(colKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))).filter(Boolean);
-      const collections = rawCols
-        .filter((c) => c && c.id && VALID_COLLECTION_KINDS.has(c.kind))
-        .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a));
+      const atlasSnap = await loadAtlasSnapshot(env);
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v6',
-        totalCollections: collections.length,
-        collections
+        nodeVersion: 'ufi-index-v7',
+        totalCollections: atlasSnap.collections.length,
+        collections: atlasSnap.collections
       });
     }
 
@@ -430,7 +600,7 @@ export default {
         if (existing.status === 'sold' && status === 'active') {
           return jsonResponse({
             success: true,
-            nodeVersion: 'ufi-index-v6',
+            nodeVersion: 'ufi-index-v7',
             preservedExisting: true,
             id: rawId,
             collection: existing
@@ -443,7 +613,7 @@ export default {
         if (existingTs > 0 && incomingTs > 0 && (existingTs > incomingTs || (existingTs === incomingTs && existingRounds > incomingRounds))) {
           return jsonResponse({
             success: true,
-            nodeVersion: 'ufi-index-v6',
+            nodeVersion: 'ufi-index-v7',
             preservedExisting: true,
             id: rawId,
             collection: existing
@@ -544,9 +714,23 @@ export default {
         metadata: { kind, status, sponsorNodeId, updatedAtIso: sanitized.updatedAtIso }
       });
 
+      const atlasSnap = await loadAtlasSnapshot(env);
+      const nextCols = [
+        sanitized,
+        ...atlasSnap.collections.filter((c) => c && c.id !== rawId)
+      ]
+        .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a))
+        .slice(0, 200);
+      await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
+        version: `a-${Date.now().toString(36)}-${atlasSnap.events.length}-${nextCols.length}`,
+        updatedAt: new Date().toISOString(),
+        events: atlasSnap.events,
+        collections: nextCols
+      }));
+
       return jsonResponse({
         success: true,
-        nodeVersion: 'ufi-index-v6',
+        nodeVersion: 'ufi-index-v7',
         id: rawId,
         collection: sanitized
       });
@@ -611,7 +795,86 @@ export default {
         expirationTtl: 60 * 60 * 24 * 180,
         metadata: { id, kind, organizerRole, nodeId, ciudad, lat, lng, createdAt, status: 'active' }
       });
-      return jsonResponse({ success: true, event: record }, 201);
+
+      const atlasSnap = await loadAtlasSnapshot(env);
+      const nextEvents = [
+        record,
+        ...atlasSnap.events.filter((ev) => ev && ev.id !== id && !ev.paused && ev.status !== 'closed')
+      ]
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 200);
+      await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
+        version: `a-${Date.now().toString(36)}-${nextEvents.length}-${atlasSnap.collections.length}`,
+        updatedAt: new Date().toISOString(),
+        events: nextEvents,
+        collections: atlasSnap.collections
+      }));
+
+      return jsonResponse({ success: true, nodeVersion: 'ufi-index-v7', event: record }, 201);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ufi/fichas/batch') {
+      const body = await request.json().catch(() => null);
+      const incoming = Array.isArray(body?.fichas) ? body.fichas : null;
+      if (!incoming || incoming.length === 0) {
+        return jsonResponse({ success: false, error: 'empty_batch' }, 400);
+      }
+      if (incoming.length > MAX_BATCH_FICHAS) {
+        return jsonResponse({ success: false, error: 'batch_exceeds_limit' }, 400);
+      }
+
+      const fichasSnap = await loadFichasSnapshot(env);
+      const byIdu = new Map();
+      for (const it of fichasSnap.items) {
+        if (it?.idu) byIdu.set(it.idu, it);
+      }
+
+      const accepted = [];
+      const rejected = [];
+      let newGlobalCount = 0;
+
+      for (const ficha of incoming) {
+        const check = await verifySignedFicha(ficha);
+        if (!check.ok) {
+          rejected.push({ idu: ficha?.idu || null, error: check.reason, status: check.status || 400 });
+          continue;
+        }
+        let existing = byIdu.get(ficha.idu) || null;
+        if (!existing) {
+          existing = await env.UFI_INDEX.get(`ficha:${ficha.idu}`, { type: 'json' });
+        }
+        if (existing && existing.nodeId !== ficha.nodeId) {
+          rejected.push({ idu: ficha.idu, error: 'external_copy_conflict', status: 409 });
+          continue;
+        }
+        await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
+          metadata: buildFichaMetadata(ficha, check, request)
+        });
+        if (!existing) newGlobalCount++;
+        byIdu.set(ficha.idu, ficha);
+        accepted.push(ficha.idu);
+      }
+
+      let version = fichasSnap.version;
+      if (accepted.length > 0) {
+        const nextItems = trimFichasForSnapshot(Array.from(byIdu.values()));
+        const nextTotal = Math.max(Number(fichasSnap.totalGlobalAd || 0) + newGlobalCount, nextItems.length);
+        version = `f-${Date.now().toString(36)}-${nextItems.length}-${accepted.length}`;
+        await env.UFI_INDEX.put(SNAPSHOT_FICHAS_KEY, JSON.stringify({
+          version,
+          updatedAt: new Date().toISOString(),
+          totalGlobalAd: nextTotal,
+          items: nextItems
+        }));
+      }
+
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v7',
+        accepted,
+        rejected,
+        version
+      });
     }
 
     if (request.method === 'POST' && url.pathname === '/api/ufi/fichas') {
@@ -626,43 +889,32 @@ export default {
         return jsonResponse({ success: false, error: 'external_copy_conflict' }, 409);
       }
 
-      const issuedAt = ficha.issuedAt || new Date().toISOString();
-      const photoCity = normCity(ficha.geografia?.macro?.ciudad || '');
-      const photoCoords = parseValidCoordPair(ficha.geografia?.macro?.lat, ficha.geografia?.macro?.lng);
-      const photoLat = photoCoords ? roundMacroCoord(photoCoords.lat) : null;
-      const photoLng = photoCoords ? roundMacroCoord(photoCoords.lng) : null;
-
-      const galleryCity = normCity(ficha.geografia?.galleryMacro?.ciudad || request.cf?.city || '');
-      const galleryCoords =
-        parseValidCoordPair(ficha.geografia?.galleryMacro?.lat, ficha.geografia?.galleryMacro?.lng) ||
-        parseValidCoordPair(request.cf?.latitude, request.cf?.longitude);
-      const galleryLat = galleryCoords ? roundMacroCoord(galleryCoords.lat) : null;
-      const galleryLng = galleryCoords ? roundMacroCoord(galleryCoords.lng) : null;
-
-      const originCity = photoCity || galleryCity;
-      const originLat = photoLat ?? galleryLat;
-      const originLng = photoLng ?? galleryLng;
-
       await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
-        metadata: {
-          metaVersion: 4,
-          nodeId: ficha.nodeId,
-          issuedAt,
-          containsPeople: Boolean(check.hasPeople),
-          visibilityScope: check.scope || 'global_out_of_locality',
-          photoCity,
-          photoLat,
-          photoLng,
-          galleryCity,
-          galleryLat,
-          galleryLng,
-          originCity,
-          originLat,
-          originLng
-        }
+        metadata: buildFichaMetadata(ficha, check, request)
       });
+
+      const fichasSnap = await loadFichasSnapshot(env);
+      const byIdu = new Map();
+      for (const it of fichasSnap.items) {
+        if (it?.idu) byIdu.set(it.idu, it);
+      }
+      const wasInSnap = byIdu.has(ficha.idu);
+      byIdu.set(ficha.idu, ficha);
+      const nextItems = trimFichasForSnapshot(Array.from(byIdu.values()));
+      const nextTotal = Math.max(
+        Number(fichasSnap.totalGlobalAd || 0) + (!existing && !wasInSnap ? 1 : 0),
+        nextItems.length
+      );
+      await env.UFI_INDEX.put(SNAPSHOT_FICHAS_KEY, JSON.stringify({
+        version: `f-${Date.now().toString(36)}-${nextItems.length}`,
+        updatedAt: new Date().toISOString(),
+        totalGlobalAd: nextTotal,
+        items: nextItems
+      }));
+
       return jsonResponse({
         success: true,
+        nodeVersion: 'ufi-index-v7',
         idu: ficha.idu
       }, 201);
     }

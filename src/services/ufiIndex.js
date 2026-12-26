@@ -113,6 +113,200 @@ export async function publishSignedFichaToUfi(signedFicha, nodeUrl = '') {
 }
 
 /**
+ * Publica fichas JSON firmadas en lotes secuenciales (máx. 10 por solicitud)
+ * para escribir una sola vez el snapshot KV en el Worker v7 y evitar colisiones 1 write/s.
+ * Si el nodo remoto no soporta /batch (404), degrada secuencialmente a POST /api/ufi/fichas.
+ */
+export async function publishSignedFichasBatchToUfi(signedFichas = [], nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  const validFichas = [];
+  for (const ficha of signedFichas) {
+    const check = await validateSignedFichaForUfi(ficha);
+    if (check.ok) validFichas.push(ficha);
+  }
+  const acceptedIds = new Set();
+  if (!base || validFichas.length === 0) {
+    return { acceptedIds, publishedCount: 0 };
+  }
+
+  let batchSupported = true;
+  for (let i = 0; i < validFichas.length; i += 10) {
+    const chunk = validFichas.slice(i, i + 10);
+    if (batchSupported) {
+      try {
+        const res = await fetch(`${base}/api/ufi/fichas/batch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fichas: chunk })
+        });
+        if (res.status === 404) {
+          batchSupported = false;
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.success && Array.isArray(data.accepted)) {
+            for (const idu of data.accepted) {
+              if (idu) acceptedIds.add(idu);
+            }
+          }
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    for (const ficha of chunk) {
+      const r = await publishSignedFichaToUfi(ficha, base);
+      if (r?.success && ficha.idu) {
+        acceptedIds.add(ficha.idu);
+      }
+    }
+  }
+
+  return { acceptedIds, publishedCount: acceptedIds.size };
+}
+
+/**
+ * Sincronización unificada v7 (1 sola petición GET sin headers custom → 0 preflights CORS).
+ * Envía versiones previas (vf / va) por query param para evitar reenviar y reverificar fichas sin cambios.
+ */
+export async function fetchGlobalUfiSync(
+  nodeUrl = '',
+  { limit = 250, viewerNodeId = '', radiusKm, vf = '', va = '' } = {}
+) {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) {
+    return {
+      connected: false,
+      feedUnchanged: false,
+      atlasUnchanged: false,
+      items: [],
+      events: [],
+      collections: [],
+      uniqueNodes: 0,
+      totalGlobalAd: 0
+    };
+  }
+  const resolvedRadius = radiusKm !== undefined && radiusKm !== null
+    ? Math.max(0, Number(radiusKm) || 0)
+    : Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+
+  const qs = new URLSearchParams({
+    limit: String(limit),
+    radiusKm: String(resolvedRadius)
+  });
+  if (viewerNodeId) qs.set('viewerNodeId', String(viewerNodeId));
+  if (vf) qs.set('vf', String(vf));
+  if (va) qs.set('va', String(va));
+
+  try {
+    const res = await fetch(`${base}/api/ufi/sync?${qs.toString()}`);
+    if (res.status === 404) {
+      const [feedRes, eventsRes, collectionsRes] = await Promise.all([
+        fetchGlobalUfiFeed(base, { limit, viewerNodeId, radiusKm: resolvedRadius }),
+        fetchGlobalUfiEvents(base),
+        fetchGlobalUfiCollections(base)
+      ]);
+      return {
+        connected: Boolean(feedRes.connected),
+        nodeVersion: 'legacy-fallback',
+        versions: { feed: '', atlas: '' },
+        feedUnchanged: false,
+        atlasUnchanged: false,
+        items: feedRes.items || [],
+        filteredLocalPeopleCount: Number(feedRes.filteredLocalPeopleCount || 0),
+        uniqueNodes: Number(feedRes.uniqueNodes || 0),
+        totalGlobalAd: Number(feedRes.totalGlobalAd || 0),
+        eventsConnected: Boolean(eventsRes?.connected),
+        events: eventsRes?.events || [],
+        collectionsConnected: Boolean(collectionsRes?.connected),
+        collections: collectionsRes?.collections || []
+      };
+    }
+    if (!res.ok) {
+      return {
+        connected: false,
+        feedUnchanged: false,
+        atlasUnchanged: false,
+        items: [],
+        events: [],
+        collections: [],
+        uniqueNodes: 0,
+        totalGlobalAd: 0
+      };
+    }
+    const data = await res.json().catch(() => null);
+    if (!data?.success) {
+      return {
+        connected: false,
+        feedUnchanged: false,
+        atlasUnchanged: false,
+        items: [],
+        events: [],
+        collections: [],
+        uniqueNodes: 0,
+        totalGlobalAd: 0
+      };
+    }
+
+    const feed = data.feed || {};
+    const atlas = data.atlas || {};
+    const feedUnchanged = Boolean(feed.unchanged);
+    const atlasUnchanged = Boolean(atlas.unchanged);
+
+    const verified = [];
+    if (!feedUnchanged && Array.isArray(feed.items)) {
+      for (const ficha of feed.items) {
+        const check = await validateSignedFichaForUfi(ficha);
+        if (check.ok) {
+          verified.push({
+            ...ficha,
+            id: ficha.idu,
+            iduId: ficha.idu,
+            ownerId: ficha.nodeId,
+            mediaUrl: ficha.mediaUrl || ficha.thumbnailUrl || null,
+            isGlobalUfi: true,
+            isUserUpload: false
+          });
+        }
+      }
+    }
+
+    return {
+      connected: true,
+      nodeVersion: data.nodeVersion || 'ufi-index-v7',
+      versions: {
+        feed: String(data.versions?.feed || feed.version || ''),
+        atlas: String(data.versions?.atlas || atlas.version || '')
+      },
+      feedUnchanged,
+      atlasUnchanged,
+      items: verified,
+      filteredLocalPeopleCount: Number(feed.filteredLocalPeopleCount || 0),
+      uniqueNodes: feedUnchanged
+        ? 0
+        : Number(feed.uniqueNodes || new Set(verified.map((x) => x.nodeId)).size),
+      totalGlobalAd: Number(feed.totalGlobalAd || verified.length),
+      eventsConnected: true,
+      events: atlasUnchanged ? [] : (Array.isArray(atlas.events) ? atlas.events : []),
+      collectionsConnected: true,
+      collections: atlasUnchanged ? [] : (Array.isArray(atlas.collections) ? atlas.collections : [])
+    };
+  } catch {
+    return {
+      connected: false,
+      feedUnchanged: false,
+      atlasUnchanged: false,
+      items: [],
+      events: [],
+      collections: [],
+      uniqueNodes: 0,
+      totalGlobalAd: 0
+    };
+  }
+}
+
+/**
  * Consulta el índice global UFI, verifica criptográficamente cada ficha recibida
  * y descarta cualquiera que haya sido alterada o viole `geoExact: null`.
  */
