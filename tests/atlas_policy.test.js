@@ -162,6 +162,19 @@ test('Atlas: resolveAtlasFrameStyle aplica prioridades exactas de marcos del mos
     geografia: { macro: { source: 'gps_dispositivo' } },
     sourceMetadata: { sourceChannel: 'camera', exifDateTimeOriginal: '2026-12-26T09:17:21' }
   }, { vaultInstalledMs: Date.parse('2026-12-30T00:00:00Z') }).color, '#F5B400');
+  // Gallery IMG_* upload with embedded EXIF GPS stays RED (#EF4444), never yellow
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    isUserUpload: true,
+    geografia: { macro: { source: 'exif_imagen' } },
+    sourceMetadata: { sourceChannel: 'camera', fromCamera: false }
+  }, { vaultInstalledMs: 90000 }).color, '#EF4444');
+  assert.equal(resolveAtlasFrameStyle({
+    ...base,
+    isUserUpload: false,
+    geografia: { macro: { source: 'exif_imagen' } },
+    sourceMetadata: { sourceChannel: 'camera', fromCamera: false }
+  }, { vaultInstalledMs: 90000 }).color, '#EF4444');
   assert.equal(resolveAtlasFrameStyle({
     ...base,
     geografia: { macro: { source: 'exif_imagen' } }

@@ -338,10 +338,12 @@ export function isLiveCameraGpsPostInstall(item = {}, vaultInstalledMs = 0) {
   const src = item?.sourceMetadata || {};
   const macro = item?.geografia?.macro || {};
   const geoSrc = String(macro.source || '');
-  const isLiveCamera = Boolean(src.fromCamera || src.sourceChannel === 'camera');
-  const hasLiveCameraGps = isLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo');
+  const isExplicitLiveCamera = src.fromCamera === true;
+  const isLegacyUfiLiveCamera = !item?.isUserUpload && src.sourceChannel === 'camera' && geoSrc === 'gps_dispositivo';
+  const hasLiveCameraGps =
+    (isExplicitLiveCamera && (geoSrc === 'exif_imagen' || geoSrc === 'gps_dispositivo')) ||
+    isLegacyUfiLiveCamera;
   if (!hasLiveCameraGps) return false;
-  // Fotos remotas del UFI con cámara + GPS real (o marcadas post-instalación por el autor) conservan el marco amarillo para terceros.
   if (!item?.isUserUpload || src.isPostInstallCapture === true) return true;
   const capturedMs =
     Number(src.capturedTimestampMs) ||

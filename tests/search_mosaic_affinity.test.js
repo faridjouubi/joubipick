@@ -83,4 +83,14 @@ test('buildPortableFicha preserves fromCamera, isPostInstallCapture and captured
   assert.equal(ficha.sourceMetadata.capturedTimestampMs, 1798290999000);
   assert.equal(ficha.sourceMetadata.sourceChannel, 'camera');
   assert.equal(ficha.geografia.geoExact, null);
+
+  // Gallery upload whose filename pattern yields sourceChannel='camera' must NOT become fromCamera=true
+  const galleryFicha = buildPortableFicha({
+    ...item,
+    id: 'IDU-GAL-1',
+    sourceMetadata: { sourceChannel: 'camera', fromCamera: false },
+    geografia: { macro: { pais: 'Venezuela', source: 'exif_imagen', lat: 10.19, lng: -64.69 }, geoExact: null }
+  }, { nodeId: 'NODE-TEST' });
+  assert.equal(galleryFicha.sourceMetadata.fromCamera, undefined);
+  assert.equal(galleryFicha.sourceMetadata.isPostInstallCapture, undefined);
 });

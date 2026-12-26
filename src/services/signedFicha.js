@@ -107,8 +107,10 @@ function pickSafeSourceMetadata(raw, item = null) {
   if (raw.containsMinor === true) out.containsMinor = true;
   if (raw.containsPeople === true || (item && detectContainsPeople(item))) out.containsPeople = true;
   if (raw.isSensitiveDocument === true) out.isSensitiveDocument = true;
-  if (raw.fromCamera === true || raw.sourceChannel === 'camera') out.fromCamera = true;
-  if (raw.isPostInstallCapture === true || raw.fromCamera === true || raw.sourceChannel === 'camera') {
+  if (raw.fromCamera === true) {
+    out.fromCamera = true;
+    out.isPostInstallCapture = raw.isPostInstallCapture !== false;
+  } else if (raw.isPostInstallCapture === true) {
     out.isPostInstallCapture = true;
   }
   const capturedMs = Number(raw.capturedTimestampMs);
