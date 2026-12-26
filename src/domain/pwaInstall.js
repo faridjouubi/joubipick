@@ -19,6 +19,8 @@ export function detectPwaPlatform({
   return { isInstalled, isNative, isIos, isAndroid, isDesktop };
 }
 
+export const ANDROID_APK_DOWNLOAD_URL = 'https://github.com/faridjouubi/joubipick/releases/download/android-latest/JoubiPick.apk';
+
 export function resolveInstallActionState({
   isInstalled = false,
   isNative = false,
@@ -26,6 +28,8 @@ export function resolveInstallActionState({
   isIos = false,
   isAndroid = false
 } = {}) {
+  const androidApkUrl = (!isInstalled && !isNative && isAndroid) ? ANDROID_APK_DOWNLOAD_URL : null;
+
   if (isInstalled || isNative) {
     return {
       visible: false,
@@ -34,7 +38,8 @@ export function resolveInstallActionState({
       label: 'Acceso directo activo',
       subtitle: 'JoubiPick ya está abierto en modo app',
       badge: 'Instalada',
-      instructions: null
+      instructions: null,
+      androidApkUrl: null
     };
   }
 
@@ -46,7 +51,8 @@ export function resolveInstallActionState({
       label: 'Crear acceso directo en pantalla',
       subtitle: 'Abre JoubiPick en 1 toque y sin barra del navegador',
       badge: '1 toque',
-      instructions: null
+      instructions: null,
+      androidApkUrl
     };
   }
 
@@ -62,7 +68,8 @@ export function resolveInstallActionState({
         'Toca el botón Compartir (cuadro con flecha hacia arriba) en la barra de Safari.',
         'Desliza hacia abajo y toca «Agregar a pantalla de inicio».',
         'Pulsa «Agregar» para fijar el ícono de JoubiPick en tu pantalla.'
-      ]
+      ],
+      androidApkUrl: null
     };
   }
 
@@ -84,13 +91,14 @@ export function resolveInstallActionState({
     mode: 'browser_menu_guide',
     label: 'Crear acceso directo en pantalla',
     subtitle: isAndroid
-      ? 'Menú del navegador → Agregar a pantalla principal'
+      ? 'Descarga la App Android o agrégala desde tu navegador'
       : 'Menú del navegador → Instalar JoubiPick',
-    badge: 'Guía rápida',
+    badge: isAndroid ? 'App APK' : 'Guía rápida',
     instructions,
     androidTip: isAndroid
       ? 'Si en Chrome no aparece la opción en ⋮, verifica Ajustes → App de inicio o prueba abrir el enlace en Brave.'
-      : null
+      : null,
+    androidApkUrl
   };
 }
 

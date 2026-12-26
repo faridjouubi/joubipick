@@ -2417,6 +2417,62 @@ export class ModalManager {
         }
       });
       card.appendChild(installBtn);
+
+      if (st.androidApkUrl) {
+        const apkLink = document.createElement('a');
+        apkLink.href = st.androidApkUrl;
+        apkLink.setAttribute('download', 'JoubiPick.apk');
+        apkLink.target = '_blank';
+        apkLink.rel = 'noopener';
+        apkLink.className = 'sub-fn-btn tonal-md';
+        apkLink.style.cssText = 'justify-content:center;text-decoration:none;';
+        apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Descargar App Android (JoubiPick.apk)</span></span>`;
+        apkLink.addEventListener('click', (ev) => ev.stopPropagation());
+        card.appendChild(apkLink);
+      }
+    } else if (st.androidApkUrl) {
+      const apkLink = document.createElement('a');
+      apkLink.href = st.androidApkUrl;
+      apkLink.setAttribute('download', 'JoubiPick.apk');
+      apkLink.target = '_blank';
+      apkLink.rel = 'noopener';
+      apkLink.className = 'sub-fn-btn primary-md';
+      apkLink.style.cssText = 'justify-content:center;text-decoration:none;';
+      apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 15 })}<span>Descargar e instalar App (JoubiPick.apk)</span></span>`;
+      apkLink.addEventListener('click', (ev) => ev.stopPropagation());
+      card.appendChild(apkLink);
+
+      const desc = document.createElement('div');
+      desc.style.cssText = 'font-size:0.74rem;color:#334155;line-height:1.42;';
+      desc.textContent = 'Descarga el instalador oficial y toca el archivo para poner el ícono JP directo en tu pantalla de aplicaciones.';
+      card.appendChild(desc);
+
+      if (Array.isArray(st.instructions) && st.instructions.length > 0) {
+        const browserDetails = document.createElement('details');
+        browserDetails.className = 'jp-tech-details';
+        browserDetails.innerHTML = `<summary>¿Prefieres acceso directo desde el navegador?</summary>`;
+        const body = document.createElement('div');
+        body.className = 'jp-tech-details-body';
+
+        const list = document.createElement('ol');
+        list.style.cssText = 'margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:0.72rem;color:#202124;line-height:1.4;';
+        st.instructions.forEach((step) => {
+          const li = document.createElement('li');
+          li.textContent = step;
+          list.appendChild(li);
+        });
+        body.appendChild(list);
+
+        if (st.androidTip) {
+          const tip = document.createElement('div');
+          tip.style.cssText = 'margin-top:6px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:7px 9px;font-size:0.7rem;color:#1E3A8A;line-height:1.38;';
+          tip.textContent = st.androidTip;
+          body.appendChild(tip);
+        }
+
+        browserDetails.appendChild(body);
+        card.appendChild(browserDetails);
+      }
     } else if (Array.isArray(st.instructions) && st.instructions.length > 0) {
       const box = document.createElement('div');
       box.style.cssText = 'background:#F8FAFC;border:1px solid #DADCE0;border-radius:12px;padding:10px 12px;';
