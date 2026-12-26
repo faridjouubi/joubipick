@@ -138,11 +138,21 @@ import {
   buildActiveCollectionIndex,
   isCollectionOwnedByNode
 } from '../services/collectionsEngine.js';
+import {
+  createNavSnapshot,
+  pushNavHistory,
+  popNavHistory,
+  getTopBackButtonState
+} from '../domain/navHistory.js';
+
+const TOP_MENU_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+const TOP_PLAY_BACK_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.2 5.4c.72-.44 1.65.08 1.65.93v11.34c0 .85-.93 1.37-1.65.93L6.68 12.93a1.08 1.08 0 0 1 0-1.86L16.2 5.4Z"/></svg>';
 
 export class ModalManager {
   constructor({
     floatingLayer,
     btnMenu,
+    btnTopBack,
     btnEntry,
     btnPick,
     btnProfile,
@@ -218,6 +228,7 @@ export class ModalManager {
   }) {
     this.floatingLayer = floatingLayer;
     this.btnMenu = btnMenu;
+    this.btnTopBack = btnTopBack || (typeof document !== 'undefined' ? document.getElementById('btn-top-back') : null);
     this.btnEntry = btnEntry;
     this.btnPick = btnPick;
     this.btnProfile = btnProfile;
@@ -292,6 +303,8 @@ export class ModalManager {
     this.onSaveLocalContinuityConfig = onSaveLocalContinuityConfig;
 
     this.activeOverlay = null; // null | 'menu' | 'entrada' | 'pick' | '6d' | 'adDetail' | 'notif' | 'notifCenter' | 'account' | 'share' | 'auth' | 'vault'
+    this.navHistory = [];
+    this._lastTopBackIcon = 'menu';
     this.catalogKindFilter = 'Todos';
     this.pendingDowngradeConfirm = false;
     this.notifCenterTab = 'notifs';
@@ -474,6 +487,73 @@ export class ModalManager {
     }
   }
 
+  captureCurrentSnapshot() {
+    return createNavSnapshot({
+      mode: this.activeOverlay,
+      expandedBoxId: this.expandedBoxId,
+      currentCardItem: this.currentCardItem,
+      activeCollectionId: this.activeCollectionId,
+      adReturnOverlay: this.adReturnOverlay,
+      sharePayload: this.sharePayload
+    });
+  }
+
+  getNavHistoryCopy() {
+    return [...this.navHistory];
+  }
+
+  _recordBeforeTransition(nextMode, recordHistory = true) {
+    if (recordHistory && this.activeOverlay) {
+      this.navHistory = pushNavHistory(this.navHistory, this.captureCurrentSnapshot(), nextMode);
+    }
+  }
+
+  syncTopBackButton({ mapOpen = false } = {}) {
+    if (!this.btnTopBack) return;
+    const st = getTopBackButtonState({
+      mapOpen,
+      activeOverlay: this.activeOverlay,
+      historyDepth: this.navHistory.length
+    });
+    this.btnTopBack.classList.toggle('is-back-mode', st.isBackMode);
+    this.btnTopBack.setAttribute('aria-label', st.ariaLabel);
+    this.btnTopBack.setAttribute('title', st.title);
+    this.btnTopBack.dataset.navMode = st.icon;
+    if (this._lastTopBackIcon !== st.icon) {
+      this.btnTopBack.innerHTML = st.icon === 'play_back' ? TOP_PLAY_BACK_SVG : TOP_MENU_SVG;
+      this._lastTopBackIcon = st.icon;
+    }
+  }
+
+  restoreNavState(snapshot, history = []) {
+    if (!snapshot?.mode) {
+      this.close();
+      return false;
+    }
+    this.navHistory = Array.isArray(history) ? [...history] : [];
+    this.activeOverlay = snapshot.mode;
+    this.expandedBoxId = snapshot.expandedBoxId ?? null;
+    this.currentCardItem = snapshot.currentCardItem ?? null;
+    this.activeCollectionId = snapshot.activeCollectionId ?? null;
+    this.adReturnOverlay = snapshot.adReturnOverlay ?? null;
+    this.sharePayload = snapshot.sharePayload ?? null;
+    this.pendingConfirm = null;
+    this.floatingLayer.classList.add('is-active');
+    this.syncBarStates();
+    this.render();
+    return true;
+  }
+
+  stepBack() {
+    if (!this.activeOverlay) return false;
+    const { entry, stack } = popNavHistory(this.navHistory);
+    if (entry?.mode) {
+      return this.restoreNavState(entry, stack);
+    }
+    this.close();
+    return true;
+  }
+
   syncBarStates() {
     this.btnMenu?.classList.toggle('is-open', this.activeOverlay === 'menu');
     this.btnEntry?.classList.toggle('is-open', this.activeOverlay === 'entrada');
@@ -481,6 +561,7 @@ export class ModalManager {
     if (this.btnProfile) this.btnProfile.textContent = this.userProfile;
     document.getElementById('collection-focus-bar')?.classList.toggle('is-modal-hidden', Boolean(this.activeOverlay));
     document.getElementById('collection-suggest-pill')?.classList.toggle('is-modal-hidden', Boolean(this.activeOverlay));
+    this.syncTopBackButton({ mapOpen: false });
     this.onSyncNotifFab?.();
   }
 
@@ -506,6 +587,7 @@ export class ModalManager {
     this.pickFilterQuery = '';
     this.pickShowAllPopular = false;
     this.activeOverlay = null;
+    this.navHistory = [];
     this.adReturnOverlay = null;
     this.expandedBoxId = null;
     this.currentCardItem = null;
@@ -525,6 +607,7 @@ export class ModalManager {
   /** Abre la vista detallada del AD para cualquier UF desde cualquier punto de acceso. */
   openAdDetail(item, returnOverlay = null) {
     if (!item) return;
+    this._recordBeforeTransition('adDetail', true);
     this.adReturnOverlay = returnOverlay;
     this.currentCardItem = item;
     this.pendingConfirm = null;
@@ -539,6 +622,7 @@ export class ModalManager {
       this.close();
       return;
     }
+    this._recordBeforeTransition(mode, true);
     this.activeOverlay = mode;
     this.expandedBoxId = defaultExpanded;
     this.pendingConfirm = null;
@@ -564,6 +648,7 @@ export class ModalManager {
   }
 
   openShareModal(payload) {
+    this._recordBeforeTransition('share', true);
     this.sharePayload = payload;
     this.activeOverlay = 'share';
     this.floatingLayer.classList.add('is-active');
@@ -573,6 +658,7 @@ export class ModalManager {
 
   openCertificateModal(item = null) {
     if (item) this.currentCardItem = item;
+    this._recordBeforeTransition('certificate', true);
     this.activeOverlay = 'certificate';
     this.floatingLayer.classList.add('is-active');
     this.syncBarStates();

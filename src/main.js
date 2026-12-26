@@ -200,6 +200,7 @@ import {
   toLocalDateKey
 } from './domain/dateFilter.js';
 import { evaluateSearchCollectionSuggestion } from './domain/collectionSuggestion.js';
+import { resolveTopBackAction } from './domain/navHistory.js';
 import { canAccessMasterCounter } from './domain/profileAccess.js';
 import { recordInternalAnalyticsTelemetry } from './services/internalAnalyticsVault.js';
 import { Canvas } from './ui/canvas.js';
@@ -1300,6 +1301,7 @@ const introPlayer = new IntroPresentationPlayer({
 const modals = new ModalManager({
   floatingLayer: floatingLayerEl,
   btnMenu: document.getElementById('btn-bottom-menu'),
+  btnTopBack: document.getElementById('btn-top-back'),
   btnEntry: document.getElementById('btn-top-entry'),
   btnPick: document.getElementById('btn-bottom-pick'),
   btnProfile: document.getElementById('btn-top-profile'),
@@ -1362,6 +1364,10 @@ const modals = new ModalManager({
     if (city) showToast(`Ubicación macro: ${city}`);
   },
   onOpenMap: () => {
+    atlasReturnState = modals.isOpen()
+      ? { snapshot: modals.captureCurrentSnapshot(), history: modals.getNavHistoryCopy() }
+      : null;
+    modals.close();
     const filterRes = getFilterResult();
     const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
     const atlasItems = hasSearch
@@ -2222,6 +2228,7 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     return record;
   },
   onClose: () => {
+    atlasReturnState = null;
     refreshCanvas();
     syncAtlasFabVisibility();
   },
@@ -2434,7 +2441,10 @@ function handleFocalItemChange(focalItem) {
   }, FOCAL_OBS_DEBOUNCE_MS);
 }
 
+let atlasReturnState = null;
+
 function syncAtlasFabVisibility() {
+  if (uiComponentsReady) modals.syncTopBackButton({ mapOpen: mapExplorer.isOpen() });
   if (!atlasFabEl || !uiComponentsReady) return;
   const baseBlocked = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
   const hideTopFabs = baseBlocked || Boolean(focusedCollectionId);
@@ -2538,6 +2548,9 @@ function buildLiveAtlasData() {
 
 function openAtlasMode() {
   const focusedItem = modals.currentCardItem || lastSelectedMosaicItem || canvas.getActiveFocalItem();
+  atlasReturnState = modals.isOpen()
+    ? { snapshot: modals.captureCurrentSnapshot(), history: modals.getNavHistoryCopy() }
+    : null;
   modals.close();
   const filterRes = getFilterResult();
   const hasSearch = Boolean(textQuery || selectedTerms.length > 0 || onlyMyGallery || sharedCpSpec || selectedLocation || selectedGeo);
@@ -2974,6 +2987,7 @@ function refreshCanvas() {
 }
 
 function resetHomeView() {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.close();
   collectionBuilderActive = false;
@@ -2998,6 +3012,7 @@ function resetHomeView() {
   canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
   refreshCanvas();
   saveSessionNow();
+  syncAtlasFabVisibility();
 }
 
 function runOpeningSequence() {
@@ -3026,40 +3041,63 @@ function runOpeningSequence() {
 
 // Navegación superior e inferior Material Design 3
 document.getElementById('btn-top-back')?.addEventListener('click', () => {
-  if (mapExplorer.isOpen()) mapExplorer.close();
-  else if (modals.isOpen()) modals.close();
-  else modals.open('menu');
+  const decision = resolveTopBackAction({
+    mapOpen: mapExplorer.isOpen(),
+    activeOverlay: modals.activeOverlay,
+    historyStack: modals.getNavHistoryCopy(),
+    atlasReturnState
+  });
+  if (decision.action === 'close_map') {
+    const restore = decision.restoreState;
+    atlasReturnState = null;
+    mapExplorer.close();
+    if (restore?.snapshot?.mode) {
+      modals.restoreNavState(restore.snapshot, restore.history);
+    }
+  } else if (decision.action === 'pop_overlay') {
+    modals.stepBack();
+  } else if (decision.action === 'close_all') {
+    modals.close();
+  } else {
+    modals.open('menu');
+  }
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-brand-home')?.addEventListener('click', resetHomeView);
 document.getElementById('btn-top-entry')?.addEventListener('click', () => {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.open('entrada');
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-top-fwd')?.addEventListener('click', () => {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.open('notif');
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-top-profile')?.addEventListener('click', () => {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.open('account');
   syncAtlasFabVisibility();
 });
 document.getElementById('btn-bottom-menu')?.addEventListener('click', () => {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.open('menuBottom');
   syncAtlasFabVisibility();
 });
 cameraFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  atlasReturnState = null;
   mapExplorer.close();
   modals.close();
   cameraPickerEl?.click();
 });
 shareAppFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  atlasReturnState = null;
   mapExplorer.close();
   openShareAppModal();
   syncAtlasFabVisibility();
@@ -3088,6 +3126,7 @@ ponderFabStackEl?.querySelectorAll('[data-fab-dim]').forEach((btn) => {
 });
 notifFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  atlasReturnState = null;
   mapExplorer.close();
   if (modals.activeOverlay === 'notifCenter') modals.close();
   else modals.open('notifCenter');
@@ -3095,6 +3134,7 @@ notifFabEl?.addEventListener('click', (e) => {
 });
 collectionsFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  atlasReturnState = null;
   mapExplorer.close();
   if (modals.activeOverlay === 'collections') modals.close();
   else modals.openCollections();
@@ -3124,6 +3164,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   showToast('Mostrando UFI completo');
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
+  atlasReturnState = null;
   mapExplorer.close();
   modals.setState({ focalItem: canvas.getActiveFocalItem() || lastSelectedMosaicItem || null });
   modals.open('pick');

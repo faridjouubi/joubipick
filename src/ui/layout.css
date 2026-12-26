@@ -174,7 +174,7 @@ body {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
 }
 
 .md-icon-btn:hover {
@@ -184,6 +184,20 @@ body {
 .md-icon-btn.is-open {
   background-color: var(--md-primary-container);
   color: var(--md-on-primary-container);
+}
+
+.md-icon-btn.is-back-mode {
+  background-color: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.md-icon-btn.is-back-mode:hover {
+  background-color: #C2E7FF;
+  color: #041E49;
+}
+
+.md-icon-btn.is-back-mode:active {
+  transform: scale(0.94);
 }
 
 .md-avatar-btn {
