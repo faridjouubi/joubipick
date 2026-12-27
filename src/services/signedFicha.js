@@ -80,6 +80,7 @@ export async function getOrCreateLocalNodeIdentity() {
 }
 
 import { detectContainsPeople, DIFFUSION_SCOPES } from '../domain/ufiPrivacyPolicy.js';
+import { normalizeNodeId, getStoredReferrerNodeId } from '../domain/referrals.js';
 
 export const PORTABLE_FICHA_METADATA_VERSION = 4;
 
@@ -118,7 +119,7 @@ function pickSafeSourceMetadata(raw, item = null) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 1, prevFichaHash = null } = {}) {
+export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 1, prevFichaHash = null, referredByNodeId } = {}) {
   const vf = Number(item?.vfUsd ?? item?.jpk ?? item?.priceUSDT ?? 0);
   const exclusiveLocked = Boolean(item?.exclusiveLocked || item?.hasPriorNonExclusiveSale || item?.exclusiveSold);
   const rawLic = item?.licenses || {};
@@ -126,6 +127,12 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
   const opond = Number(item?.dimensions?.control ?? item?.dimensions?.opond ?? item?.dimensions?.otra ?? 0);
   const omegaVal = Number(item?.omega ?? 0);
   const isAvailable = item?.available !== false && opond <= 0.5 && omegaVal > 0 && !safeSourceMeta?.isSensitiveDocument;
+  const rawRef = referredByNodeId !== undefined
+    ? referredByNodeId
+    : (item?.referredByNodeId ?? getStoredReferrerNodeId(nodeId));
+  const normNodeId = normalizeNodeId(nodeId);
+  const normRef = normalizeNodeId(rawRef);
+  const safeRef = normRef && (!normNodeId || normRef !== normNodeId) ? normRef : null;
 
   return {
     schema: 'joubipick-ficha-v2',
@@ -136,6 +143,7 @@ export function buildPortableFicha(item, { nodeId = 'NODE-anonymous', version = 
     issuedAt: new Date().toISOString(),
     createdAt: item?.createdAt || null,
     nodeId,
+    ...(safeRef ? { referredByNodeId: safeRef } : {}),
     idu: item?.id || item?.iduId || null,
     fileHash: item?.fileHash || item?.sourceMetadata?.fileHash || null,
     perceptualHash: item?.perceptualHash || item?.sourceMetadata?.perceptualHash || null,

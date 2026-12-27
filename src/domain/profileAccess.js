@@ -248,6 +248,8 @@ export function saveProfileVerification({
   displayName = '',
   contact = '',
   validUfCount,
+  activeReferralsCount = 0,
+  currentProfile = 'PI',
   bypassThresholds
 } = {}) {
   const level = PROFILE_RANK[targetProfile] ? targetProfile : 'PE';
@@ -263,12 +265,22 @@ export function saveProfileVerification({
     const elig = evaluateProfileUpgradeEligibility({
       targetProfile: level,
       validUfCount,
+      activeReferralsCount,
+      currentProfile,
       bypassThresholds: Boolean(bypassThresholds || isProfileTestModeEnabled())
     });
     if (!elig.allowed) {
+      let error = '';
+      if (!elig.ufMet && !elig.referralsMet) {
+        error = `Para subir a ${elig.targetProfile} necesitas al menos ${elig.requiredUfCount} UF válidas (${elig.validUfCount}/${elig.requiredUfCount}) y ${elig.requiredReferralsCount} invitados activos con ≥ ${elig.referralMinValidUf} UF válidas cada uno (${elig.activeReferralsCount}/${elig.requiredReferralsCount}).`;
+      } else if (!elig.referralsMet) {
+        error = `Necesitas al menos ${elig.requiredReferralsCount} invitados activos con ≥ ${elig.referralMinValidUf} UF válidas cada uno para subir a ${elig.targetProfile} (tienes ${elig.activeReferralsCount}/${elig.requiredReferralsCount}).`;
+      } else {
+        error = `Necesitas al menos ${elig.requiredUfCount} UF válidas en tu galería para subir a ${elig.targetProfile} (tienes ${elig.validUfCount}/${elig.requiredUfCount}).`;
+      }
       return {
         ok: false,
-        error: `Necesitas al menos ${elig.requiredUfCount} UF válidas en tu galería para subir a ${elig.targetProfile} (tienes ${elig.validUfCount}/${elig.requiredUfCount}).`,
+        error,
         eligibility: elig
       };
     }

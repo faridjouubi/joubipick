@@ -9,6 +9,14 @@ import { IDU } from './domain/idu.js';
 import { snapshotFilesToMemory, runResilientBatch } from './domain/batchIngest.js';
 import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
 import {
+  captureReferralFromLocation,
+  reconcileReferralAttributionWithOwnNode,
+  getReferralAttribution,
+  mergeRestoredReferralAttribution,
+  evaluateReferralProgress,
+  buildReferralShareUrl
+} from './domain/referrals.js';
+import {
   evaluateUfiPublicationEligibility,
   getUserDiffusionScope
 } from './domain/ufiPrivacyPolicy.js';
@@ -2367,16 +2375,16 @@ function openShareEqualizerModal() {
 }
 
 function openShareAppModal() {
-  const buildUrl = () => makeShareUrlForPayload({});
+  const buildUrl = () => (cachedLocalNodeId ? buildReferralShareUrl(cachedLocalNodeId) : makeShareUrlForPayload({}));
   const shareUrl = buildUrl();
   modals.openShareModal({
     kind: 'app',
     storyKind: 'JOUBIPICK · UFI',
     storyTitle: 'Observatorio Fotográfico Global',
-    storySubtitle: 'Explora miradas del mundo, valora en 6D y conserva tus originales HD (geoExact: null)',
+    storySubtitle: 'Etapa pionera: mayor oportunidad de singularidad (Ω) y originales HD siempre tuyos (geoExact: null)',
     title: 'Compartir JoubiPick (App)',
     subtitle: 'Invita por WhatsApp, Telegram, Instagram, Facebook, X o tarjeta 9:16',
-    text: 'Descubre JoubiPick · Observatorio Fotográfico Global descentralizado (tu mirada vale, tus originales HD siempre son tuyos):',
+    text: 'Únete a JoubiPick en esta etapa pionera: tus fotografías originales tienen mayor oportunidad de singularidad (Ω) y permanecen siempre bajo tu custodia (geoExact: null):',
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -3806,6 +3814,7 @@ async function reevaluateLegacyItems() {
 }
 
 async function bootstrap() {
+  captureReferralFromLocation(window.location, window.history);
   runOpeningSequence();
   modals.setState({ pwaInstall: getPwaInstallState() });
   subscribePwaInstallState((st) => {
@@ -3823,7 +3832,9 @@ async function bootstrap() {
     .then((ni) => {
       if (ni?.nodeId) {
         cachedLocalNodeId = ni.nodeId;
+        reconcileReferralAttributionWithOwnNode(ni.nodeId);
         modals.setState({ localNodeId: ni.nodeId });
+        syncAccountLifecycleToUi();
       }
     })
     .catch(() => {});
@@ -4093,9 +4104,12 @@ function touchAccountActivity(action = 'interaction') {
 }
 
 function syncAccountLifecycleToUi() {
+  const referralProgress = evaluateReferralProgress(baseCatalog, cachedLocalNodeId);
   modals.setState({
     validUserUfCount: countValidUserUfs(baseCatalog),
-    accountActivity: getAccountActivityState()
+    accountActivity: getAccountActivityState(),
+    referralProgress,
+    referralAttribution: getReferralAttribution()
   });
 }
 
@@ -4106,6 +4120,9 @@ async function applyRestoredContinuityPayload(payload) {
   }
   if (payload?.accountActivity) {
     mergeRestoredActivityState(payload.accountActivity);
+  }
+  if (payload?.referralAttribution) {
+    mergeRestoredReferralAttribution(payload.referralAttribution, cachedLocalNodeId);
   }
 
   if (Array.isArray(payload?.gpIds)) {
@@ -4264,7 +4281,8 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent,
-      accountActivity: getAccountActivityState()
+      accountActivity: getAccountActivityState(),
+      referralAttribution: getReferralAttribution()
     });
     const dl = downloadContinuityIndexFile(payload);
     saveLocalContinuityConfig({
@@ -4313,7 +4331,8 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent,
-      accountActivity: getAccountActivityState()
+      accountActivity: getAccountActivityState(),
+      referralAttribution: getReferralAttribution()
     });
     if (!silent && payload.count === 0 && Number(cfg.lastIndexCount || 0) > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
       const proceedZero = window.confirm(
@@ -4552,7 +4571,8 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
       ),
       nodeId: nodeIdentity.nodeId,
       consent: currentConsent,
-      accountActivity: getAccountActivityState()
+      accountActivity: getAccountActivityState(),
+      referralAttribution: getReferralAttribution()
     });
     const idxRes = await syncIndexToDrive({
       accessToken,
@@ -4882,6 +4902,7 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
       }
       uniqueNodesCount = Math.max(syncRes.uniqueNodes, mergeRes.globalNodesCount);
       totalGlobalAdCount = Math.max(syncRes.totalGlobalAd, mergeRes.globalTotalCount);
+      syncAccountLifecycleToUi();
     }
 
     ufiGlobalStats = {

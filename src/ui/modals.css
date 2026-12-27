@@ -21,7 +21,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 12px;
+  padding: 18px 14px 14px 14px;
   animation: floatFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -976,23 +976,32 @@
   max-width: 340px;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 4px 8px;
-  font-size: 0.7rem;
-  color: var(--md-text-secondary);
+  align-items: center;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--md-outline);
+  box-shadow: var(--md-shadow-sm);
+  font-size: 0.72rem;
+  color: var(--md-text-primary);
 }
 
 .md-footer-links button {
   background: transparent;
   border: none;
-  padding: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
   font-family: inherit;
-  font-size: 0.7rem;
-  color: var(--md-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--md-text-primary);
   cursor: pointer;
 }
 
 .md-footer-links button:hover {
+  background: var(--md-primary-container);
   color: var(--md-primary);
 }
 
@@ -2414,6 +2423,39 @@
 .jp-guide-next:not(.atlas-fab):not(.md-icon-btn),
 .jp-guide-final:not(.atlas-fab):not(.md-icon-btn) {
   position: relative;
+  z-index: 2;
+}
+
+.float-box.jp-guide-parent,
+.float-box:has(.jp-guide-next, .jp-guide-final) {
+  overflow: visible;
+  position: relative;
+  z-index: 4;
+}
+
+.float-box.jp-guide-head-parent:not(.is-expanded),
+.float-box:not(.is-expanded):has(> .jp-guide-next, > .jp-guide-final) {
+  border-color: transparent;
+}
+
+.float-box.jp-guide-parent.is-expanded > .float-box-head,
+.float-box.is-expanded:has(.jp-guide-next, .jp-guide-final) > .float-box-head {
+  border-radius: 19px 19px 0 0;
+}
+
+.float-box-head.jp-guide-next,
+.float-box-head.jp-guide-final {
+  border-radius: 20px;
+}
+
+.float-box.is-expanded > .float-box-head.jp-guide-next,
+.float-box.is-expanded > .float-box-head.jp-guide-final {
+  border-radius: 20px 20px 0 0;
+}
+
+.float-box-head.jp-guide-next[data-guide-label]::after,
+.float-box-head.jp-guide-final[data-guide-label]::after {
+  right: 16px;
 }
 
 .jp-guide-next {
@@ -2592,4 +2634,33 @@ label.jp-guide-final {
 .jp-confirm-actions .jp-confirm-exec {
   flex: 1;
   justify-content: center;
+}
+
+/* Pestañas sólidas MD3 para la Guía del Universo JoubiPick */
+.jp-guide-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.jp-guide-tab {
+  flex: 1 1 auto;
+  min-width: 72px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1px solid #DADCE0;
+  background: #F1F3F4;
+  color: #3C4043;
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.jp-guide-tab.is-active {
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+  color: #FFFFFF;
 }

@@ -92,6 +92,10 @@ export class IDU {
     this.available = binaryAllowed && data.available !== false && this.dimensions.control <= 0.5 && Number(this.omega) > 0;
     this.metaVersion = Number(data.metaVersion || 0);
     this.isGlobalUfi = Boolean(data.isGlobalUfi);
+    this.nodeId = data.nodeId || data.ownerId || null;
+    this.ownerId = data.ownerId || data.nodeId || null;
+    this.fileHash = data.fileHash || data.sourceMetadata?.fileHash || null;
+    this.referredByNodeId = data.referredByNodeId || null;
     this.license = data.license || 'Standard CC-BY-NC';
     this.x = data.x || 0;
     this.y = data.y || 0;

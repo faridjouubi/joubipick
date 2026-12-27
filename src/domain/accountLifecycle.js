@@ -181,11 +181,15 @@ export function countValidUserUfs(items = []) {
 export function evaluateProfileUpgradeEligibility({
   targetProfile = 'PE',
   validUfCount = 0,
+  activeReferralsCount = 0,
+  currentProfile = 'PI',
   policy = null,
   bypassThresholds = false
 } = {}) {
   const norm = String(targetProfile || 'PE').toUpperCase();
+  const curNorm = String(currentProfile || 'PI').toUpperCase();
   const safeCount = Math.max(0, Math.floor(Number(validUfCount) || 0));
+  const safeRefs = Math.max(0, Math.floor(Number(activeReferralsCount) || 0));
   if (norm === 'PI') {
     return {
       targetProfile: 'PI',
@@ -193,6 +197,13 @@ export function evaluateProfileUpgradeEligibility({
       requiredUfCount: 0,
       missingUfCount: 0,
       progressPct: 100,
+      activeReferralsCount: safeRefs,
+      requiredReferralsCount: 0,
+      referralMinValidUf: 0,
+      missingReferralsCount: 0,
+      referralsProgressPct: 100,
+      ufMet: true,
+      referralsMet: true,
       allowed: true,
       bypassed: false
     };
@@ -200,15 +211,39 @@ export function evaluateProfileUpgradeEligibility({
   const required = norm === 'PP'
     ? Math.max(0, Number(policy?.minValidUfPP ?? getPolicyParam('minValidUfPP') ?? 80) || 0)
     : Math.max(0, Number(policy?.minValidUfPE ?? getPolicyParam('minValidUfPE') ?? 50) || 0);
+  const referralMinValidUf = Math.max(
+    0,
+    Math.floor(Number(policy?.referralMinValidUf ?? getPolicyParam('referralMinValidUf') ?? 5) || 0)
+  );
+  const needsReferralGate = (norm === 'PE') || (norm === 'PP' && curNorm !== 'PE' && curNorm !== 'PP');
+  const requiredReferralsCount = needsReferralGate
+    ? Math.max(0, Math.floor(Number(policy?.referralsRequiredPE ?? getPolicyParam('referralsRequiredPE') ?? 3) || 0))
+    : 0;
+
   const missing = Math.max(0, required - safeCount);
   const progressPct = required <= 0 ? 100 : Math.min(100, Math.round((safeCount / required) * 100));
-  const met = safeCount >= required;
+  const ufMet = safeCount >= required;
+
+  const missingReferralsCount = Math.max(0, requiredReferralsCount - safeRefs);
+  const referralsProgressPct = requiredReferralsCount <= 0
+    ? 100
+    : Math.min(100, Math.round((safeRefs / requiredReferralsCount) * 100));
+  const referralsMet = safeRefs >= requiredReferralsCount;
+
+  const met = ufMet && referralsMet;
   return {
     targetProfile: norm === 'PP' ? 'PP' : 'PE',
     validUfCount: safeCount,
     requiredUfCount: required,
     missingUfCount: missing,
     progressPct,
+    activeReferralsCount: safeRefs,
+    requiredReferralsCount,
+    referralMinValidUf,
+    missingReferralsCount,
+    referralsProgressPct,
+    ufMet,
+    referralsMet,
     allowed: Boolean(bypassThresholds || met),
     bypassed: Boolean(bypassThresholds && !met)
   };

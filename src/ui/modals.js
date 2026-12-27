@@ -85,6 +85,10 @@ import {
   ACCOUNT_STATE_LABELS
 } from '../domain/accountLifecycle.js';
 import {
+  buildReferralShareUrl,
+  buildReferralInviteMessage
+} from '../domain/referrals.js';
+import {
   DIFFUSION_SCOPES,
   getUserDiffusionScope,
   setUserDiffusionScope,
@@ -328,6 +332,7 @@ export class ModalManager {
     this.vaultOAuthDriveOpen = false;
     this.installGuideOpen = false;
     this.aiHubTab = 'engine';
+    this.guideTab = 'explorar';
     this.aiHubAdFilter = 'all';
     this.aiHubTagScope = 'user';
     this.activeCollectionId = null;
@@ -676,6 +681,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'commercial') this.renderCommercialModuleOverlay();
     else if (this.activeOverlay === 'eventsConfig') this.renderEventsConfigOverlay();
     else if (this.activeOverlay === 'guide') this.renderGuideOverlay();
+    else if (this.activeOverlay === 'rules') this.renderRulesOverlay();
     else if (this.activeOverlay === 'about') this.renderAboutOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
@@ -753,9 +759,35 @@ export class ModalManager {
         const elig = evaluateProfileUpgradeEligibility({
           targetProfile: targetVal,
           validUfCount: Number(this.state.validUserUfCount || 0),
+          activeReferralsCount: Number(this.state.referralProgress?.activeCount || 0),
+          currentProfile: this.userProfile,
           bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
         });
         return elig.allowed;
+      })(),
+      upUfMet: (() => {
+        if (this.activeOverlay !== 'profileUpgrade') return true;
+        const targetVal = document.getElementById('up-target-level')?.value || this.profileUpgradeContext?.targetProfile || 'PE';
+        const elig = evaluateProfileUpgradeEligibility({
+          targetProfile: targetVal,
+          validUfCount: Number(this.state.validUserUfCount || 0),
+          activeReferralsCount: Number(this.state.referralProgress?.activeCount || 0),
+          currentProfile: this.userProfile,
+          bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
+        });
+        return elig.ufMet;
+      })(),
+      upReferralsMet: (() => {
+        if (this.activeOverlay !== 'profileUpgrade') return true;
+        const targetVal = document.getElementById('up-target-level')?.value || this.profileUpgradeContext?.targetProfile || 'PE';
+        const elig = evaluateProfileUpgradeEligibility({
+          targetProfile: targetVal,
+          validUfCount: Number(this.state.validUserUfCount || 0),
+          activeReferralsCount: Number(this.state.referralProgress?.activeCount || 0),
+          currentProfile: this.userProfile,
+          bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
+        });
+        return elig.referralsMet;
       })(),
       hasUfiSection: Boolean(document.getElementById('ufi-node-url-inp')),
       ufiNodeUrlInput: document.getElementById('ufi-node-url-inp')?.value,
@@ -805,6 +837,52 @@ export class ModalManager {
       return;
     }
     this.onShowToast?.(res.reason || 'Solicitud por autorizar por JoubiPick');
+  }
+
+  async shareOrCopyReferralLink({ copyOnly = false } = {}) {
+    let nodeId = this.state.localNodeId || '';
+    if (!nodeId) {
+      try {
+        const ni = await getOrCreateLocalNodeIdentity();
+        nodeId = ni?.nodeId || '';
+      } catch {}
+    }
+    const msg = buildReferralInviteMessage(nodeId);
+    const shareUrl = buildReferralShareUrl(nodeId);
+    if (!copyOnly && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: msg.title, text: msg.text, url: shareUrl });
+        return { ok: true, method: 'share', url: shareUrl };
+      } catch (err) {
+        if (err?.name === 'AbortError') return { ok: false, cancelled: true };
+      }
+    }
+    let copied = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {}
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = Boolean(document.execCommand?.('copy'));
+        ta.remove();
+      } catch {}
+    }
+    if (copied) {
+      this.onShowToast?.('Enlace de invitación copiado');
+    } else {
+      this.onShowToast?.(`Comparte este enlace: ${shareUrl}`);
+    }
+    return { ok: copied, method: 'copy', url: shareUrl };
   }
 
   openProfileUpgrade(targetProfile = 'PE', reason = '') {
@@ -2664,10 +2742,14 @@ export class ModalManager {
           const actState = this.state.accountActivity || getAccountActivityState();
           const inactEval = evaluateAccountInactivity(actState.lastActivityAt);
           const validCount = Number(this.state.validUserUfCount || 0);
+          const refProgress = this.state.referralProgress || { activeCount: 0, requiredReferrals: Number(getPolicyParam('referralsRequiredPE') ?? 3), minValidUfPerInvitee: Number(getPolicyParam('referralMinValidUf') ?? 5), invitees: [] };
+          const activeRefs = Number(refProgress.activeCount || 0);
           const nextTier = this.userProfile === 'PI' ? 'PE' : 'PP';
           const tierElig = evaluateProfileUpgradeEligibility({
             targetProfile: nextTier,
             validUfCount: validCount,
+            activeReferralsCount: activeRefs,
+            currentProfile: this.userProfile,
             bypassThresholds: Boolean(isOwnerSessionActive() || isProfileTestModeEnabled())
           });
           const statusColor = inactEval.status === 'active'
@@ -2696,10 +2778,24 @@ export class ModalManager {
               <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
                 <div style="height:100%;width:${this.userProfile === 'PP' ? 100 : tierElig.progressPct}%;background:${this.userProfile === 'PP' || tierElig.progressPct >= 100 ? '#137333' : '#0B57D0'};"></div>
               </div>
+              ${this.userProfile !== 'PP' && tierElig.requiredReferralsCount > 0 ? `
+                <div style="display:flex;justify-content:space-between;font-size:0.69rem;margin-top:4px;">
+                  <span style="font-weight:600;">Invitados activos (≥ ${tierElig.referralMinValidUf} UF c/u)</span>
+                  <span style="font-weight:700;color:${tierElig.referralsMet ? '#137333' : '#0B57D0'};">${activeRefs} / ${tierElig.requiredReferralsCount}</span>
+                </div>
+                <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
+                  <div style="height:100%;width:${tierElig.referralsProgressPct}%;background:${tierElig.referralsMet ? '#137333' : '#0B57D0'};"></div>
+                </div>
+                <button type="button" class="sub-fn-btn" id="cfg-invite-share-btn" style="margin-top:4px;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>Invitar pioneros (enlace)</span></button>
+              ` : ''}
             </div>
           `;
           body.appendChild(lifecycleBox);
 
+          lifecycleBox.querySelector('#cfg-invite-share-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.shareOrCopyReferralLink();
+          });
           lifecycleBox.querySelector('#cfg-reactivate-account-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.onReactivateAccount?.();
@@ -2969,9 +3065,9 @@ export class ModalManager {
     const footer = document.createElement('div');
     footer.className = 'md-footer-links';
     footer.innerHTML = `
-      <button type="button" data-foot-act="guide">Conoce más</button>
+      <button type="button" data-foot-act="guide">Guía de uso</button>
+      <button type="button" data-foot-act="rules">Normativa</button>
       <button type="button" data-foot-act="auth">Privacidad</button>
-      <button type="button" data-foot-act="about">Condiciones</button>
     `;
     footer.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', (e) => {
@@ -2979,11 +3075,11 @@ export class ModalManager {
         const act = b.dataset.footAct;
         if (act === 'guide') {
           this.open('guide');
+        } else if (act === 'rules') {
+          this.open('rules');
         } else if (act === 'auth') {
           this.authDetailsOpen = true;
           this.open('auth');
-        } else if (act === 'about') {
-          this.open('about');
         }
       });
     });
@@ -4400,67 +4496,35 @@ export class ModalManager {
   }
 
   renderGuideOverlay() {
-    const stack = document.createElement('div');
-    stack.className = 'floating-stack align-center';
-    stack.innerHTML = `
-      <div class="ad-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>Guía de Uso · Leyenda, Glosario y FAQ</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">Cómo dominar JoubiPick · UFI</div>
+    const activeTab = ['explorar', 'niveles', 'marcos', 'consejos'].includes(this.guideTab) ? this.guideTab : 'explorar';
+    this.guideTab = activeTab;
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Leyenda de marcos en el mosaico</div>
-          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
-            <div><strong style="color:#0B57D0;">■ Azul reforzado:</strong> imagen en el <strong>Foco Central</strong> de pantalla (siempre domina sobre los demás marcos).</div>
-            <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada en vivo con la <strong>cámara desde JoubiPick</strong> (post-instalación) con ubicación GPS activa.</div>
-            <div><strong style="color:#D93025;">■ Rojo delgado:</strong> imagen que posee su <strong>propia ubicación GPS incrustada (EXIF)</strong> en el archivo original.</div>
-            <div><strong style="color:#7C3AED;">■ Púrpura:</strong> fotografía participante en un <strong>Evento, Concurso o Misión</strong> del UFI.</div>
-            <div><strong style="color:#137333;">■ Verde:</strong> fotografía real <strong>HD / HD+ de alta valoración (Ω ≥ 0.75)</strong> con análisis de Visión IA completado.</div>
-            <div><strong style="color:#007B83;">■ Cian:</strong> foto <strong>representante de un conjunto de ráfaga</strong> (agrupa tomas similares vendibles por separado).</div>
-            <div><strong style="color:#9AA0A6;">■ Blanco / neutro:</strong> archivo estándar sin GPS EXIF propio (p. ej. capturas, diseños, imágenes IA o descargas).</div>
-          </div>
-        </div>
+    const minUfPE = Number(getPolicyParam('minValidUfPE') ?? 50);
+    const minUfPP = Number(getPolicyParam('minValidUfPP') ?? 80);
+    const refsPE = Number(getPolicyParam('referralsRequiredPE') ?? 3);
+    const refMinUf = Number(getPolicyParam('referralMinValidUf') ?? 5);
+    const withdrawMin = Number(getPolicyParam('withdrawMinUsdt') ?? 20);
+    const shieldKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+    const inactDays = Number(getPolicyParam('inactivityDays') ?? 30);
+    const reposeDays = Number(getPolicyParam('reposeDays') ?? 90);
 
+    let tabBodyHtml = '';
+    if (activeTab === 'explorar') {
+      tabBodyHtml = `
         <div class="ad-section">
-          <div class="ad-section-title">2. Glosario de términos de JoubiPick</div>
-          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico omnidireccional donde conviven y se exploran las fotografías por afinidad temática.</div>
-            <div><strong>UF / AD:</strong> <em>Unidad Fotográfica</em> / <em>Archivo Digital</em> (cada fotografía analizada).</div>
-            <div><strong>IDU:</strong> Identificador Único determinístico derivado de la huella criptográfica <code>H_orig</code> (SHA-256) del archivo: mismo archivo = mismo IDU.</div>
-            <div><strong>5 POND + OPOND:</strong> cinco dimensiones de valor (${renderDimIcon('social', { size: 12 })} Social, ${renderDimIcon('tecnica', { size: 12 })} Técnica, ${renderDimIcon('artistica', { size: 12 })} Artística, ${renderDimIcon('comercial', { size: 12 })} Comercial, ${renderDimIcon('cultural', { size: 12 })} Cultural) más el filtro ético negativo ${renderDimIcon('opond', { size: 12 })} <strong>OPOND</strong>.</div>
-            <div><strong>Ω (UVF), JPK y VF:</strong> índice global de calidad (<code>Ω</code>), unidad de cuenta interna con paridad fija <strong>1 JPK = 1 USDT = 1 USDC</strong> y Valor Fotográfico (<code>VF</code>).</div>
-            <div><strong>geoExact: null:</strong> garantía de privacidad por diseño; tu dirección exacta residencial jamás se publica.</div>
-            <div style="margin-top:4px;font-weight:700;color:var(--md-text-primary);">Categorías de calidad de imagen (doble candado: tamaño real + calidad óptica):</div>
-            <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ≥ 12 MP, Técnica ≥ 0.80 y Nitidez ≥ 70%. <em>Uso sugerido:</em> impresión gran formato, publicidad, campañas y licencia exclusiva.</div>
-            <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ≥ 4 MP, Técnica ≥ 0.72 y Nitidez ≥ 65%. <em>Uso sugerido:</em> impresión, editorial profesional, medios y uso comercial.</div>
-            <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Calidad Estándar:</strong> ≥ 1 MP y Técnica ≥ 0.50. <em>Uso sugerido:</em> web, redes sociales, prensa digital y disfrute recreativo.</div>
-            <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Calidad Regular:</strong> &lt; 1 MP, Técnica &lt; 0.50 o imagen borrosa/recomprimida. <em>Uso sugerido:</em> referencia visual, testimonio o archivo documental (no recomendada para impresión).</div>
-            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Render · 3D / Ilustración / Captura</span> <strong>Advertencia de origen no fotográfico:</strong> alerta automática (por análisis binario C2PA/EXIF, patrón de archivo o Visión IA) sobre toda UF generada o retocada con IA, render 3D, animación, ilustración, gráfico, documento o captura de pantalla que no representa una fotografía de la realidad.</div>
-          </div>
-        </div>
-
-        <div class="ad-section">
-          <div class="ad-section-title">3. Recomendaciones prácticas y aclaratorias funcionales</div>
+          <div class="ad-section-title">Qué puedes hacer hoy en JoubiPick</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div>• <strong>Fotos recibidas por WhatsApp o redes:</strong> las imágenes descargadas desde WhatsApp suelen perder sus metadatos GPS (EXIF). Al cargarlas desde carpeta quedan <strong>sin GPS propio (marco blanco)</strong> y no heredan el GPS del dispositivo para preservar la veracidad territorial del Atlas.</div>
-            <div>• <strong>Capturas en vivo con Cámara:</strong> usa el botón verde de cámara debajo del Atlas para que tus capturas reciban GPS en vivo (marco amarillo) e inicien análisis IA al instante.</div>
-            <div>• <strong>Perfilado con <code>pick</code>:</strong> tras buscar en <em>entrada</em>, pulsa <strong>pick</strong>; el número a la derecha indica cuántas UF del foco contienen esa etiqueta. Toca una o varias para afinar el mosaico en vivo.</div>
-            <div>• <strong>Comparativa lateral de fichas:</strong> dentro de una Ficha 6D o Análisis AD, desliza lateralmente o usa <em>‹ Anterior / Siguiente ›</em> abajo para comparar fotos vecinas manteniendo la misma altura de lectura.</div>
-            <div>• <strong>Compartir por WhatsApp:</strong> el enlace compartido lleva una micro-vista y los ponderados 6D para que el receptor vea tu foto centrada en el foco sin almacenar tu archivo original en servidores.</div>
+            <div>• <strong>Explorar el mosaico y el Atlas:</strong> navega por afinidad visual en el lienzo principal o ubica zonas macro en el mapa interactivo (sin mostrar direcciones exactas).</div>
+            <div>• <strong>Buscar en cualquier idioma:</strong> usa <em>entrada</em> para escribir o dictar lo que buscas.</div>
+            <div>• <strong>Afinar con <code>pick</code>:</strong> alterna entre palabras exactas del foco central, la pestaña <em>Top 40</em> y los 5 criterios para ordenar resultados.</div>
+            <div>• <strong>Analizar tus fotos con IA:</strong> sube imágenes desde cámara o galería y activa tu clave gratuita de Gemini para obtener etiquetas y valoración automática.</div>
+            <div>• <strong>Armar colecciones:</strong> reúne 3 o más fotos afines en una colección temática editable.</div>
+            <div>• <strong>Concursos e invitaciones:</strong> participa en misiones o invita pioneros con tu enlace personal <code>#ref=</code> (mayor oportunidad de singularidad Ω en etapa temprana).</div>
           </div>
         </div>
 
         <div class="ad-section">
-          <div class="ad-section-title">4. Preguntas frecuentes (FAQ)</div>
-          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos originales HD nunca se alojan en servidores de JoubiPick; conservas siempre la titularidad exclusiva.</div>
-            <div><strong>¿Por qué debo pegar mi propia clave gratuita de Gemini?</strong> Porque JoubiPick es descentralizada y distribuye el costo de IA usando la cuota gratuita de cada usuario; el análisis se envía directo desde tu dispositivo a tu cuenta de Google usando solo una imagen reducida.</div>
-            <div><strong>¿Qué licencias existen?</strong> <em>Licencia recreativa</em> (uso personal, accesible desde paquetes de 5 USDT/USDC), <em>Licencia comercial compartida</em> (no exclusiva) y <em>Licencia comercial exclusiva</em> (cambia de propietario y desaparece automáticamente si la foto ya tuvo ventas previas).</div>
-            <div><strong>¿Cómo cobran los autores?</strong> El saldo se acredita en JPK (1:1 con USDT/USDC) tras la ventana de revisión (24–48 h) y puede retirarse desde <strong>20 USDT/USDC</strong> en redes de bajo costo (BEP-20, Polygon, Binance Pay).</div>
-          </div>
-        </div>
-
-        <div class="ad-section">
-          <div class="ad-section-title">5. Conoce más · Presentaciones y Simulador</div>
+          <div class="ad-section-title">Presentaciones y simulador interactivo</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
             <button type="button" class="sub-fn-btn tonal-md" id="guide-open-intro" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>1. Inicio · 6 diap.</span></span></button>
             <button type="button" class="sub-fn-btn tonal-md" id="guide-open-ponder-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
@@ -4468,8 +4532,117 @@ export class ModalManager {
             <button type="button" class="sub-fn-btn primary-md" id="guide-open-equalizer" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Ecualizador UF</span></span></button>
           </div>
         </div>
+      `;
+    } else if (activeTab === 'niveles') {
+      tabBodyHtml = `
+        <div class="ad-section">
+          <div class="ad-section-title">Niveles y posibilidades (PI → PE → PP)</div>
+          <div style="display:flex;flex-direction:column;gap:6px;font-size:0.72rem;line-height:1.42;">
+            <div style="padding:7px 8px;border-radius:10px;background:#F8F9FA;border:1px solid #DADCE0;">
+              <strong>PI · Inicial (por defecto)</strong><br />
+              Sube tus fotos, analízalas con IA, explora el mosaico, el Atlas y <code>pick</code>, y compra licencias.
+            </div>
+            <div style="padding:7px 8px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;">
+              <strong>PE · Especial verificado</strong> (${minUfPE} UF aprobadas + ${refsPE} invitados activos con ≥ ${refMinUf} UF c/u)<br />
+              Retira ganancias desde ${withdrawMin} USDT/USDC, exporta tu respaldo local, comparte galerías y crea o patrocina concursos y misiones.
+            </div>
+            <div style="padding:7px 8px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;">
+              <strong>PP · Profesional / Patrocinante</strong> (${minUfPP} UF aprobadas; si subes directo desde PI también aplica el requisito de ${refsPE} invitados activos)<br />
+              Emite certificados de autenticidad, gestiona colecciones comerciales, vallas patrocinadas y federación con el índice global.
+            </div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Cómo sumar invitados activos</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);margin-bottom:8px;">
+            Comparte tu enlace personal <code>#ref=</code>. Cada persona que entre por primera vez desde tu enlace cuenta como invitado activo cuando publica al menos <strong>${refMinUf} fotos válidas</strong> desde su propio dispositivo.
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="sub-fn-btn primary-md" id="guide-share-ref-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 13 })}<span>Compartir mi enlace</span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-progress-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('check', { size: 13 })}<span>Ver mi progreso</span></button>
+          </div>
+        </div>
+      `;
+    } else if (activeTab === 'marcos') {
+      tabBodyHtml = `
+        <div class="ad-section">
+          <div class="ad-section-title">Leyenda real de marcos en el mosaico</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div><strong style="color:#1D4ED8;">■ Azul:</strong> imagen en el <strong>Foco Central</strong> de pantalla (siempre domina sobre los demás marcos).</div>
+            <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada <strong>en vivo con la cámara</strong> desde JoubiPick (post-instalación) y con GPS activo.</div>
+            <div><strong style="color:#EF4444;">■ Rojo:</strong> fotografía subida desde galería que conserva su <strong>ubicación GPS original (EXIF)</strong>.</div>
+            <div><strong style="color:#5F6368;">□ Blanco / neutro:</strong> archivo estándar <strong>sin GPS propio</strong> (p. ej. fotos de WhatsApp, capturas o descargas).</div>
+            <div><strong style="color:#137333;">■ Verde:</strong> <strong>colecciones y guías temáticas</strong> dentro del universo JoubiPick.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Categorías de calidad y origen</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
+            <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ideal para impresión gran formato, campañas y licencia exclusiva.</div>
+            <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ideal para editorial, medios y uso comercial.</div>
+            <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Estándar:</strong> adecuada para web, redes sociales y disfrute recreativo.</div>
+            <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Regular:</strong> útil como referencia visual o archivo documental.</div>
+            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Render · Captura</span> advertencia automática sobre imágenes no fotográficas o retocadas con IA.</div>
+          </div>
+        </div>
+
+        <details class="jp-tech-details">
+          <summary>Ver glosario técnico</summary>
+          <div class="jp-tech-details-body">
+            <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico global donde se organizan y exploran las fotos por afinidad temática.</div>
+            <div><strong>UF / AD:</strong> Unidad Fotográfica / Archivo Digital (cada foto evaluada).</div>
+            <div><strong>IDU:</strong> identificador único derivado de la huella SHA-256 (<code>H_orig</code>) del archivo original.</div>
+            <div><strong>5 POND + OPOND:</strong> ${renderDimIcon('social', { size: 11 })} Social, ${renderDimIcon('tecnica', { size: 11 })} Técnica, ${renderDimIcon('artistica', { size: 11 })} Artística, ${renderDimIcon('comercial', { size: 11 })} Comercial, ${renderDimIcon('cultural', { size: 11 })} Cultural y filtro ético ${renderDimIcon('opond', { size: 11 })} OPOND.</div>
+            <div><strong>Ω, JPK y VF:</strong> índice de singularidad/calidad (Ω), unidad de cuenta interna (<code>1 JPK = 1 USDT = 1 USDC</code>) y Valor Fotográfico (VF).</div>
+            <div><strong>geoExact: null:</strong> las coordenadas residenciales exactas jamás se publican.</div>
+          </div>
+        </details>
+      `;
+    } else {
+      tabBodyHtml = `
+        <div class="ad-section">
+          <div class="ad-section-title">Recomendaciones prácticas</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div>• <strong>Fotos de WhatsApp o redes:</strong> suelen perder sus datos GPS; al subirlas quedan con <strong>marco blanco</strong> y no toman el GPS actual del teléfono.</div>
+            <div>• <strong>Cámara en vivo:</strong> usa el botón verde de cámara para capturar con GPS real (<strong>marco amarillo</strong>) e iniciar el análisis de inmediato.</div>
+            <div>• <strong>Respaldo <code>/JoubiPick/</code>:</strong> guarda tu catálogo en <code>indice_ad_idu.json</code> para restaurar tus fotos y tu atribución <code>#ref=</code> si cambias de equipo.</div>
+            <div>• <strong>Refrescar novedades:</strong> toca el botón Inicio (<code>⌂</code>) o el logo JoubiPick para consultar cambios nuevos del índice global (sin consumo en segundo plano).</div>
+            <div>• <strong>Privacidad de personas (${shieldKm} km):</strong> las fotos con personas se ocultan localmente en un radio de ${shieldKm} km (salvo promoción comercial explícita); menores y documentos sensibles quedan bloqueados para terceros.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">Preguntas frecuentes (FAQ)</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos HD permanecen siempre bajo tu custodia.</div>
+            <div><strong>¿Por qué uso mi propia clave gratuita de IA?</strong> Para mantener la app descentralizada y gratuita: el análisis viaja directo desde tu equipo usando solo una miniatura ligera.</div>
+            <div><strong>¿Qué licencias existen?</strong> Recreativa (uso personal), comercial compartida (no exclusiva) y comercial exclusiva (solo si la foto no tuvo ventas previas).</div>
+            <div><strong>¿Qué pasa si dejo de entrar (${inactDays} / ${reposeDays} días)?</strong> Se liberan compromisos comerciales activos, pero tu saldo JPK y tus fotos locales permanecen intactos.</div>
+          </div>
+        </div>
+      `;
+    }
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>Guía · Universo JoubiPick</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">Conoce JoubiPick, evalúa y analiza</div>
+
+        <div class="jp-guide-tabs" role="tablist" aria-label="Secciones de la guía">
+          <button type="button" role="tab" aria-selected="${activeTab === 'explorar'}" class="jp-guide-tab ${activeTab === 'explorar' ? 'is-active' : ''}" data-guide-tab="explorar">Qué hacer</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'niveles'}" class="jp-guide-tab ${activeTab === 'niveles' ? 'is-active' : ''}" data-guide-tab="niveles">Niveles</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'marcos'}" class="jp-guide-tab ${activeTab === 'marcos' ? 'is-active' : ''}" data-guide-tab="marcos">Marcos</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'consejos'}" class="jp-guide-tab ${activeTab === 'consejos' ? 'is-active' : ''}" data-guide-tab="consejos">Consejos</button>
+        </div>
+
+        ${tabBodyHtml}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-rules-btn" style="width:auto;padding:8px 12px;">Normativa</button>
           <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
           <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
@@ -4480,6 +4653,16 @@ export class ModalManager {
     `;
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelectorAll('[data-guide-tab]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextTab = btn.dataset.guideTab || 'explorar';
+        if (nextTab !== this.guideTab) {
+          this.guideTab = nextTab;
+          this.render();
+        }
+      });
+    });
     document.getElementById('guide-open-intro')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -4500,11 +4683,121 @@ export class ModalManager {
       this.close();
       this.onOpenEconomyEqualizer?.();
     });
+    document.getElementById('guide-share-ref-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.shareOrCopyReferralLink();
+    });
+    document.getElementById('guide-open-progress-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Revisión de progreso desde la Guía');
+    });
+    document.getElementById('guide-open-rules-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('rules');
+    });
     document.getElementById('guide-open-about-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('about');
     });
     document.getElementById('guide-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderRulesOverlay() {
+    const inactDays = Number(getPolicyParam('inactivityDays') ?? 30);
+    const reposeDays = Number(getPolicyParam('reposeDays') ?? 90);
+    const minUfPE = Number(getPolicyParam('minValidUfPE') ?? 50);
+    const minUfPP = Number(getPolicyParam('minValidUfPP') ?? 80);
+    const refsPE = Number(getPolicyParam('referralsRequiredPE') ?? 3);
+    const refMinUf = Number(getPolicyParam('referralMinValidUf') ?? 5);
+    const withdrawMin = Number(getPolicyParam('withdrawMinUsdt') ?? 20);
+    const shieldKm = Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+    const floorMin = Number(getPolicyParam('protectedFloorMinPct') ?? 20);
+    const floorMax = Number(getPolicyParam('protectedFloorMaxPct') ?? 80);
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('shield', 0)}<span>Normativa y Condiciones de Uso</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">Reglas claras para usar JoubiPick</div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">1. Propiedad y soberanía de tus fotos</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
+            Tus archivos originales HD pertenecen siempre a ti y se resguardan en tu dispositivo o carpeta <code>/JoubiPick/</code>. Cada foto conserva su identificador único (<code>IDU</code>) y puedes solicitar su retiro o anonimización en cualquier momento.
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">2. Contenido permitido, prohibido y controles (OPOND)</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
+            <div>• Solo debes subir material propio y lícito. Las copias ajenas o suplantaciones quedan rechazadas por huella criptográfica.</div>
+            <div>• <strong>Bloqueo automático para terceros:</strong> documentos sensibles y fotografías con menores identificables nunca se muestran a otros usuarios.</div>
+            <div>• <strong>Transparencia de origen:</strong> imágenes creadas o retocadas con IA, renders o capturas llevan aviso visible para proteger la autenticidad del observatorio.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">3. Privacidad territorial (geoExact: null y escudo ${shieldKm} km)</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
+            Nunca se publica tu dirección residencial exacta (<code>geoExact: null</code>). Las fotos donde aparecen personas se ocultan en un radio local de <strong>${shieldKm} km</strong> respecto a su origen (salvo promoción comercial explícita).
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">4. Economía, compras, licencias e invitaciones (#ref=)</div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
+            <div>• Unidad de cuenta: <code>1 JPK = 1 USDT = 1 USDC</code>. Toda compra u oferta exige <strong>confirmación en 2 pasos</strong>.</div>
+            <div>• Piso protegido por singularidad: <strong>${floorMin}%–${floorMax}%</strong>. Retiros disponibles desde <strong>${withdrawMin} USDT/USDC</strong> en perfil verificado.</div>
+            <div>• <strong>Ascensos e invitaciones:</strong> subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>${refsPE} invitados activos</strong> (≥ ${refMinUf} UF válidas c/u); subir a <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> (y los mismos ${refsPE} invitados si se accede directo desde PI). Se prohíben autorreferidos y copias duplicadas.</div>
+          </div>
+        </div>
+
+        <div class="ad-section">
+          <div class="ad-section-title">5. Inactividad (${inactDays} / ${reposeDays} días) con saldo protegido</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
+            Tras <strong>${inactDays} días</strong> sin actividad la cuenta pasa a <em>Inactivo</em> y a los <strong>${reposeDays} días</strong> a <em>En reposo</em>. En ambos casos se liberan colecciones o campañas activas de forma ordenada, pero <strong>tu saldo JPK y tus fotografías locales nunca se pierden</strong>.
+          </div>
+        </div>
+
+        <details class="jp-tech-details">
+          <summary>Ver marco legal y técnico</summary>
+          <div class="jp-tech-details-body">
+            <div>Propiedad intelectual alineada con el Convenio de Berna y la OMPI; protección de datos alineada con RGPD (UE 2016/679), Convenio 108+, directrices OCDE y CCPA/CPRA.</div>
+            <div>Los umbrales de política son auditables y solo pueden modificarse mediante documento firmado criptográficamente (ECDSA P-256) por la gobernanza del propietario.</div>
+          </div>
+        </details>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-guide-btn" style="width:auto;padding:8px 10px;">Ver Guía</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-about-btn" style="width:auto;padding:8px 10px;">Sobre JoubiPick</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-auth-btn" style="width:auto;padding:8px 10px;">Privacidad</button>
+          <button type="button" class="sub-fn-btn" id="rules-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        </div>
+        <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
+          ${CIP_ATTRIBUTION_LONG}
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('rules-open-guide-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('guide');
+    });
+    document.getElementById('rules-open-about-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('about');
+    });
+    document.getElementById('rules-open-auth-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.authDetailsOpen = true;
+      this.open('auth');
+    });
+    document.getElementById('rules-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
     });
@@ -4564,8 +4857,9 @@ export class ModalManager {
           <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir App</span></span></button>
           ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('download', { size: 13 })}<span>Descargar 6 PNG (9:16)</span></span></button>` : ''}
         </div>
-        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
-          <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía y FAQ</button>
+        <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">
+          <button type="button" class="sub-fn-btn tonal-md" id="about-open-rules-btn" style="width:auto;padding:8px 12px;">Normativa</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía</button>
           <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
         <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
@@ -4604,6 +4898,10 @@ export class ModalManager {
       this.onShowToast?.('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
       await downloadAllIntroSlidesPng();
       this.onShowToast?.('6 diapositivas PNG descargadas listas para tu editor de video');
+    });
+    document.getElementById('about-open-rules-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('rules');
     });
     document.getElementById('about-open-guide-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5083,8 +5381,24 @@ export class ModalManager {
     const verified = getProfileVerificationState();
     const target = ctx.targetProfile === 'PP' ? 'PP' : 'PE';
     const validUfCount = Number(this.state.validUserUfCount || 0);
+    const refProgress = this.state.referralProgress || { activeCount: 0, invitees: [] };
+    const activeReferralsCount = Number(refProgress.activeCount || 0);
+    const invitees = Array.isArray(refProgress.invitees) ? refProgress.invitees : [];
     const bypassThresholds = Boolean(isOwnerSessionActive() || isProfileTestModeEnabled());
-    const initElig = evaluateProfileUpgradeEligibility({ targetProfile: target, validUfCount, bypassThresholds });
+    const initElig = evaluateProfileUpgradeEligibility({
+      targetProfile: target,
+      validUfCount,
+      activeReferralsCount,
+      currentProfile: this.userProfile,
+      bypassThresholds
+    });
+    const inviteeListHtml = invitees.length > 0
+      ? `<div id="up-referrals-list" style="display:flex;flex-direction:column;gap:3px;margin:4px 0 6px 0;font-size:0.69rem;color:#3C4043;">${invitees.slice(0, 6).map((inv) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;border-radius:6px;background:#F8F9FA;border:1px solid #DADCE0;">
+            <span>${this.escAttr(inv.label)} (${this.escAttr(inv.nodeIdShort)})</span>
+            <strong style="color:${inv.active ? '#137333' : '#5F6368'};">${inv.validUfCount}/${inv.requiredUfCount} UF${inv.active ? ' · Activo' : ''}</strong>
+          </div>`).join('')}</div>`
+      : '';
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
@@ -5097,12 +5411,29 @@ export class ModalManager {
           <div class="ad-section-title">Fotos aprobadas requeridas</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
             <span id="up-threshold-label">Progreso hacia ${initElig.targetProfile}</span>
-            <strong id="up-threshold-count" style="color:${initElig.allowed ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} fotos aprobadas</strong>
+            <strong id="up-threshold-count" style="color:${initElig.ufMet ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} fotos aprobadas</strong>
           </div>
           <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
-            <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.allowed ? '#137333' : '#0B57D0'};"></div>
+            <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.ufMet ? '#137333' : '#0B57D0'};"></div>
           </div>
-          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.allowed ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
+          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.ufMet ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
+        </div>
+
+        <div class="ad-section" id="up-referrals-section" style="display:${initElig.requiredReferralsCount > 0 ? 'block' : 'none'};">
+          <div class="ad-section-title">Invitados activos requeridos</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
+            <span id="up-referrals-label">Pioneros activos (≥ ${initElig.referralMinValidUf} UF válidas c/u)</span>
+            <strong id="up-referrals-count" style="color:${initElig.referralsMet ? '#137333' : '#B3261E'};">${initElig.activeReferralsCount} / ${initElig.requiredReferralsCount} activos</strong>
+          </div>
+          <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
+            <div id="up-referrals-bar" style="height:100%;width:${initElig.referralsProgressPct}%;background:${initElig.referralsMet ? '#137333' : '#0B57D0'};"></div>
+          </div>
+          <div style="font-size:0.71rem;color:#3C4043;line-height:1.4;margin-bottom:6px;">Invita en etapa pionera: cada fotografía original tiene mayor oportunidad de singularidad (Ω) y permanece siempre bajo la custodia de su autor.</div>
+          ${inviteeListHtml}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" class="sub-fn-btn primary-md" id="up-invite-share-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>Compartir invitación</span></button>
+            <button type="button" class="sub-fn-btn" id="up-invite-copy-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('copy', { size: 14 })}<span>Copiar enlace</span></button>
+          </div>
         </div>
 
         <div class="ad-section">
@@ -5118,6 +5449,7 @@ export class ModalManager {
           <summary>Ver requisitos y detalles técnicos</summary>
           <div class="jp-tech-details-body">
             <div>Solo suman UF propias comercializables con Ω &gt; 0 y OPOND ≤ 0.50; los documentos bloqueados no suman.</div>
+            <div>Cada invitado cuenta al publicar desde su propio nodo al menos ${initElig.referralMinValidUf} UF válidas firmadas mediante tu enlace <code>#ref=</code> (sin autorreferidos; atribución first-touch inmutable).</div>
             <div>Retiros USDT/USDC (≥ 20 USDT) por redes BEP-20 / Polygon. Archivos HD siempre bajo tu custodia (<code>geoExact: null</code>).</div>
             <div>PP incluye certificados ECDSA P-256, Valla Comercial (<code>PATROCINADO</code>) y federación con el Nodo Índice Global UFI.</div>
           </div>
@@ -5150,24 +5482,44 @@ export class ModalManager {
 
     const syncUpgradeThresholdUi = () => {
       const nextTarget = document.getElementById('up-target-level')?.value || 'PE';
-      const elig = evaluateProfileUpgradeEligibility({ targetProfile: nextTarget, validUfCount, bypassThresholds });
+      const elig = evaluateProfileUpgradeEligibility({
+        targetProfile: nextTarget,
+        validUfCount,
+        activeReferralsCount,
+        currentProfile: this.userProfile,
+        bypassThresholds
+      });
       const lbl = document.getElementById('up-threshold-label');
       const cnt = document.getElementById('up-threshold-count');
       const bar = document.getElementById('up-threshold-bar');
       const upMoreBtn = document.getElementById('up-upload-more-btn');
+      const refSec = document.getElementById('up-referrals-section');
+      const refLbl = document.getElementById('up-referrals-label');
+      const refCnt = document.getElementById('up-referrals-count');
+      const refBar = document.getElementById('up-referrals-bar');
       const confBtn = document.getElementById('up-confirm-btn');
       if (lbl) lbl.textContent = `Progreso hacia ${elig.targetProfile}`;
       if (cnt) {
         cnt.textContent = `${elig.validUfCount} / ${elig.requiredUfCount} UF válidas`;
-        cnt.style.color = elig.allowed ? '#137333' : '#B3261E';
+        cnt.style.color = elig.ufMet ? '#137333' : '#B3261E';
       }
       if (bar) {
         bar.style.width = `${elig.progressPct}%`;
-        bar.style.background = elig.allowed ? '#137333' : '#0B57D0';
+        bar.style.background = elig.ufMet ? '#137333' : '#0B57D0';
       }
       if (upMoreBtn) {
-        upMoreBtn.style.display = elig.allowed ? 'none' : 'flex';
+        upMoreBtn.style.display = elig.ufMet ? 'none' : 'flex';
         upMoreBtn.textContent = `Subir fotos (faltan ${elig.missingUfCount} UF)`;
+      }
+      if (refSec) refSec.style.display = elig.requiredReferralsCount > 0 ? 'block' : 'none';
+      if (refLbl) refLbl.textContent = `Pioneros activos (≥ ${elig.referralMinValidUf} UF válidas c/u)`;
+      if (refCnt) {
+        refCnt.textContent = `${elig.activeReferralsCount} / ${elig.requiredReferralsCount} activos`;
+        refCnt.style.color = elig.referralsMet ? '#137333' : '#B3261E';
+      }
+      if (refBar) {
+        refBar.style.width = `${elig.referralsProgressPct}%`;
+        refBar.style.background = elig.referralsMet ? '#137333' : '#0B57D0';
       }
       if (confBtn) confBtn.disabled = !elig.allowed;
       this.applyVisualGuideCue();
@@ -5178,6 +5530,14 @@ export class ModalManager {
       e.stopPropagation();
       this.close();
       this.onUploadClick?.();
+    });
+    document.getElementById('up-invite-share-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.shareOrCopyReferralLink({ copyOnly: false });
+    });
+    document.getElementById('up-invite-copy-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.shareOrCopyReferralLink({ copyOnly: true });
     });
     document.getElementById('up-display-name')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('up-contact')?.addEventListener('input', () => this.applyVisualGuideCue());
@@ -5200,6 +5560,8 @@ export class ModalManager {
         displayName,
         contact,
         validUfCount,
+        activeReferralsCount,
+        currentProfile: this.userProfile,
         bypassThresholds
       });
       if (!res.ok) {

@@ -160,6 +160,12 @@ export function computeActiveGuideCue(ctx = {}) {
   // 4. Verificación / Cambio de Perfil PI -> PE -> PP
   if (overlay === 'profileUpgrade') {
     if (ctx.upThresholdMet === false) {
+      if (ctx.upUfMet === false) {
+        return { targetSelector: '#up-upload-more-btn', tone: 'next', label: 'Subir UF', flow: 'profile' };
+      }
+      if (ctx.upReferralsMet === false) {
+        return { targetSelector: '#up-invite-share-btn', tone: 'next', label: 'Invitar', flow: 'profile' };
+      }
       return { targetSelector: '#up-upload-more-btn', tone: 'next', label: 'Subir UF', flow: 'profile' };
     }
     const nameLen = String(ctx.upDisplayName || '').trim().length;
@@ -344,12 +350,22 @@ export function applyGuideCueDom(cue, root = (typeof document !== 'undefined' ? 
   });
   root.querySelectorAll('.jp-guide-input-pill').forEach((el) => el.remove());
   root.querySelectorAll('.jp-guide-input-host').forEach((el) => el.classList.remove('jp-guide-input-host'));
+  root.querySelectorAll('.jp-guide-parent, .jp-guide-head-parent').forEach((el) => {
+    el.classList.remove('jp-guide-parent', 'jp-guide-head-parent');
+  });
 
   if (!visualTarget) {
     return { el: null, sig: null };
   }
 
   visualTarget.classList.add(cue.tone === 'final' ? 'jp-guide-final' : 'jp-guide-next');
+  const floatBox = visualTarget.closest?.('.float-box');
+  if (floatBox) {
+    floatBox.classList.add('jp-guide-parent');
+    if (visualTarget.classList?.contains('float-box-head')) {
+      floatBox.classList.add('jp-guide-head-parent');
+    }
+  }
 
   if (visualTarget.tagName === 'INPUT') {
     if (cue.label) {

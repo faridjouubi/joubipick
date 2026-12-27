@@ -124,27 +124,46 @@ test('Umbrales de ascenso (50/80 UF válidas): conteo, validación y bypass', ()
     ];
     assert.equal(countValidUserUfs(items), 2);
 
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 49 }).allowed, false);
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 49 }).missingUfCount, 1);
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 50 }).allowed, true);
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 79 }).allowed, false);
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 80 }).allowed, true);
-    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 2, bypassThresholds: true }).allowed, true);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 49, activeReferralsCount: 3 }).allowed, false);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 49, activeReferralsCount: 3 }).missingUfCount, 1);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 50, activeReferralsCount: 2 }).allowed, false);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 50, activeReferralsCount: 2 }).missingReferralsCount, 1);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PE', validUfCount: 50, activeReferralsCount: 3 }).allowed, true);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 79, currentProfile: 'PE' }).allowed, false);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 80, currentProfile: 'PE' }).allowed, true);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 80, activeReferralsCount: 2, currentProfile: 'PI' }).allowed, false);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 80, activeReferralsCount: 3, currentProfile: 'PI' }).allowed, true);
+    assert.equal(evaluateProfileUpgradeEligibility({ targetProfile: 'PP', validUfCount: 2, activeReferralsCount: 0, bypassThresholds: true }).allowed, true);
 
     const blocked = saveProfileVerification({
       targetProfile: 'PE',
       displayName: 'Farid',
       contact: 'farid@joubipick.org',
-      validUfCount: 12
+      validUfCount: 12,
+      activeReferralsCount: 1
     });
     assert.equal(blocked.ok, false);
     assert.equal(blocked.eligibility.requiredUfCount, 50);
+    assert.equal(blocked.eligibility.requiredReferralsCount, 3);
+
+    const blockedOnlyRefs = saveProfileVerification({
+      targetProfile: 'PE',
+      displayName: 'Farid',
+      contact: 'farid@joubipick.org',
+      validUfCount: 50,
+      activeReferralsCount: 2
+    });
+    assert.equal(blockedOnlyRefs.ok, false);
+    assert.equal(blockedOnlyRefs.eligibility.ufMet, true);
+    assert.equal(blockedOnlyRefs.eligibility.referralsMet, false);
+    assert.match(blockedOnlyRefs.error, /3 invitados activos/);
 
     const ok = saveProfileVerification({
       targetProfile: 'PE',
       displayName: 'Farid',
       contact: 'farid@joubipick.org',
-      validUfCount: 50
+      validUfCount: 50,
+      activeReferralsCount: 3
     });
     assert.equal(ok.ok, true);
     assert.equal(getProfileVerificationState().verifiedLevel, 'PE');
@@ -154,6 +173,7 @@ test('Umbrales de ascenso (50/80 UF válidas): conteo, validación y bypass', ()
       displayName: 'Farid',
       contact: 'farid@joubipick.org',
       validUfCount: 10,
+      activeReferralsCount: 0,
       bypassThresholds: true
     });
     assert.equal(okBypass.ok, true);

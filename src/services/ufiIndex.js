@@ -385,12 +385,13 @@ export function mergeLocalAndGlobalCatalog(localItems = [], globalItems = []) {
         g.sourceMetadata?.aiDescription ||
         (Array.isArray(g.sourceMetadata?.aiIndustries) && g.sourceMetadata.aiIndustries.length > 0)
       );
-      if (existing && existing.isGlobalUfi && !existing.isUserUpload && hasEnrichedMeta) {
+      const hasReferralGain = Boolean(g.referredByNodeId && !existing?.referredByNodeId);
+      if (existing && existing.isGlobalUfi && !existing.isUserUpload && (hasEnrichedMeta || hasReferralGain)) {
         const prevEnriched = Boolean(
           existing.technicalBreakdown &&
           (existing.sourceMetadata?.aiDescription || (Array.isArray(existing.sourceMetadata?.aiIndustries) && existing.sourceMetadata.aiIndustries.length > 0))
         );
-        if (!prevEnriched || Number(g.metaVersion || 0) > Number(existing.metaVersion || 0)) {
+        if (hasReferralGain || !prevEnriched || Number(g.metaVersion || 0) > Number(existing.metaVersion || 0)) {
           merged[idx] = { ...g, id: gid, iduId: gid, isGlobalUfi: true, isUserUpload: false };
           updatedFromGlobal++;
         }
