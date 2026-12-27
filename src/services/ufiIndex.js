@@ -464,8 +464,8 @@ export async function publishUfiEvent(eventPayload, nodeUrl = '') {
     macro: {
       ciudad: eventPayload?.macro?.ciudad || eventPayload?.ciudad || '',
       pais: eventPayload?.macro?.pais || eventPayload?.pais || '',
-      lat: eventPayload?.macro?.lat ?? eventPayload?.lat,
-      lng: eventPayload?.macro?.lng ?? eventPayload?.lng
+      lat: eventPayload?.macro?.lat ?? eventPayload?.lat ?? null,
+      lng: eventPayload?.macro?.lng ?? eventPayload?.lng ?? null
     }
   };
   try {

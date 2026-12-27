@@ -19,6 +19,7 @@ import {
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
+import { formatDisplayTitle } from '../domain/shortLinks.js';
 import {
   DEFAULT_DATE_FILTER,
   DATE_PRESET_OPTIONS,
@@ -2842,6 +2843,23 @@ export class ModalManager {
             ev.stopPropagation();
             this.open('updateGuide');
           });
+          if (typeof window !== 'undefined' && /(?:^|\.)github\.io$/i.test(window.location.hostname || '')) {
+            const legacyNotice = document.createElement('div');
+            legacyNotice.className = 'cfg-item-box';
+            legacyNotice.style.cssText = 'border:1px solid #F59E0B;background:#FFFBEB;';
+            legacyNotice.innerHTML = `
+              <div style="font-size:0.74rem;font-weight:700;color:#92400E;">Dirección de respaldo (github.io)</div>
+              <div style="font-size:0.69rem;color:#78350F;line-height:1.4;margin:4px 0 8px;">
+                Esta copia mantiene tus datos guardados aquí. Para usar la dirección oficial más rápida, respalda primero tu llave/carpeta local y abre <strong>joubipick.pages.dev</strong>.
+              </div>
+              <button type="button" class="sub-fn-btn" id="cfg-open-official-pages" style="width:100%;justify-content:center;">Abrir joubipick.pages.dev</button>
+            `;
+            body.appendChild(legacyNotice);
+            legacyNotice.querySelector('#cfg-open-official-pages')?.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              window.open('https://joubipick.pages.dev/', '_blank', 'noopener');
+            });
+          }
 
           if (this.userProfile === 'PE' || this.userProfile === 'PP') {
             if (!this.pendingDowngradeConfirm) {
@@ -4131,7 +4149,7 @@ export class ModalManager {
       <div class="float-box theme-cyan is-expanded theme-card">
         <div class="float-box-head" style="padding:10px 14px;">
           <span class="md-head-dot"></span>
-          <span class="float-box-label" style="font-weight:700;">${item.title}</span>
+          <span class="float-box-label" style="font-weight:700;">${this.escAttr(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 46 }))}</span>
         </div>
         <div class="float-box-body" style="flex-direction:row;gap:6px;padding:8px 12px;">
           <button type="button" class="sub-fn-btn ${saved ? 'tonal-md' : 'primary-md'}" id="btn-save-cp" style="flex:1;justify-content:center;">
@@ -6238,7 +6256,7 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="jp-detail-card">
         <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
-        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(item.title || item.id)}</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 52 }))}</div>
 
         <div class="jp-section">
           <div class="jp-section-title">1. Origen y archivo (sourceMetadata)</div>
@@ -7221,7 +7239,7 @@ export class ModalManager {
 
       card.innerHTML = `
         <div class="auth-badge">Certificado Criptográfico UF / IDU · Perfil PP</div>
-        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(selectedItem.title || selectedItem.id)}</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(formatDisplayTitle(selectedItem, { fallback: selectedItem.id, maxLen: 52 }))}</div>
         <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px 0;">Firmando con ECDSA P-256 + SHA-256…</div>
       `;
 

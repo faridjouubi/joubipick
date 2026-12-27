@@ -60,27 +60,65 @@ export function resolveCanonicalShareBaseUrl({
   return String(fallbackBaseUrl || PUBLIC_APP_BASE_URL).trim().replace(/\/+$/, '');
 }
 
-export function buildCleanShareLabel(item) {
-  const rawTitle = String(item?.title || '').trim();
-  const isRawCameraOrWa = !rawTitle ||
-    /^\d{3,}$/.test(rawTitle) ||
-    /^[\d\s._-]{4,}$/.test(rawTitle) ||
-    isWhatsAppOrDownloadedFilename(rawTitle) ||
-    RAW_MEDIA_PREFIX_RE.test(rawTitle);
-  if (!isRawCameraOrWa) return rawTitle;
-  const topTags = Array.isArray(item?.tags)
+function isRawMediaFilename(rawTitle) {
+  const clean = String(rawTitle || '').trim();
+  return !clean ||
+    /^\d{3,}$/.test(clean) ||
+    /^[\d\s._-]{4,}$/.test(clean) ||
+    isWhatsAppOrDownloadedFilename(clean) ||
+    RAW_MEDIA_PREFIX_RE.test(clean);
+}
+
+function extractCleanTagsList(item, limit = 3) {
+  return Array.isArray(item?.tags)
     ? item.tags
       .map((t) => (typeof t === 'string' ? t : t?.termino))
       .filter((t) => {
         if (!t) return false;
         const low = String(t).toLowerCase();
-        return !low.startsWith('lugar:') && !low.startsWith('zona:') && !low.startsWith('pais:') && !low.startsWith('ciudad:');
+        return !low.startsWith('lugar:') &&
+          !low.startsWith('zona:') &&
+          !low.startsWith('pais:') &&
+          !low.startsWith('ciudad:') &&
+          !low.startsWith('tipo:');
       })
-      .slice(0, 3)
+      .slice(0, limit)
     : [];
+}
+
+function capitalizeFirst(str) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function truncateText(str, maxLen = 40) {
+  const s = String(str || '').trim();
+  if (!maxLen || s.length <= maxLen) return s;
+  return `${s.slice(0, Math.max(1, maxLen - 1)).trim()}…`;
+}
+
+export function formatDisplayTitle(item, { fallback = 'Fotografía UFI', maxLen = 40 } = {}) {
+  const rawTitle = String(item?.title || '').trim();
+  if (!isRawMediaFilename(rawTitle)) return rawTitle;
+  const topTags = extractCleanTagsList(item, 3);
+  if (topTags.length > 0) {
+    return truncateText(capitalizeFirst(topTags.join(' · ')), maxLen);
+  }
+  const desc = String(item?.sourceMetadata?.aiDescription || '').trim();
+  if (desc) {
+    return truncateText(capitalizeFirst(desc), maxLen);
+  }
+  return fallback;
+}
+
+export function buildCleanShareLabel(item) {
+  const rawTitle = String(item?.title || '').trim();
+  if (!isRawMediaFilename(rawTitle)) return rawTitle;
+  const topTags = extractCleanTagsList(item, 3);
   if (topTags.length > 0) return topTags.join(', ');
   const desc = String(item?.sourceMetadata?.aiDescription || '').trim();
-  if (desc) return desc.length > 48 ? `${desc.slice(0, 47).trim()}…` : desc;
+  if (desc) return truncateText(desc, 48);
   return 'esta fotografía';
 }
 

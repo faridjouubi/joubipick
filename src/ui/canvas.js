@@ -13,6 +13,7 @@ import {
 import { classifyImageQualityTier } from '../services/deviceVault.js';
 import { isLiveCameraGpsPostInstall } from '../domain/atlasPolicy.js';
 import { isEligibleForGreenFrame, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
+import { formatDisplayTitle } from '../domain/shortLinks.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -816,7 +817,9 @@ export class Canvas {
         if (w > 95) {
           ctx.fillStyle = '#5F6368';
           ctx.font = '500 10px "Plus Jakarta Sans", -apple-system, sans-serif';
-          const statusLabel = this.failedUrls.has(url) ? (item.title || 'UF sin señal') : 'Cargando UF…';
+          const statusLabel = this.failedUrls.has(url)
+            ? formatDisplayTitle(item, { fallback: 'UF sin señal', maxLen: 34 })
+            : 'Cargando UF…';
           this.drawFittedText(statusLabel, -halfW + 10, 4, w - 20);
         }
       }
@@ -914,7 +917,7 @@ export class Canvas {
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 11px "Plus Jakarta Sans", -apple-system, sans-serif';
-        this.drawFittedText(item.title || item.id, -halfW + 12, halfH - 12, w - 24);
+        this.drawFittedText(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 38 }), -halfW + 12, halfH - 12, w - 24);
       }
 
       const colBadge = !cbActive ? this.activeCollectionByItemId.get(item.id) : null;

@@ -8,6 +8,7 @@ import {
   isLegacyOrPrivateShareHost,
   resolveCanonicalShareBaseUrl,
   buildCleanShareLabel,
+  formatDisplayTitle,
   findContestById
 } from '../src/domain/shortLinks.js';
 import { parseReferralFromUrl } from '../src/domain/referrals.js';
@@ -139,4 +140,30 @@ test('findContestById resuelve convocatorias desde local, UFI, Atlas y catálogo
   });
   assert.equal(fromCatalog?.title, 'Catálogo Oficial');
   assert.equal(findContestById('no-existe', {}), null);
+});
+
+test('formatDisplayTitle oculta nombres numéricos largos y crudos en mosaico/ficha', () => {
+  assert.equal(
+    formatDisplayTitle({
+      title: '1798038358722129347879968502369',
+      tags: ['parque', 'cesped', 'arboles', 'extra']
+    }),
+    'Parque · cesped · arboles'
+  );
+  assert.equal(
+    formatDisplayTitle({
+      title: '1798038358722129347879968502369',
+      tags: ['lugar:Maturín'],
+      sourceMetadata: { aiDescription: 'vista abierta de un parque con césped y árboles' }
+    }, { maxLen: 30 }),
+    'Vista abierta de un parque co…'
+  );
+  assert.equal(
+    formatDisplayTitle({ title: 'IMG-20260308-WA0125', tags: [] }),
+    'Fotografía UFI'
+  );
+  assert.equal(
+    formatDisplayTitle({ title: 'Amanecer en Canaima', tags: ['rio'] }),
+    'Amanecer en Canaima'
+  );
 });

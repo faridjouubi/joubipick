@@ -266,3 +266,57 @@ test('Worker v7: snapshots coalescidos eliminan KV.list(), blindaje local funcio
   assert.equal(staleColRes.nodeVersion, 'ufi-index-v7');
   assert.equal(kv.counters.puts, 0);
 });
+
+test('Worker v7: POST /api/ufi/events acepta concursos globales sin GPS y rechaza (0,0)', async () => {
+  const kv = createMockKv();
+  const env = { UFI_INDEX: kv };
+
+  const globalRes = await worker.fetch(
+    makeRequest('https://ufi.test/api/ufi/events', {
+      method: 'POST',
+      body: {
+        id: 'cmp_global_1',
+        kind: 'Concurso',
+        title: 'Concurso Global Luz Natural',
+        organizerRole: 'PE',
+        nodeId: 'NODE-a1b2c3d4e5f601',
+        macro: { ciudad: 'Global', pais: '', lat: null, lng: null },
+        geoExact: null
+      }
+    }),
+    env
+  );
+  assert.equal(globalRes.status, 201);
+  const globalJson = await globalRes.json();
+  assert.equal(globalJson.success, true);
+  assert.equal(globalJson.event.macro.lat, null);
+  assert.equal(globalJson.event.macro.lng, null);
+  assert.equal(globalJson.event.geoExact, null);
+
+  const listJson = await (await worker.fetch(makeRequest('https://ufi.test/api/ufi/events'), env)).json();
+  assert.equal(listJson.totalEvents, 1);
+  assert.equal(listJson.events[0].id, 'cmp_global_1');
+
+  const syncJson = await (await worker.fetch(makeRequest('https://ufi.test/api/ufi/sync'), env)).json();
+  assert.equal(syncJson.atlas.events.length, 1);
+  assert.equal(syncJson.atlas.events[0].id, 'cmp_global_1');
+
+  const badCoordRes = await worker.fetch(
+    makeRequest('https://ufi.test/api/ufi/events', {
+      method: 'POST',
+      body: {
+        id: 'cmp_bad_00',
+        kind: 'Concurso',
+        title: 'Coordenada falsa',
+        organizerRole: 'PE',
+        nodeId: 'NODE-a1b2c3d4e5f601',
+        macro: { ciudad: 'Global', pais: '', lat: 0, lng: 0 },
+        geoExact: null
+      }
+    }),
+    env
+  );
+  assert.equal(badCoordRes.status, 400);
+  const badJson = await badCoordRes.json();
+  assert.equal(badJson.error, 'invalid_macro_coords');
+});

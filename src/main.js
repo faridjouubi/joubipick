@@ -91,6 +91,7 @@ import {
   buildAtlasCollectionMarkers,
   mergeAtlasEvents,
   normalizeAtlasEventRecord,
+  normalizeAtlasText,
   parseValidAtlasCoord,
   isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
@@ -646,17 +647,29 @@ function resolveContestMacroForUfi(slide) {
       lng: direct.lng
     };
   }
-  const ownPhoto = baseCatalog.find((it) => it?.isUserUpload && parseValidAtlasCoord(it?.geografia?.macro?.lat, it?.geografia?.macro?.lng));
-  if (ownPhoto) {
-    const c = parseValidAtlasCoord(ownPhoto.geografia.macro.lat, ownPhoto.geografia.macro.lng);
-    return {
-      ciudad: String(ownPhoto.geografia.macro.ciudad || slide?.region || '').trim(),
-      pais: String(ownPhoto.geografia.macro.pais || '').trim(),
-      lat: c.lat,
-      lng: c.lng
-    };
+  const regionNorm = normalizeAtlasText(slide?.region || '');
+  if (regionNorm && regionNorm !== 'global') {
+    const hub = ATLAS_KNOWN_HUBS.find((h) => normalizeAtlasText(h.city) === regionNorm);
+    if (hub) {
+      return { ciudad: hub.city, pais: hub.country, lat: hub.lat, lng: hub.lng };
+    }
+    const ownPhoto = baseCatalog.find((it) => it?.isUserUpload && parseValidAtlasCoord(it?.geografia?.macro?.lat, it?.geografia?.macro?.lng));
+    if (ownPhoto) {
+      const c = parseValidAtlasCoord(ownPhoto.geografia.macro.lat, ownPhoto.geografia.macro.lng);
+      return {
+        ciudad: String(ownPhoto.geografia.macro.ciudad || slide?.region || '').trim(),
+        pais: String(ownPhoto.geografia.macro.pais || '').trim(),
+        lat: c.lat,
+        lng: c.lng
+      };
+    }
   }
-  return null;
+  return {
+    ciudad: String(slide?.region || 'Global').trim() || 'Global',
+    pais: '',
+    lat: null,
+    lng: null
+  };
 }
 
 async function ensureContestPublishedToUfi(slide) {
@@ -668,7 +681,6 @@ async function ensureContestPublishedToUfi(slide) {
   const ufiCfg = getUfiNodeConfig();
   if (!ufiCfg?.nodeUrl) return { skipped: true, reason: 'no_node' };
   const macro = resolveContestMacroForUfi(slide);
-  if (!macro) return { skipped: true, reason: 'no_macro' };
 
   let nodeId = cachedLocalNodeId || '';
   if (!nodeId) {

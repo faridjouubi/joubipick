@@ -755,12 +755,18 @@ export default {
       }
       const rawLat = body.macro?.lat ?? body.lat;
       const rawLng = body.macro?.lng ?? body.lng;
-      const validCoords = parseValidCoordPair(rawLat, rawLng);
-      if (!validCoords) {
-        return jsonResponse({ success: false, error: 'invalid_macro_coords' }, 400);
+      const hasAnyCoord = !(rawLat === null || rawLat === undefined || rawLat === '') ||
+        !(rawLng === null || rawLng === undefined || rawLng === '');
+      let lat = null;
+      let lng = null;
+      if (hasAnyCoord) {
+        const validCoords = parseValidCoordPair(rawLat, rawLng);
+        if (!validCoords) {
+          return jsonResponse({ success: false, error: 'invalid_macro_coords' }, 400);
+        }
+        lat = roundEventMacroCoord(validCoords.lat);
+        lng = roundEventMacroCoord(validCoords.lng);
       }
-      const lat = roundEventMacroCoord(validCoords.lat);
-      const lng = roundEventMacroCoord(validCoords.lng);
       const rawKind = String(body.kind || 'Evento').trim();
       const kind = VALID_EVENT_KINDS.has(rawKind) ? rawKind : 'Evento';
       const ciudad = String(body.macro?.ciudad ?? body.ciudad ?? '').trim().slice(0, 64);

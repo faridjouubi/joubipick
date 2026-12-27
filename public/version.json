@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v48",
-  "apkVersionCode": 13,
-  "apkVersionName": "1.12",
+  "pwaVersion": "v49",
+  "apkVersionCode": 14,
+  "apkVersionName": "1.13",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Enlaces siempre bajo joubipick.pages.dev, apertura directa de concursos y títulos limpios.",
+  "notes": "Títulos limpios en mosaico y ficha IDU, y publicación global de concursos sin exigir GPS.",
   "releasedAt": "2026-12-27"
 }
