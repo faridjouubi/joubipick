@@ -434,7 +434,7 @@ export class ModalManager {
     if (!target) return;
 
     const prevStackScroll = this.floatingLayer?.querySelector('.floating-stack')?.scrollTop || 0;
-    const prevAdCardScroll = this.floatingLayer?.querySelector('.ad-detail-card')?.scrollTop || 0;
+    const prevAdCardScroll = this.floatingLayer?.querySelector('.jp-detail-card')?.scrollTop || 0;
 
     this.currentCardItem = target;
     this.pendingConfirm = null;
@@ -442,7 +442,7 @@ export class ModalManager {
     this.render();
 
     const nextStack = this.floatingLayer?.querySelector('.floating-stack');
-    const nextAdCard = this.floatingLayer?.querySelector('.ad-detail-card');
+    const nextAdCard = this.floatingLayer?.querySelector('.jp-detail-card');
     if (nextStack && prevStackScroll > 0) {
       nextStack.scrollTop = Math.min(prevStackScroll, Math.max(0, nextStack.scrollHeight - nextStack.clientHeight));
     }
@@ -1480,9 +1480,9 @@ export class ModalManager {
       }
 
       tabBodyHtml = `
-        <div class="ad-section">
+        <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span class="ad-section-title">1. Activa tu IA gratis (Google)</span>
+            <span class="jp-section-title">1. Activa tu IA gratis (Google)</span>
             <span class="aihub-badge ${isAiReady ? 'is-ai' : 'is-local'}">${isAiReady ? 'IA Activa' : 'Clave pendiente'}</span>
           </div>
           <div style="font-size:0.7rem;color:var(--md-text-secondary);">
@@ -1514,9 +1514,9 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
+        <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span class="ad-section-title">2. Progreso de análisis</span>
+            <span class="jp-section-title">2. Progreso de análisis</span>
             <span style="font-size:0.71rem;font-weight:700;color:var(--md-primary);">${userSummary.coveragePct}%</span>
           </div>
           <div class="aihub-progress-track">
@@ -1592,9 +1592,9 @@ export class ModalManager {
       const scopeItemsCount = effectiveScope === 'user' ? userItems.length : allItems.length;
 
       tabBodyHtml = `
-        <div class="ad-section">
+        <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <span class="ad-section-title">Nube de palabras</span>
+            <span class="jp-section-title">Nube de palabras</span>
             <div style="display:flex;gap:4px;">
               <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">Mis fotos (${userItems.length})</button>
               <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">Todas (${allItems.length})</button>
@@ -1603,16 +1603,16 @@ export class ModalManager {
           <div style="font-size:0.69rem;color:var(--md-text-secondary);">
             ${scopeSummary.uniqueTagCount} palabras únicas en ${scopeItemsCount} fotos. Toca una para filtrar:
           </div>
-          <div class="ad-tags-wrap" style="max-height:145px;overflow-y:auto;">
+          <div class="jp-tags-wrap" style="max-height:145px;overflow-y:auto;">
             ${scopeSummary.topTags.length === 0
               ? '<span style="font-size:0.71rem;color:var(--md-text-secondary);">Sin etiquetas disponibles todavía.</span>'
               : scopeSummary.topTags.map((t) => `<button type="button" class="aihub-tag-chip" data-aihub-tag="${this.escAttr(t.term)}">${this.escAttr(t.term)} <small>${t.count}</small></button>`).join('')}
           </div>
         </div>
 
-        <div class="ad-section">
+        <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span class="ad-section-title">Auditoría taxonómica</span>
+            <span class="jp-section-title">Auditoría taxonómica</span>
             <span class="aihub-badge ${hasAuditAccess ? 'is-ai' : 'is-local'}">${hasAuditAccess ? `${this.userProfile} activo` : 'PE / PP'}</span>
           </div>
           ${hasAuditAccess ? `
@@ -4369,7 +4369,7 @@ export class ModalManager {
     const title = this.escAttr(item?.title || item?.id || 'UF');
     return `
       <div class="ficha-visual-wrap">
-        <div class="ad-section-title">${this.escAttr(heading)}</div>
+        <div class="jp-section-title">${this.escAttr(heading)}</div>
         ${imgSrc ? `<img class="ficha-visual-img" src="${this.escAttr(imgSrc)}" alt="${title}" loading="lazy" />` : ''}
       </div>
     `;
@@ -4552,8 +4552,8 @@ export class ModalManager {
     let tabBodyHtml = '';
     if (activeTab === 'explorar') {
       tabBodyHtml = `
-        <div class="ad-section">
-          <div class="ad-section-title">Qué puedes hacer hoy en JoubiPick</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Qué puedes hacer hoy en JoubiPick</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Explorar el mosaico y el Atlas:</strong> navega por afinidad visual en el lienzo principal o ubica zonas macro en el mapa interactivo (sin mostrar direcciones exactas).</div>
             <div>• <strong>Buscar en cualquier idioma:</strong> usa <em>entrada</em> para escribir o dictar lo que buscas.</div>
@@ -4564,8 +4564,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Presentaciones y simulador interactivo</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Presentaciones y simulador interactivo</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
             <button type="button" class="sub-fn-btn tonal-md" id="guide-open-intro" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>1. Inicio · 6 diap.</span></span></button>
             <button type="button" class="sub-fn-btn tonal-md" id="guide-open-ponder-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
@@ -4576,8 +4576,8 @@ export class ModalManager {
       `;
     } else if (activeTab === 'niveles') {
       tabBodyHtml = `
-        <div class="ad-section">
-          <div class="ad-section-title">Niveles y posibilidades (PI → PE → PP)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Niveles y posibilidades (PI → PE → PP)</div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:0.72rem;line-height:1.42;">
             <div style="padding:7px 8px;border-radius:10px;background:#F8F9FA;border:1px solid #DADCE0;">
               <strong>PI · Inicial (por defecto)</strong><br />
@@ -4594,8 +4594,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Cómo sumar invitados activos</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Cómo sumar invitados activos</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);margin-bottom:8px;">
             Comparte tu enlace personal <code>#ref=</code>. Cada persona que entre por primera vez desde tu enlace cuenta como invitado activo cuando publica al menos <strong>${refMinUf} fotos válidas</strong> desde su propio dispositivo.
           </div>
@@ -4607,8 +4607,8 @@ export class ModalManager {
       `;
     } else if (activeTab === 'marcos') {
       tabBodyHtml = `
-        <div class="ad-section">
-          <div class="ad-section-title">Leyenda real de marcos en el mosaico</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Leyenda real de marcos en el mosaico</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div><strong style="color:#1D4ED8;">■ Azul:</strong> imagen en el <strong>Foco Central</strong> de pantalla (siempre domina sobre los demás marcos).</div>
             <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada <strong>en vivo con la cámara</strong> desde JoubiPick (post-instalación) y con GPS activo.</div>
@@ -4618,8 +4618,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Categorías de calidad y origen</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Categorías de calidad y origen</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ideal para impresión gran formato, campañas y licencia exclusiva.</div>
             <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ideal para editorial, medios y uso comercial.</div>
@@ -4643,8 +4643,8 @@ export class ModalManager {
       `;
     } else {
       tabBodyHtml = `
-        <div class="ad-section">
-          <div class="ad-section-title">Recomendaciones prácticas</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Recomendaciones prácticas</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Fotos de WhatsApp o redes:</strong> suelen perder sus datos GPS; al subirlas quedan con <strong>marco blanco</strong> y no toman el GPS actual del teléfono.</div>
             <div>• <strong>Cámara en vivo:</strong> usa el botón verde de cámara para capturar con GPS real (<strong>marco amarillo</strong>) e iniciar el análisis de inmediato.</div>
@@ -4654,8 +4654,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Preguntas frecuentes (FAQ)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Preguntas frecuentes (FAQ)</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos HD permanecen siempre bajo tu custodia.</div>
             <div><strong>¿Por qué uso mi propia clave gratuita de IA?</strong> Para mantener la app descentralizada y gratuita: el análisis viaja directo desde tu equipo usando solo una miniatura ligera.</div>
@@ -4669,7 +4669,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>Guía · Universo JoubiPick</span></div>
         <div class="auth-title" style="font-size:0.96rem;">Conoce JoubiPick, evalúa y analiza</div>
 
@@ -4693,7 +4693,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
     stack.querySelectorAll('[data-guide-tab]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4761,19 +4761,19 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('shield', 0)}<span>Normativa y Condiciones de Uso</span></div>
         <div class="auth-title" style="font-size:0.96rem;">Reglas claras para usar JoubiPick</div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Propiedad y soberanía de tus fotos</div>
+        <div class="jp-section">
+          <div class="jp-section-title">1. Propiedad y soberanía de tus fotos</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
             Tus archivos originales HD pertenecen siempre a ti y se resguardan en tu dispositivo o carpeta <code>/JoubiPick/</code>. Cada foto conserva su identificador único (<code>IDU</code>) y puedes solicitar su retiro o anonimización en cualquier momento.
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">2. Contenido permitido, prohibido y controles (OPOND)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">2. Contenido permitido, prohibido y controles (OPOND)</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             <div>• Solo debes subir material propio y lícito. Las copias ajenas o suplantaciones quedan rechazadas por huella criptográfica.</div>
             <div>• <strong>Bloqueo automático para terceros:</strong> documentos sensibles y fotografías con menores identificables nunca se muestran a otros usuarios.</div>
@@ -4781,15 +4781,15 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">3. Privacidad territorial (geoExact: null y escudo ${shieldKm} km)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">3. Privacidad territorial (geoExact: null y escudo ${shieldKm} km)</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
             Nunca se publica tu dirección residencial exacta (<code>geoExact: null</code>). Las fotos donde aparecen personas se ocultan en un radio local de <strong>${shieldKm} km</strong> respecto a su origen (salvo promoción comercial explícita).
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">4. Economía, compras, licencias e invitaciones (#ref=)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">4. Economía, compras, licencias e invitaciones (#ref=)</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             <div>• Unidad de cuenta: <code>1 JPK = 1 USDT = 1 USDC</code>. Toda compra u oferta exige <strong>confirmación en 2 pasos</strong>.</div>
             <div>• Piso protegido por singularidad: <strong>${floorMin}%–${floorMax}%</strong>. Retiros disponibles desde <strong>${withdrawMin} USDT/USDC</strong> en perfil verificado.</div>
@@ -4797,8 +4797,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">5. Inactividad (${inactDays} / ${reposeDays} días) con saldo protegido</div>
+        <div class="jp-section">
+          <div class="jp-section-title">5. Inactividad (${inactDays} / ${reposeDays} días) con saldo protegido</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
             Tras <strong>${inactDays} días</strong> sin actividad la cuenta pasa a <em>Inactivo</em> y a los <strong>${reposeDays} días</strong> a <em>En reposo</em>. En ambos casos se liberan colecciones o campañas activas de forma ordenada, pero <strong>tu saldo JPK y tus fotografías locales nunca se pierden</strong>.
           </div>
@@ -4824,7 +4824,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
     document.getElementById('rules-open-guide-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('guide');
@@ -4866,13 +4866,13 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Actualizaciones · ${this.escAttr(curVer)}</div>
         <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(guide.title)}</div>
         ${upd?.notes ? `<div style="font-size:0.73rem;color:var(--md-text-primary);background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:7px 9px;line-height:1.4;"><strong>Qué mejora:</strong> ${this.escAttr(upd.notes)}</div>` : ''}
 
-        <div class="ad-section">
-          <div class="ad-section-title">Cómo actualizar en tu dispositivo</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Cómo actualizar en tu dispositivo</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             ${guide.steps.map((step, i) => `<div><strong>${i + 1}.</strong> ${this.escAttr(step)}</div>`).join('')}
           </div>
@@ -4889,7 +4889,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
     document.getElementById('upd-guide-action-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (upd?.updateAvailable) {
@@ -4908,33 +4908,33 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('info', 0)}<span>Institucional · Observatorio Fotográfico Global</span></div>
         <div class="auth-title" style="font-size:0.98rem;">JoubiPick · Razón de Existir, Misión y Visión</div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Nuestra razón de existir</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Nuestra razón de existir</div>
           <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
             Cada día la humanidad captura miles de millones de fotografías que quedan aisladas en teléfonos o absorbidas por plataformas centralizadas que monetizan el contenido ajeno sin retribución justa. <strong>JoubiPick</strong> nace para transformar esa mirada cotidiana en un <strong>Observatorio Fotográfico Global vivo, descentralizado y ético</strong>, sin dueño único de la memoria colectiva.
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Misión</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Misión</div>
           <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
             Empoderar a cualquier persona —aficionada o profesional— para valorar, organizar y compartir sus Unidades Fotográficas conservando siempre la <strong>soberanía absoluta de sus archivos</strong>, con privacidad por diseño (<code>geoExact: null</code>) y una economía digital justa y transparente (<code>1 JPK = 1 USDT = 1 USDC</code>).
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Visión</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Visión</div>
           <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
             Consolidar el <strong>Universo Fotográfico Infinito (UFI)</strong> como un bien público digital interconectado globalmente al servicio de la <strong>investigación científica</strong>, la <strong>preservación cultural</strong>, la <strong>educación abierta</strong>, el periodismo verificado y el desarrollo de <strong>inteligencia artificial responsable</strong>.
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Pilares sociales, culturales y éticos</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Pilares sociales, culturales y éticos</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Soberanía y propiedad intelectual:</strong> alineado con el Convenio de Berna y la OMPI; cada autor conserva sus originales HD y la trazabilidad criptográfica de su <code>IDU</code>.</div>
             <div>• <strong>Ciencia ciudadana y servicio social:</strong> soporte a universidades, ecología, urbanismo, climatología y misiones fotográficas de emergencia humanitaria.</div>
@@ -4944,8 +4944,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Conoce más · Presentaciones y Simulador</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Conoce más · Presentaciones y Simulador</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="vault-mini-btn secondary" id="about-play-ponder-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
             <button type="button" class="vault-mini-btn secondary" id="about-play-eco-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>3. Núcleo Económico</span></span></button>
@@ -4969,7 +4969,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
     document.getElementById('about-play-ponder-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -5034,13 +5034,13 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Saldo y mercado</span></div>
         <div class="auth-title" style="font-size:0.96rem;">Tu saldo y movimientos</div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Tu saldo</div>
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-section-title">1. Tu saldo</div>
+          <div class="jp-kv-grid">
             <div>Saldo disponible: <strong>${Number(commState.balanceJpk || 0).toFixed(2)} JPK</strong></div>
             <div>En curso: <strong>${commState.pendingOps.length}</strong></div>
             <div>Movimientos: <strong>${commState.history.length}</strong></div>
@@ -5053,9 +5053,9 @@ export class ModalManager {
           ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Aún no tienes operaciones en curso.</div>`}
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">2. Equivalencias y retiros</div>
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-section-title">2. Equivalencias y retiros</div>
+          <div class="jp-kv-grid">
             <div>Equivalencia: <strong>1 JPK = \$1 USD</strong></div>
             <div>Recarga inicial: <strong>5 USDT/USDC</strong></div>
             <div>Retiro mínimo: <strong>20 USDT/USDC</strong></div>
@@ -5071,8 +5071,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">3. Historial</div>
+        <div class="jp-section">
+          <div class="jp-section-title">3. Historial</div>
           ${commState.history.length > 0 ? `
             <div style="font-size:0.72rem;display:flex;flex-direction:column;gap:4px;max-height:110px;overflow-y:auto;">
               ${commState.history.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date || '')} · <strong>${this.escAttr(h.type || 'Operación')}</strong> · ${this.escAttr(String(h.amountJpk ?? 0))} JPK (${this.escAttr(h.status || 'Cerrada')})</div>`).join('')}
@@ -5083,7 +5083,7 @@ export class ModalManager {
         <details class="jp-tech-details" ${needsUfiSetup ? 'open' : ''}>
           <summary>Información de red y opciones de operador</summary>
           <div class="jp-tech-details-body">
-            <div class="ad-kv-grid">
+            <div class="jp-kv-grid">
               <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
               <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
               <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
@@ -5128,7 +5128,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    const adCard = stack.querySelector('.ad-detail-card');
+    const adCard = stack.querySelector('.jp-detail-card');
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
 
@@ -5183,12 +5183,12 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Configuración Detallada · Convocatorias y Valla UFI (PP)' : 'Crear / Patrocinar Convocatorias (PE)'}</span></div>
         <div class="auth-title" style="font-size:0.95rem;">${canAdminBillboard ? 'Eventos, Concursos, Misiones, Patrocinados y Valla Comercial' : 'Concursos, Eventos y Misiones Científicas'}</div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Crear o configurar convocatoria</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Crear o configurar convocatoria</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
               ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
@@ -5226,8 +5226,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="jp-section">
+          <div class="jp-section-title" style="display:flex;justify-content:space-between;align-items:center;">
             <span>Campañas y convocatorias (${configs.length})</span>
             ${configs.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
           </div>
@@ -5263,7 +5263,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    const adCard = stack.querySelector('.ad-detail-card');
+    const adCard = stack.querySelector('.jp-detail-card');
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
 
@@ -5352,7 +5352,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;">PATROCINADO · Verificación previa de destino</div>
         <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Enlace Patrocinado')}</div>
         <div style="font-size:0.75rem;color:var(--md-text-secondary);margin-bottom:8px;">${this.escAttr(slide.subtitle || 'Enlace externo sugerido por afinidad contextual del mosaico.')}</div>
@@ -5363,8 +5363,8 @@ export class ModalManager {
           </div>
         ` : ''}
 
-        <div class="ad-section">
-          <div class="ad-section-title">Confiabilidad y privacidad del destino</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Confiabilidad y privacidad del destino</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.73rem;">
             <div><strong>Dominio destino:</strong> ${this.escAttr(trust.host || 'No verificado')}</div>
             <div style="color:${trust.isHttps ? '#0D652D' : '#A50E0E'};">
@@ -5383,7 +5383,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     document.getElementById('bb-prev-back')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5404,15 +5404,15 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · Normativa y Evaluación</span></div>
         <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Concurso / Misión UFI')}</div>
         <div style="font-size:0.74rem;color:var(--md-text-secondary);margin-bottom:8px;">
           Patrocinante: <strong>${this.escAttr(slide.sponsorName || 'Comunidad JoubiPick')}</strong> · Región: <strong>${this.escAttr(slide.region || 'Global')}</strong> · Acceso: <strong>${this.escAttr(slide.access || 'Abierta')}</strong>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Reglas básicas</div>
+        <div class="jp-section">
+          <div class="jp-section-title">1. Reglas básicas</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             ${slide.rules ? `<div><strong>Bases:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
             <div>• Solo fotos originales sin duplicados.</div>
@@ -5452,7 +5452,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     document.getElementById('contest-filter-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5503,13 +5503,13 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Verificación de Perfil · ${target === 'PP' ? 'JoubiPick Plus (PP)' : 'JoubiPick Especial (PE)'}</div>
         <div class="auth-title" style="font-size:0.96rem;">Sube a ${target === 'PP' ? 'PP Profesional' : 'PE Verificado'}</div>
         ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>Motivo:</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
 
-        <div class="ad-section" id="up-threshold-section">
-          <div class="ad-section-title">Fotos aprobadas requeridas</div>
+        <div class="jp-section" id="up-threshold-section">
+          <div class="jp-section-title">Fotos aprobadas requeridas</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
             <span id="up-threshold-label">Progreso hacia ${initElig.targetProfile}</span>
             <strong id="up-threshold-count" style="color:${initElig.ufMet ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} fotos aprobadas</strong>
@@ -5520,8 +5520,8 @@ export class ModalManager {
           <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.ufMet ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
         </div>
 
-        <div class="ad-section" id="up-referrals-section" style="display:${initElig.requiredReferralsCount > 0 ? 'block' : 'none'};">
-          <div class="ad-section-title">Invitados activos requeridos</div>
+        <div class="jp-section" id="up-referrals-section" style="display:${initElig.requiredReferralsCount > 0 ? 'block' : 'none'};">
+          <div class="jp-section-title">Invitados activos requeridos</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
             <span id="up-referrals-label">Pioneros activos (≥ ${initElig.referralMinValidUf} UF válidas c/u)</span>
             <strong id="up-referrals-count" style="color:${initElig.referralsMet ? '#137333' : '#B3261E'};">${initElig.activeReferralsCount} / ${initElig.requiredReferralsCount} activos</strong>
@@ -5537,8 +5537,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Beneficios</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Beneficios</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
             <div>• <strong>Inicial (PI):</strong> sube fotos, usa la IA y explora el mapa.</div>
             <div>• <strong>Especial (PE):</strong> retira ganancias, exporta tu copia y crea concursos.</div>
@@ -5556,8 +5556,8 @@ export class ModalManager {
           </div>
         </details>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Tus datos</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Tus datos</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="up-target-level" class="auth-key-input">
               <option value="PE" ${target === 'PE' ? 'selected' : ''}>PE · Especial verificado</option>
@@ -5579,7 +5579,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     const syncUpgradeThresholdUi = () => {
       const nextTarget = document.getElementById('up-target-level')?.value || 'PE';
@@ -5737,7 +5737,7 @@ export class ModalManager {
           </div>`).join('');
 
     const pubBlock = this.ownerGovLastPublic ? `
-      <div class="ad-section" style="background:#FEF7E0;border-radius:10px;padding:8px 10px;">
+      <div class="jp-section" style="background:#FEF7E0;border-radius:10px;padding:8px 10px;">
         <div style="font-size:0.72rem;color:#5F4300;margin-bottom:5px;"><strong>Llave pública generada (${this.escAttr(this.ownerGovLastPublicKind === 'delegate' ? 'delegado' : 'propietario')}).</strong> El archivo PRIVADO ya se descargó: guárdalo en tu carpeta <code>/JoubiPick/</code> y en una memoria USB. Nunca lo compartas. Envía solo esta llave pública.</div>
         <textarea id="og-pub-text" readonly class="auth-key-input" style="width:100%;min-height:96px;font-size:0.64rem;font-family:monospace;">${this.escAttr(this.ownerGovLastPublic)}</textarea>
         <button type="button" class="sub-fn-btn tonal-md" id="og-copy-pub" style="justify-content:center;margin-top:5px;">Copiar llave pública</button>
@@ -5746,7 +5746,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">
           <span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza JoubiPick · Propietario: ${this.escAttr(OWNER_EMAIL)}</span></span>
         </div>
@@ -5754,8 +5754,8 @@ export class ModalManager {
         <div style="font-size:0.7rem;color:var(--md-text-secondary);">Política activa: <strong>${this.escAttr(policyLabel)}</strong></div>
 
         ${!ownerRegistered ? `
-          <div class="ad-section">
-            <div class="ad-section-title">1. Registrar la llave del propietario</div>
+          <div class="jp-section">
+            <div class="jp-section-title">1. Registrar la llave del propietario</div>
             <div style="font-size:0.72rem;margin-bottom:6px;">La llave pública del propietario aún no está registrada en la app. Genérala una sola vez en tu dispositivo.</div>
             <button type="button" class="sub-fn-btn primary-md" id="og-gen-owner" style="justify-content:center;">Generar llave de propietario</button>
           </div>
@@ -5764,8 +5764,8 @@ export class ModalManager {
         ${pubBlock}
 
         ${!session ? `
-          <div class="ad-section">
-            <div class="ad-section-title">${ownerRegistered ? '1' : '2'}. Entrar con mi llave</div>
+          <div class="jp-section">
+            <div class="jp-section-title">${ownerRegistered ? '1' : '2'}. Entrar con mi llave</div>
             <div style="font-size:0.72rem;margin-bottom:6px;">Carga tu archivo de llave PRIVADA (.json). Se usa solo en esta sesión y no se guarda en el navegador.</div>
             <input type="file" id="og-key-file" accept=".json,application/json" style="font-size:0.7rem;" />
             <button type="button" class="sub-fn-btn primary-md" id="og-unlock" style="justify-content:center;margin-top:6px;">Cargar mi llave</button>
@@ -5774,13 +5774,13 @@ export class ModalManager {
         ` : ''}
 
         ${session ? `
-          <div class="ad-section">
-            <div class="ad-section-title">Parámetros de la plataforma ${isOwner ? '(editables · requieren firma)' : '(solo lectura)'}</div>
+          <div class="jp-section">
+            <div class="jp-section-title">Parámetros de la plataforma ${isOwner ? '(editables · requieren firma)' : '(solo lectura)'}</div>
             <div style="display:flex;flex-direction:column;gap:6px;">${paramRows}</div>
           </div>
 
-          <div class="ad-section">
-            <div class="ad-section-title">Delegados autorizados</div>
+          <div class="jp-section">
+            <div class="jp-section-title">Delegados autorizados</div>
             <div style="display:flex;flex-direction:column;gap:5px;">${delegatesHtml}</div>
             ${isOwner ? `
               <div style="display:flex;flex-direction:column;gap:5px;margin-top:7px;">
@@ -5811,7 +5811,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     const genKey = async (kind) => {
       const keyFile = await generateGovernanceKeyFile({ kind });
@@ -5958,7 +5958,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge" style="background:${isAuditor ? '#F3E8FF' : '#E8F0FE'};color:${isAuditor ? '#4C1D95' : '#041E49'};">
           <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${role === GOVERNANCE_ROLES.OWNER
             ? `PROPIETARIO · Gobernanza total (${OWNER_EMAIL})`
@@ -5969,7 +5969,7 @@ export class ModalManager {
         <div class="auth-title" style="font-size:0.96rem;">Control de Exportación / Importación de Data AD</div>
 
         ${isAuditor ? `
-          <div class="ad-section" style="background:${canEdit ? '#E6F4EA' : '#FEF7E0'};border-radius:10px;padding:8px 10px;">
+          <div class="jp-section" style="background:${canEdit ? '#E6F4EA' : '#FEF7E0'};border-radius:10px;padding:8px 10px;">
             ${canEdit ? `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.73rem;color:#0D652D;">
                 <span><strong>Modo Edición de Auditor activo</strong> (clave privada verificada).</span>
@@ -5987,9 +5987,9 @@ export class ModalManager {
           </div>
         ` : ''}
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Contador Maestro (acceso exclusivo Administrador / Auditor)</div>
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-section-title">1. Contador Maestro (acceso exclusivo Administrador / Auditor)</div>
+          <div class="jp-kv-grid">
             <div>Total solicitudes: <strong>${counter.totalRequests}</strong></div>
             <div>Exportar / Importar: <strong>${counter.totalExports} / ${counter.totalImports}</strong></div>
             <div>Autorizadas: <strong style="color:#0D652D;">${counter.authorizedCount}</strong></div>
@@ -6001,8 +6001,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">2. Configurador de respuestas y bloqueo automático</div>
+        <div class="jp-section">
+          <div class="jp-section-title">2. Configurador de respuestas y bloqueo automático</div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:0.73rem;">
             <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <span>Respuesta para <strong>Exportar AD</strong>:</span>
@@ -6028,8 +6028,8 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">3. Registro reciente de solicitudes (${counter.recentEntries.length})</div>
+        <div class="jp-section">
+          <div class="jp-section-title">3. Registro reciente de solicitudes (${counter.recentEntries.length})</div>
           ${counter.recentEntries.length === 0 ? `
             <div style="font-size:0.72rem;color:var(--md-text-secondary);">Sin solicitudes registradas todavía.</div>
           ` : `
@@ -6055,8 +6055,8 @@ export class ModalManager {
           `}
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">4. Presentaciones y Ecualizador Económico (Admin / Auditor)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">4. Presentaciones y Ecualizador Económico (Admin / Auditor)</div>
           <div style="display:flex;flex-direction:column;gap:7px;font-size:0.72rem;">
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
               <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Presentación Inicial JoubiPick (6 diapositivas)</div>
@@ -6101,7 +6101,7 @@ export class ModalManager {
       </div>
     `;
     this.floatingLayer.appendChild(stack);
-    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
     document.getElementById('gov-unlock-auditor')?.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -6229,12 +6229,12 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
-      <div class="ad-detail-card">
+      <div class="jp-detail-card">
         <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(item.title || item.id)}</div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">1. Origen y archivo (sourceMetadata)</div>
+        <div class="jp-section">
+          <div class="jp-section-title">1. Origen y archivo (sourceMetadata)</div>
           ${(() => {
             const warnMeta = getNonPhotoWarningMeta(item);
             const camName = [src.cameraMake, src.cameraModel].filter(Boolean).join(' ').trim();
@@ -6242,7 +6242,7 @@ export class ModalManager {
               ? warnMeta.forensicSignals.join(' · ')
               : '';
             return `
-          <div class="ad-kv-grid">
+          <div class="jp-kv-grid">
             <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
             <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.5')}</strong></div>
             <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
@@ -6275,8 +6275,8 @@ export class ModalManager {
           })()}
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">2. Métricas técnicas y composición</div>
+        <div class="jp-section">
+          <div class="jp-section-title">2. Métricas técnicas y composición</div>
           ${(() => {
             const q = classifyImageQualityTier(item);
             return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:0.72rem;">
@@ -6284,7 +6284,7 @@ export class ModalManager {
               <span><strong>${this.escAttr(formatImageDimensionsLine(tb))}</strong> · ${this.escAttr(q.usage)}</span>
             </div>`;
           })()}
-          <div class="ad-kv-grid">
+          <div class="jp-kv-grid">
             <div>Nitidez: <strong>${tb.nitidez ?? 'n/d'}%</strong></div>
             <div>Rango din.: <strong>${tb.rangoDinamico ?? 'n/d'}%</strong></div>
             <div>Resolución: <strong>${tb.resolucion ?? 'n/d'}% (${tb.megapixels ?? 'n/d'} MP)</strong></div>
@@ -6296,9 +6296,9 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">3. Ponderaciones 6D y valoración</div>
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-section-title">3. Ponderaciones 6D y valoración</div>
+          <div class="jp-kv-grid">
             <div><span class="jp-btn-ic">${renderDimIcon('social', { size: 13 })}<span>Social: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></span></span></div>
             <div><span class="jp-btn-ic">${renderDimIcon('tecnica', { size: 13 })}<span>Técnica: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></span></span></div>
             <div><span class="jp-btn-ic">${renderDimIcon('artistica', { size: 13 })}<span>Artística: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></span></span></div>
@@ -6310,9 +6310,9 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">4. Reparto sin redundancia en fichas</div>
-          <div class="ad-kv-grid" style="grid-template-columns:1fr;">
+        <div class="jp-section">
+          <div class="jp-section-title">4. Reparto sin redundancia en fichas</div>
+          <div class="jp-kv-grid" style="grid-template-columns:1fr;">
             <div>${renderDimIcon('social', { size: 13 })} <strong>Social:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
             <div>${renderDimIcon('artistica', { size: 13 })} <strong>Artística:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
             <div>${renderDimIcon('comercial', { size: 13 })} <strong>Comercial:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
@@ -6320,16 +6320,16 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">5. Todas las etiquetas atómicas (${orderedTags.length})</div>
-          <div class="ad-tags-wrap">
-            ${orderedTags.map((t) => `<span class="ad-tag-chip">${this.escAttr(t.termino)}<small>${Number(t.peso ?? 0).toFixed(2)}</small></span>`).join('') || '<span class="ad-tag-chip">Sin etiquetas</span>'}
+        <div class="jp-section">
+          <div class="jp-section-title">5. Todas las etiquetas atómicas (${orderedTags.length})</div>
+          <div class="jp-tags-wrap">
+            ${orderedTags.map((t) => `<span class="jp-tag-chip">${this.escAttr(t.termino)}<small>${Number(t.peso ?? 0).toFixed(2)}</small></span>`).join('') || '<span class="jp-tag-chip">Sin etiquetas</span>'}
           </div>
         </div>
 
-        <div class="ad-section">
-          <div class="ad-section-title">6. Geografía macro y privacidad</div>
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-section-title">6. Geografía macro y privacidad</div>
+          <div class="jp-kv-grid">
             <div>País/Región: <strong>${this.escAttr([macro.region, macro.pais].filter(Boolean).join(', ') || 'n/d')}</strong></div>
             <div>Ciudad/Sector: <strong>${this.escAttr([macro.sector, macro.ciudad].filter(Boolean).join(', ') || 'n/d')}</strong></div>
             <div>Atlas macro: <strong>${Number.isFinite(Number(macro.lat)) ? `${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : 'n/d'}</strong></div>
@@ -6350,7 +6350,7 @@ export class ModalManager {
     `;
 
     this.floatingLayer.appendChild(stack);
-    const adCard = stack.querySelector('.ad-detail-card');
+    const adCard = stack.querySelector('.jp-detail-card');
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
 
@@ -6592,7 +6592,7 @@ export class ModalManager {
           <details class="jp-tech-details">
             <summary>Ver desglose económico y reparto</summary>
             <div class="jp-tech-details-body">
-              <div class="ad-kv-grid">
+              <div class="jp-kv-grid">
                 <div>UF vírgenes: <strong>${items.length}</strong></div>
                 <div>Singularidad S̄: <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
                 <div>Valor ref. (V_ref): <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
@@ -6608,7 +6608,7 @@ export class ModalManager {
           <label style="font-size:0.71rem;font-weight:700;">Descripción comercial / enfoque</label>
           <input id="cc-desc-input" class="entry-input" type="text" placeholder="Uso editorial, campaña o dataset curado" value="${this.escAttr(curDesc)}" />
 
-          <div class="ad-kv-grid">
+          <div class="jp-kv-grid">
             <div>
               <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Modalidad licencia</label>
               <select id="cc-lic-select" class="entry-input" style="width:100%;">
@@ -6628,9 +6628,9 @@ export class ModalManager {
             </div>
           ` : ''}
 
-          <div class="ad-section">
+          <div class="jp-section">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span class="ad-section-title">Precio de publicación</span>
+              <span class="jp-section-title">Precio de publicación</span>
               <strong style="font-size:0.9rem;color:#0B57D0;">$${customStartPrice.toFixed(2)} USD</strong>
             </div>
             <div class="col-neg-row">
@@ -6801,8 +6801,8 @@ export class ModalManager {
           }).join('')}
         </div>
 
-        <div class="ad-section">
-          <div class="ad-kv-grid">
+        <div class="jp-section">
+          <div class="jp-kv-grid">
             <div>Organiza: <strong>${this.escAttr(col.sponsorName)}</strong></div>
             <div>Fotos: <strong>${col.iduIds?.length || 0}</strong></div>
             <div>Precio actual: <strong>$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong></div>
@@ -6811,8 +6811,8 @@ export class ModalManager {
         </div>
 
         ${col.status === 'active' ? `
-          <div class="ad-section">
-            <div class="ad-section-title">${canActAsSponsor && !canActAsBuyer ? 'Gestión de tu colección' : 'Ofertar o comprar'}</div>
+          <div class="jp-section">
+            <div class="jp-section-title">${canActAsSponsor && !canActAsBuyer ? 'Gestión de tu colección' : 'Ofertar o comprar'}</div>
             ${pendingOffer ? `
               <div style="font-size:0.71rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:9px;padding:6px 8px;">
                 Oferta activa de <strong>${this.escAttr(pendingOffer.buyerName)}</strong>: <strong>$${Number(pendingOffer.amountUsd).toFixed(2)} USD</strong>
@@ -6857,7 +6857,7 @@ export class ModalManager {
         <details class="jp-tech-details">
           <summary>Ver desglose económico y reparto</summary>
           <div class="jp-tech-details-body">
-            <div class="ad-kv-grid">
+            <div class="jp-kv-grid">
               <div>Valor ref.: <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
               <div>Singularidad S̄: <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
               <div>Bruto: <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
@@ -6872,8 +6872,8 @@ export class ModalManager {
           </div>
         </details>
 
-        <div class="ad-section">
-          <div class="ad-section-title">Historial de negociación</div>
+        <div class="jp-section">
+          <div class="jp-section-title">Historial de negociación</div>
           <div class="col-round-list">
             ${(col.negotiation?.rounds || []).slice().reverse().map((r) => `
               <div class="col-round-row">
@@ -7040,7 +7040,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     const card = document.createElement('div');
-    card.className = 'ad-detail-card';
+    card.className = 'jp-detail-card';
     card.addEventListener('click', (e) => e.stopPropagation());
     stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
@@ -7063,7 +7063,7 @@ export class ModalManager {
           Ideal para registro de avance de obra, seguimiento clínico o estudios ambientales. Filtro estricto sobre la fecha real de cada UF.
         </div>
 
-        <div class="ad-kv-grid" style="margin-top:6px;">
+        <div class="jp-kv-grid" style="margin-top:6px;">
           <div>
             <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Desde</label>
             <input id="dr-from-input" class="entry-input" type="date" value="${this.escAttr(draftFrom)}" style="width:100%;" />
@@ -7091,7 +7091,7 @@ export class ModalManager {
           </div>
         </div>
 
-        <div class="ad-section" style="margin-top:6px;">
+        <div class="jp-section" style="margin-top:6px;">
           <div style="font-size:0.73rem;font-weight:700;color:${matchCount > 0 ? '#0B57D0' : '#B45309'};">
             ${matchCount} UF coinciden entre ${this.escAttr(previewFilter.from || 'inicio')} y ${this.escAttr(previewFilter.to || 'hoy')}
           </div>
@@ -7194,7 +7194,7 @@ export class ModalManager {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     const card = document.createElement('div');
-    card.className = 'ad-detail-card';
+    card.className = 'jp-detail-card';
     card.addEventListener('click', (e) => e.stopPropagation());
     stack.appendChild(card);
     this.floatingLayer.appendChild(stack);
@@ -7246,7 +7246,7 @@ export class ModalManager {
           <span>${this.escAttr(activeCert.certificateId)}</span>
         </div>
 
-        <div class="ad-section" style="margin-top:6px;">
+        <div class="jp-section" style="margin-top:6px;">
           <div style="display:flex;gap:10px;align-items:center;">
             ${thumb ? `<img src="${this.escAttr(thumb)}" alt="" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:1px solid var(--md-outline);flex-shrink:0;" />` : ''}
             <div style="font-size:0.71rem;line-height:1.4;min-width:0;">
@@ -7266,7 +7266,7 @@ export class ModalManager {
         <details class="jp-tech-details">
           <summary>Ver datos criptográficos (ECDSA P-256)</summary>
           <div class="jp-tech-details-body">
-            <div class="ad-kv-grid">
+            <div class="jp-kv-grid">
               <div>Nodo emisor: <strong>${this.escAttr(sf.nodeId)}</strong></div>
               <div>Emitido (UTC): <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
               <div>Huella H_orig: <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>

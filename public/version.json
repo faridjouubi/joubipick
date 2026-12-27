@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v46",
-  "apkVersionCode": 11,
-  "apkVersionName": "1.10",
+  "pwaVersion": "v47",
+  "apkVersionCode": 12,
+  "apkVersionName": "1.11",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Aviso automático de mejoras en 1 clic, deduplicación UFI y Mi GP sin copias repetidas.",
+  "notes": "Enlaces compartidos ultracortos y fichas 100% visibles en Brave y navegadores con bloqueador.",
   "releasedAt": "2026-12-27"
 }

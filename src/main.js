@@ -17,6 +17,10 @@ import {
   buildReferralShareUrl
 } from './domain/referrals.js';
 import {
+  buildCompactShareUrl,
+  decodeShortIduToken
+} from './domain/shortLinks.js';
+import {
   CURRENT_PWA_VERSION,
   CURRENT_APK_VERSION_CODE,
   CURRENT_APK_VERSION_NAME,
@@ -518,13 +522,17 @@ function parseSharedRoute() {
     const url = new URL(window.location.href);
     const sharedUf = decodeSharedUfHash(url.hash);
     const sharedEvent = decodeSharedEventHash(url.hash);
-    const iduParam = url.searchParams.get('idu');
-    const cpParam = url.searchParams.get('cp');
-    const evParam = url.searchParams.get('evento');
+    const rawShortIdu = url.searchParams.get('i');
+    const iduParam = url.searchParams.get('idu') || (rawShortIdu ? decodeShortIduToken(rawShortIdu) : null);
+    const rawShortCp = url.searchParams.get('g');
+    const cpParam = url.searchParams.get('cp') || (rawShortCp
+      ? rawShortCp.split(',').map((t) => decodeShortIduToken(t)).filter(Boolean).join(',')
+      : null);
+    const evParam = url.searchParams.get('evento') || url.searchParams.get('e');
     const introParam = url.searchParams.get('presentacion') || url.searchParams.get('intro');
-    const ecoParam = url.searchParams.get('economia') || url.searchParams.get('nucleo');
+    const ecoParam = url.searchParams.get('economia') || url.searchParams.get('nucleo') || url.searchParams.get('eco');
     const ponderParam = url.searchParams.get('ponderaciones') || url.searchParams.get('6d');
-    const eqParam = url.searchParams.get('ecualizador') || url.searchParams.get('simulador');
+    const eqParam = url.searchParams.get('ecualizador') || url.searchParams.get('simulador') || url.searchParams.get('eq');
     if (eqParam === '1' || eqParam === 'true') {
       return { idu: null, cp: null, sharedUf: null, eventId: null, sharedEvent: null, showEqualizer: true };
     }
@@ -601,24 +609,35 @@ function getPublicShareOrigin() {
 
 function buildCleanShareLabel(item) {
   const rawTitle = String(item?.title || '').trim();
-  if (rawTitle && !/^\d{10,}$/.test(rawTitle)) return rawTitle;
+  const isRawCameraOrWa = !rawTitle ||
+    /^\d{10,}$/.test(rawTitle) ||
+    isWhatsAppOrDownloadedFilename(rawTitle) ||
+    /^(IMG|DSC|PXL|Screenshot)[-_]/i.test(rawTitle);
+  if (!isRawCameraOrWa) return rawTitle;
   const topTags = Array.isArray(item?.tags)
-    ? item.tags.filter((t) => t && !String(t).startsWith('lugar:') && !String(t).startsWith('zona:')).slice(0, 3)
+    ? item.tags
+      .map((t) => (typeof t === 'string' ? t : t?.termino))
+      .filter((t) => t && !String(t).startsWith('lugar:') && !String(t).startsWith('zona:'))
+      .slice(0, 3)
     : [];
   if (topTags.length > 0) return topTags.join(', ');
-  return rawTitle || item?.id || 'Fotografía UF';
+  const desc = String(item?.sourceMetadata?.aiDescription || '').trim();
+  if (desc) return desc.length > 48 ? `${desc.slice(0, 47).trim()}…` : desc;
+  return 'esta fotografía';
 }
 
 function makeShareUrlForPayload(payload) {
-  const base = getPublicShareOrigin().replace(/\/+$/, '');
-  if (payload?.iduId) return `${base}/?idu=${encodeURIComponent(payload.iduId)}`;
-  if (payload?.cpList) return `${base}/?cp=${encodeURIComponent(payload.cpList)}`;
-  if (payload?.eventId) return `${base}/?evento=${encodeURIComponent(payload.eventId)}`;
-  if (payload?.intro) return `${base}/?presentacion=1`;
-  if (payload?.economy) return `${base}/?economia=1`;
-  if (payload?.ponder) return `${base}/?ponderaciones=1`;
-  if (payload?.equalizer) return `${base}/?ecualizador=1`;
-  return `${base}/`;
+  return buildCompactShareUrl({
+    baseUrl: getPublicShareOrigin(),
+    iduId: payload?.iduId || null,
+    cpIds: payload?.cpList || null,
+    eventId: payload?.eventId || null,
+    intro: Boolean(payload?.intro),
+    economy: Boolean(payload?.economy),
+    ponder: Boolean(payload?.ponder),
+    equalizer: Boolean(payload?.equalizer),
+    refNodeId: cachedLocalNodeId || null
+  });
 }
 
 function findTileNearCenter(iduId) {
@@ -1985,19 +2004,41 @@ const modals = new ModalManager({
   onShareIdu: async (item) => {
     if (!item?.id) return;
     const label = buildCleanShareLabel(item);
-    const microThumb = await buildMicroThumbForShare(item.thumbnailUrl || item.mediaUrl || '');
-    const ufHash = encodeSharedUfHash(item, microThumb);
-    const buildUrl = () => {
-      const base = makeShareUrlForPayload({ iduId: item.id });
-      return ufHash ? `${base}#${ufHash}` : base;
-    };
+    const buildUrl = () => makeShareUrlForPayload({ iduId: item.id });
     const shareUrl = buildUrl();
+    if (item.isUserUpload && !item.sourceMetadata?.publishedToUfiAt) {
+      const cfg = getUfiNodeConfig();
+      if (cfg?.nodeUrl) {
+        const elig = evaluateUfiPublicationEligibility(item, {
+          blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
+          shieldRadiusKm: Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50),
+          userDiffusionScope: getUserDiffusionScope()
+        });
+        if (elig.eligible) {
+          getOrCreateLocalNodeIdentity()
+            .then(async (ni) => {
+              const portable = buildPortableFicha(item, { nodeId: ni.nodeId });
+              const signed = await signPortableFicha(portable, ni);
+              const res = await publishSignedFichaToUfi(signed, cfg.nodeUrl);
+              if (res?.success) {
+                item.sourceMetadata = {
+                  ...(item.sourceMetadata || {}),
+                  publishedToUfiAt: new Date().toISOString(),
+                  publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
+                };
+                await saveVaultItem(item);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    }
     modals.openShareModal({
       kind: 'idu',
       iduId: item.id,
       title: `Compartir UF · ${label}`,
-      subtitle: `IDU: ${item.id} · Incluye foto y ficha 6D en el enlace`,
-      text: `Mira esta fotografía (${label}) y su ficha 6D en JoubiPick:`,
+      subtitle: `IDU: ${item.id} · Enlace corto directo al mosaico y ficha 6D`,
+      text: `Mira ${label} en JoubiPick:`,
       shareUrl,
       buildShareUrl: buildUrl,
       returnToItem: item
@@ -2024,7 +2065,8 @@ const modals = new ModalManager({
   onShareContest: (slide) => {
     if (!slide) return;
     const evId = slide.id || `ev_${Date.now().toString(36)}`;
-    const evHash = encodeSharedEventHash(slide);
+    const isPublishedEvent = Boolean(slide.isGlobalUfi || slide.publishedToUfiAt || (slide.id && !String(slide.id).startsWith('draft_')));
+    const evHash = isPublishedEvent ? '' : encodeSharedEventHash(slide);
     const buildUrl = () => {
       const base = makeShareUrlForPayload({ eventId: evId });
       return evHash ? `${base}#${evHash}` : base;

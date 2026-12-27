@@ -57,20 +57,20 @@ test('evaluateRemoteUpdate detecta mejoras PWA y Android APK por separado', () =
   assert.equal(samePwa.channel, 'pwa');
 
   const newerPwa = evaluateRemoteUpdate(
-    { pwaVersion: 'v47', notes: 'Mejoras de rendimiento' },
+    { pwaVersion: 'v48', notes: 'Mejoras de rendimiento' },
     { isNativeAndroid: false }
   );
   assert.equal(newerPwa.updateAvailable, true);
-  assert.equal(newerPwa.latestVersion, 'v47');
-  assert.equal(newerPwa.versionKey, 'pwa:v47');
+  assert.equal(newerPwa.latestVersion, 'v48');
+  assert.equal(newerPwa.versionKey, 'pwa:v48');
 
   const newerApk = evaluateRemoteUpdate(
-    { pwaVersion: 'v46', apkVersionCode: CURRENT_APK_VERSION_CODE + 1, apkVersionName: '1.11' },
+    { pwaVersion: CURRENT_PWA_VERSION, apkVersionCode: CURRENT_APK_VERSION_CODE + 1, apkVersionName: '1.12' },
     { isNativeAndroid: true }
   );
   assert.equal(newerApk.updateAvailable, true);
   assert.equal(newerApk.channel, 'apk');
-  assert.equal(newerApk.latestVersion, '1.11');
+  assert.equal(newerApk.latestVersion, '1.12');
 });
 
 test('detectUpdatePlatform y getUpdateInstructionsForPlatform cubren las 4 plataformas', () => {

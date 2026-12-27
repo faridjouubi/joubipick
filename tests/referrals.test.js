@@ -63,11 +63,15 @@ test('normalizeNodeId, parseReferralFromUrl y stripReferralFromHash', () => {
   assert.equal(normalizeNodeId('NODE-1234'), null);
 
   assert.equal(parseReferralFromUrl(`#ref=${SPONSOR.toUpperCase()}`), SPONSOR);
+  assert.equal(parseReferralFromUrl(`#r=${SPONSOR.slice(5).toUpperCase()}`), SPONSOR);
   assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/#foo=1&ref=${SPONSOR}&bar=2`), SPONSOR);
+  assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/?i=86910f18558a2875#r=${SPONSOR.slice(5)}`), SPONSOR);
   assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/?ref=${SPONSOR}`), SPONSOR);
+  assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/?r=${SPONSOR.slice(5)}`), SPONSOR);
   assert.equal(parseReferralFromUrl('#ref=bad-id'), null);
 
   assert.equal(stripReferralFromHash(`#ref=${SPONSOR}`), '');
+  assert.equal(stripReferralFromHash(`#r=${SPONSOR.slice(5)}`), '');
   assert.equal(stripReferralFromHash(`#foo=1&ref=${SPONSOR}&bar=2`), '#foo=1&bar=2');
   assert.equal(stripReferralFromHash('#event=abc'), '#event=abc');
 });
@@ -123,15 +127,16 @@ test('Atribución first-touch, bloqueo de autorreferido y purga tardía', () => 
 });
 
 test('buildReferralShareUrl y narrativa pionera sin contadores públicos', () => {
+  const shortRef = SPONSOR.slice(5);
   const apkUrl = buildReferralShareUrl(SPONSOR, {
     locationObj: { protocol: 'https:', hostname: 'localhost', origin: 'https://localhost', pathname: '/' }
   });
-  assert.equal(apkUrl, `${PUBLIC_APP_BASE_URL}#ref=${SPONSOR}`);
+  assert.equal(apkUrl, `${PUBLIC_APP_BASE_URL}#r=${shortRef}`);
 
   const devUrl = buildReferralShareUrl(SPONSOR, {
     locationObj: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:5173', pathname: '/' }
   });
-  assert.equal(devUrl, `${PUBLIC_APP_BASE_URL}#ref=${SPONSOR}`);
+  assert.equal(devUrl, `${PUBLIC_APP_BASE_URL}#r=${shortRef}`);
 
   const liveUrl = buildReferralShareUrl(SPONSOR, {
     locationObj: {
@@ -141,10 +146,10 @@ test('buildReferralShareUrl y narrativa pionera sin contadores públicos', () =>
       pathname: '/app/'
     }
   });
-  assert.equal(liveUrl, `https://joubipick.org/app/#ref=${SPONSOR}`);
+  assert.equal(liveUrl, `https://joubipick.org/app/#r=${shortRef}`);
 
   const invite = buildReferralInviteMessage(SPONSOR, { locationObj: null });
-  assert.equal(invite.url, `${PUBLIC_APP_BASE_URL}#ref=${SPONSOR}`);
+  assert.equal(invite.url, `${PUBLIC_APP_BASE_URL}#r=${shortRef}`);
   assert.match(invite.text, /pionera/i);
   assert.match(invite.text, /singularidad/i);
   assert.doesNotMatch(invite.text, /\d+\s*(usuarios|fotos)/i);

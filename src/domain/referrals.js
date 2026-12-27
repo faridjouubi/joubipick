@@ -13,6 +13,7 @@ export const REFERRAL_ATTRIBUTION_KEY = 'joubipick_referral_attribution_v1';
 export const PUBLIC_APP_BASE_URL = 'https://joubipick.pages.dev/';
 
 const NODE_ID_RE = /^NODE-([0-9a-f]{14})$/i;
+const SHORT_REF_HEX_RE = /^([0-9a-f]{14})$/i;
 
 function readStorageJson(key) {
   try {
@@ -45,28 +46,47 @@ export function normalizeNodeId(raw) {
   return `NODE-${match[1].toLowerCase()}`;
 }
 
+export function toShortRefCode(nodeId) {
+  const norm = normalizeNodeId(nodeId);
+  if (!norm) return null;
+  return norm.slice(5);
+}
+
+export function normalizeRefToken(raw) {
+  const normFull = normalizeNodeId(raw);
+  if (normFull) return normFull;
+  const clean = String(raw || '').trim();
+  const match = SHORT_REF_HEX_RE.exec(clean);
+  if (!match) return null;
+  return `NODE-${match[1].toLowerCase()}`;
+}
+
+function isRefKey(key) {
+  const k = String(key || '').trim().toLowerCase();
+  return k === 'ref' || k === 'r';
+}
+
 function extractRefFromSegment(segment) {
   const raw = String(segment || '').replace(/^[?#]+/, '').trim();
   if (!raw) return null;
-  if (/^ref=/i.test(raw) && !raw.includes('&')) {
-    const val = raw.slice(4);
+  if (/^(?:ref|r)=/i.test(raw) && !raw.includes('&')) {
+    const val = raw.slice(raw.indexOf('=') + 1);
     try {
-      return normalizeNodeId(decodeURIComponent(val));
+      return normalizeRefToken(decodeURIComponent(val));
     } catch {
-      return normalizeNodeId(val);
+      return normalizeRefToken(val);
     }
   }
   const parts = raw.split('&');
   for (const part of parts) {
     const eq = part.indexOf('=');
     if (eq === -1) continue;
-    const key = part.slice(0, eq).trim().toLowerCase();
-    if (key !== 'ref') continue;
+    if (!isRefKey(part.slice(0, eq))) continue;
     const val = part.slice(eq + 1);
     try {
-      return normalizeNodeId(decodeURIComponent(val));
+      return normalizeRefToken(decodeURIComponent(val));
     } catch {
-      return normalizeNodeId(val);
+      return normalizeRefToken(val);
     }
   }
   return null;
@@ -89,7 +109,7 @@ export function parseReferralFromUrl(urlOrHash) {
     if (fromQuery) return fromQuery;
   }
 
-  if (hashIdx < 0 && queryIdx < 0 && /(?:^|&)ref=/i.test(input)) {
+  if (hashIdx < 0 && queryIdx < 0 && /(?:^|&)(?:ref|r)=/i.test(input)) {
     return extractRefFromSegment(input);
   }
   return null;
@@ -103,8 +123,7 @@ export function stripReferralFromHash(hashStr) {
     .filter((part) => {
       if (!part) return false;
       const eq = part.indexOf('=');
-      const key = (eq >= 0 ? part.slice(0, eq) : part).trim().toLowerCase();
-      return key !== 'ref';
+      return !isRefKey(eq >= 0 ? part.slice(0, eq) : part);
     });
   return kept.length > 0 ? `#${kept.join('&')}` : '';
 }
@@ -117,8 +136,7 @@ function stripReferralFromSearch(searchStr) {
     .filter((part) => {
       if (!part) return false;
       const eq = part.indexOf('=');
-      const key = (eq >= 0 ? part.slice(0, eq) : part).trim().toLowerCase();
-      return key !== 'ref';
+      return !isRefKey(eq >= 0 ? part.slice(0, eq) : part);
     });
   return kept.length > 0 ? `?${kept.join('&')}` : '';
 }
@@ -243,8 +261,8 @@ export function buildReferralShareUrl(
   { locationObj = globalThis.location, fallbackBaseUrl = PUBLIC_APP_BASE_URL } = {}
 ) {
   const normFallback = String(fallbackBaseUrl || PUBLIC_APP_BASE_URL).trim() || PUBLIC_APP_BASE_URL;
-  const normNodeId = normalizeNodeId(ownNodeId);
-  if (!normNodeId) return normFallback;
+  const shortCode = toShortRefCode(ownNodeId);
+  if (!shortCode) return normFallback;
 
   let base = normFallback;
   if (locationObj && locationObj.protocol === 'https:') {
@@ -255,7 +273,7 @@ export function buildReferralShareUrl(
       base = `${locationObj.origin}${pathname}`;
     }
   }
-  return `${base}#ref=${normNodeId}`;
+  return `${base}#r=${shortCode}`;
 }
 
 export function buildReferralInviteMessage(ownNodeId, options = {}) {
