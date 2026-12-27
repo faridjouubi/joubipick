@@ -1313,9 +1313,9 @@ const aiQueue = new AiVisionQueue({
     if (modals.currentCardItem?.id === updated.id) {
       modals.currentCardItem = updated;
       if (modals.activeOverlay === 'adDetail' || modals.activeOverlay === '6d') {
-        const prevScroll = document.querySelector('.ad-detail-card, .floating-stack')?.scrollTop || 0;
+        const prevScroll = document.querySelector('.jp-detail-card, .floating-stack')?.scrollTop || 0;
         modals.render();
-        const nextCard = document.querySelector('.ad-detail-card, .floating-stack');
+        const nextCard = document.querySelector('.jp-detail-card, .floating-stack');
         if (nextCard && prevScroll > 0) nextCard.scrollTop = prevScroll;
       }
     }
