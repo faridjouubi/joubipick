@@ -2584,7 +2584,7 @@ export class ModalManager {
       ev.stopPropagation();
       const url = typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}`
-        : 'https://faridjouubi.github.io/joubipick/';
+        : 'https://joubipick.pages.dev/';
       try {
         await navigator.clipboard.writeText(url);
         this.onShowToast?.('Enlace copiado · Ábrelo en Chrome, Brave o Edge');

@@ -10,7 +10,7 @@
 import { getPolicyParam } from './ownerGovernance.js';
 
 export const REFERRAL_ATTRIBUTION_KEY = 'joubipick_referral_attribution_v1';
-export const PUBLIC_APP_BASE_URL = 'https://faridjouubi.github.io/joubipick/';
+export const PUBLIC_APP_BASE_URL = 'https://joubipick.pages.dev/';
 
 const NODE_ID_RE = /^NODE-([0-9a-f]{14})$/i;
 

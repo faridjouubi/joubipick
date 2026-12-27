@@ -63,8 +63,8 @@ test('normalizeNodeId, parseReferralFromUrl y stripReferralFromHash', () => {
   assert.equal(normalizeNodeId('NODE-1234'), null);
 
   assert.equal(parseReferralFromUrl(`#ref=${SPONSOR.toUpperCase()}`), SPONSOR);
-  assert.equal(parseReferralFromUrl(`https://faridjouubi.github.io/joubipick/#foo=1&ref=${SPONSOR}&bar=2`), SPONSOR);
-  assert.equal(parseReferralFromUrl(`https://faridjouubi.github.io/joubipick/?ref=${SPONSOR}`), SPONSOR);
+  assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/#foo=1&ref=${SPONSOR}&bar=2`), SPONSOR);
+  assert.equal(parseReferralFromUrl(`https://joubipick.pages.dev/?ref=${SPONSOR}`), SPONSOR);
   assert.equal(parseReferralFromUrl('#ref=bad-id'), null);
 
   assert.equal(stripReferralFromHash(`#ref=${SPONSOR}`), '');
@@ -83,7 +83,7 @@ test('Atribución first-touch, bloqueo de autorreferido y purga tardía', () => 
 
     let replacedUrl = null;
     const fakeLoc = {
-      href: `https://faridjouubi.github.io/joubipick/#foo=1&ref=${INV1}`,
+      href: `https://joubipick.pages.dev/joubipick/#foo=1&ref=${INV1}`,
       hash: `#foo=1&ref=${INV1}`,
       search: '',
       pathname: '/joubipick/'

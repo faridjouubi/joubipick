@@ -416,7 +416,7 @@ export async function downloadShareStoryCardPng({
   kind = 'JOUBIPICK',
   title = 'JoubiPick · UFI',
   subtitle = 'Observatorio Fotográfico Global Descentralizado',
-  url = 'https://faridjouubi.github.io/joubipick/'
+  url = 'https://joubipick.pages.dev/'
 } = {}) {
   const width = 1080;
   const height = 1920;
