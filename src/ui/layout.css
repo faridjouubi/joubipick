@@ -838,3 +838,66 @@ body {
   -webkit-line-clamp: unset;
   overflow: visible;
 }
+
+/* Pastilla sólida MD3 para aviso de nuevas versiones ($0, 1 clic) */
+.app-update-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 5px 6px 5px 10px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 1.5px solid #0B57D0;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.2);
+  font-size: 0.71rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.app-update-pill.is-hidden {
+  display: none !important;
+}
+
+.aup-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 148px;
+}
+
+.aup-action-btn {
+  border: none;
+  border-radius: 999px;
+  background: #0B57D0;
+  color: #FFFFFF;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.aup-icon-btn {
+  border: 1px solid #DADCE0;
+  background: #F8F9FA;
+  color: #3C4043;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}

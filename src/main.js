@@ -17,6 +17,17 @@ import {
   buildReferralShareUrl
 } from './domain/referrals.js';
 import {
+  CURRENT_PWA_VERSION,
+  CURRENT_APK_VERSION_CODE,
+  CURRENT_APK_VERSION_NAME,
+  UPDATE_MANIFEST_PUBLIC_URL,
+  APK_PUBLIC_DOWNLOAD_URL,
+  shouldCheckAppUpdate,
+  evaluateRemoteUpdate,
+  isUpdateVersionDismissed,
+  dismissUpdateVersion
+} from './domain/appUpdatePolicy.js';
+import {
   evaluateUfiPublicationEligibility,
   getUserDiffusionScope
 } from './domain/ufiPrivacyPolicy.js';
@@ -2034,6 +2045,8 @@ const modals = new ModalManager({
     });
   },
   onShareApp: () => openShareAppModal(),
+  onApplyAppUpdate: () => applyAppUpdateAction(),
+  onCheckAppUpdate: () => checkForAppUpdate({ trigger: 'manual', silent: false }),
   onShareIntroSlides: () => openShareIntroSlidesModal(),
   onShareEconomySlides: () => openShareEconomySlidesModal(),
   onSharePonderSlides: () => openSharePonderSlidesModal(),
@@ -3099,6 +3112,7 @@ function resetHomeView() {
   saveSessionNow();
   syncAtlasFabVisibility();
   syncGlobalUfiIndex({ silent: true, trigger: 'home' }).catch(() => {});
+  checkForAppUpdate({ trigger: 'home', silent: true }).catch(() => {});
 }
 
 function runOpeningSequence() {
@@ -3343,6 +3357,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     new Promise((resolve) => setTimeout(() => resolve({ macro: {}, es_espacio_publico: true }), 4000))
   ]);
 
+  let uploadGuardActive = false;
+  uploadInProgress = true;
+  uploadGuardActive = true;
   const batchRes = await runResilientBatch(newFiles, async (file) => {
     if (vaultClearEpoch !== myEpoch) return;
     const isWaOrDownloaded = isWhatsAppOrDownloadedFilename(file.name);
@@ -3652,6 +3669,11 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   }, {
     onProgress: ({ index, total }) => {
       if (total > 1) showToast(`Procesando foto ${index + 1} de ${total}…`);
+    }
+  }).finally(() => {
+    if (uploadGuardActive) {
+      uploadInProgress = false;
+      syncAppUpdatePill();
     }
   });
 
@@ -5072,14 +5094,201 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
   }
 }
 
+let appUpdateState = null;
+let updateCheckInFlight = false;
+let lastUpdateCheckMs = 0;
+let uploadInProgress = false;
+let swRegistrationRef = null;
+let swWaitingWorker = null;
+
+const appUpdatePillEl = document.getElementById('app-update-pill');
+const aupLabelEl = document.getElementById('aup-label');
+const aupActionBtnEl = document.getElementById('aup-action-btn');
+const aupHelpBtnEl = document.getElementById('aup-help-btn');
+const aupDismissBtnEl = document.getElementById('aup-dismiss-btn');
+
+function syncAppUpdatePill() {
+  if (!appUpdatePillEl) return;
+  const show = Boolean(
+    appUpdateState?.updateAvailable &&
+    !uploadInProgress &&
+    !isUpdateVersionDismissed(appUpdateState.versionKey)
+  );
+  appUpdatePillEl.classList.toggle('is-hidden', !show);
+  if (!show) return;
+  const isApk = appUpdateState.channel === 'apk';
+  if (aupLabelEl) {
+    aupLabelEl.textContent = appUpdateState.latestVersion
+      ? (isApk ? `APK ${appUpdateState.latestVersion} lista` : `Mejora ${appUpdateState.latestVersion} lista`)
+      : 'Nueva mejora lista';
+  }
+  if (aupActionBtnEl) {
+    aupActionBtnEl.textContent = isApk ? 'Descargar' : 'Actualizar';
+  }
+}
+
+function setAppUpdateState(nextState, { forceShow = false } = {}) {
+  appUpdateState = nextState;
+  modals.setState({ appUpdateState });
+  if (forceShow && appUpdatePillEl && nextState?.updateAvailable && !uploadInProgress) {
+    appUpdatePillEl.classList.remove('is-hidden');
+  } else {
+    syncAppUpdatePill();
+  }
+}
+
+async function applyAppUpdateAction() {
+  if (appUpdateState?.channel === 'apk') {
+    const targetUrl = appUpdateState.apkUrl || APK_PUBLIC_DOWNLOAD_URL;
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (swWaitingWorker) {
+    try {
+      swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } catch {}
+  }
+  try {
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith('joubipick-')).map((k) => caches.delete(k)));
+    }
+  } catch {}
+  window.location.reload();
+}
+
+async function checkForAppUpdate({ trigger = 'boot', silent = true } = {}) {
+  const nowMs = Date.now();
+  if (!shouldCheckAppUpdate({ trigger, nowMs, lastCheckAtMs: lastUpdateCheckMs, inFlight: updateCheckInFlight })) {
+    return appUpdateState;
+  }
+  updateCheckInFlight = true;
+  lastUpdateCheckMs = nowMs;
+  try {
+    const isNative = isNativeAndroidApp();
+    if (!isNative && swRegistrationRef && typeof swRegistrationRef.update === 'function') {
+      swRegistrationRef.update().catch(() => {});
+    }
+    const manifestUrl = isNative
+      ? `${UPDATE_MANIFEST_PUBLIC_URL}?t=${nowMs}`
+      : `./version.json?t=${nowMs}`;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    let res = null;
+    try {
+      res = await fetch(manifestUrl, {
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {})
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res || !res.ok) {
+      if (!silent) showToast('No se pudo comprobar mejoras en este momento');
+      return appUpdateState;
+    }
+    const remote = await res.json().catch(() => null);
+    if (!remote || typeof remote !== 'object') {
+      if (!silent) showToast('No se pudo leer el aviso de versión');
+      return appUpdateState;
+    }
+    const evaluated = evaluateRemoteUpdate(remote, {
+      currentPwaVersion: CURRENT_PWA_VERSION,
+      currentApkVersionCode: CURRENT_APK_VERSION_CODE,
+      currentApkVersionName: CURRENT_APK_VERSION_NAME,
+      isNativeAndroid: isNative
+    });
+    setAppUpdateState(evaluated, { forceShow: trigger === 'manual' && evaluated.updateAvailable });
+    if (!silent) {
+      if (evaluated.updateAvailable) {
+        showToast(
+          evaluated.channel === 'apk'
+            ? `Nueva versión Android ${evaluated.latestVersion} disponible`
+            : `Nueva mejora ${evaluated.latestVersion} disponible · Toca Actualizar`
+        );
+      } else {
+        showToast(`Ya tienes la versión más reciente (${evaluated.currentVersion})`);
+      }
+    }
+    return evaluated;
+  } catch {
+    if (!silent) showToast('Sin conexión para comprobar mejoras');
+    return appUpdateState;
+  } finally {
+    updateCheckInFlight = false;
+  }
+}
+
+aupActionBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  applyAppUpdateAction();
+});
+aupHelpBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  modals.open('updateGuide');
+});
+aupDismissBtnEl?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (appUpdateState?.versionKey) {
+    dismissUpdateVersion(appUpdateState.versionKey);
+  }
+  syncAppUpdatePill();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    checkForAppUpdate({ trigger: 'visibility', silent: true }).catch(() => {});
+  }
+});
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     if (import.meta.env.DEV) {
       navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
     } else {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        swRegistrationRef = reg;
+        if (reg.waiting && hadController) {
+          swWaitingWorker = reg.waiting;
+          setAppUpdateState({
+            updateAvailable: true,
+            channel: 'pwa',
+            currentVersion: CURRENT_PWA_VERSION,
+            latestVersion: 'nueva',
+            versionKey: `pwa:waiting:${Date.now()}`,
+            apkUrl: APK_PUBLIC_DOWNLOAD_URL,
+            notes: 'Hay una mejora lista para aplicar en un clic.'
+          });
+        }
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && hadController) {
+              swWaitingWorker = worker;
+              checkForAppUpdate({ trigger: 'boot', silent: true }).catch(() => {});
+            }
+          });
+        });
+      }).catch(() => {});
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !appUpdateState?.updateAvailable) {
+          setAppUpdateState({
+            updateAvailable: true,
+            channel: 'pwa',
+            currentVersion: CURRENT_PWA_VERSION,
+            latestVersion: 'nueva',
+            versionKey: 'pwa:controllerchange',
+            apkUrl: APK_PUBLIC_DOWNLOAD_URL,
+            notes: 'Recarga para activar las últimas mejoras de JoubiPick.'
+          });
+        }
+      });
     }
   });
 }
 
 bootstrap();
+checkForAppUpdate({ trigger: 'boot', silent: true }).catch(() => {});

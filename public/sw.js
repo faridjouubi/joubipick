@@ -1,4 +1,4 @@
-const CACHE_NAME = 'joubipick-v45';
+const CACHE_NAME = 'joubipick-v46';
 const ASSETS = [
   './',
   './index.html',
@@ -29,8 +29,15 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (event.request.url.includes('version.json')) return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {

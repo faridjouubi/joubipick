@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  CURRENT_PWA_VERSION,
+  CURRENT_APK_VERSION_CODE,
+  UPDATE_CHECK_COOLDOWN_MS,
+  UPDATE_HOME_COOLDOWN_MS,
+  parsePwaVersionNumber,
+  shouldCheckAppUpdate,
+  detectUpdatePlatform,
+  evaluateRemoteUpdate,
+  getUpdateInstructionsForPlatform,
+  isUpdateVersionDismissed,
+  dismissUpdateVersion
+} from '../src/domain/appUpdatePolicy.js';
+
+function createMemStorage() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); }
+  };
+}
+
+test('parsePwaVersionNumber y shouldCheckAppUpdate respetan enfriamientos sin polling', () => {
+  assert.equal(parsePwaVersionNumber('v46'), 46);
+  assert.equal(parsePwaVersionNumber('joubipick-v47'), 47);
+  assert.equal(parsePwaVersionNumber(48), 48);
+  assert.equal(parsePwaVersionNumber('invalido'), 0);
+
+  assert.equal(shouldCheckAppUpdate({ trigger: 'boot', inFlight: false }), true);
+  assert.equal(shouldCheckAppUpdate({ trigger: 'manual', inFlight: false }), true);
+  assert.equal(shouldCheckAppUpdate({ trigger: 'boot', inFlight: true }), false);
+
+  assert.equal(shouldCheckAppUpdate({ trigger: 'visibility', nowMs: 1000, lastCheckAtMs: 0 }), false);
+  assert.equal(
+    shouldCheckAppUpdate({ trigger: 'visibility', nowMs: UPDATE_CHECK_COOLDOWN_MS + 10, lastCheckAtMs: 0 }),
+    true
+  );
+  assert.equal(
+    shouldCheckAppUpdate({ trigger: 'home', nowMs: UPDATE_HOME_COOLDOWN_MS - 1, lastCheckAtMs: 0 }),
+    false
+  );
+  assert.equal(
+    shouldCheckAppUpdate({ trigger: 'home', nowMs: UPDATE_HOME_COOLDOWN_MS, lastCheckAtMs: 0 }),
+    true
+  );
+});
+
+test('evaluateRemoteUpdate detecta mejoras PWA y Android APK por separado', () => {
+  const samePwa = evaluateRemoteUpdate(
+    { pwaVersion: CURRENT_PWA_VERSION, apkVersionCode: CURRENT_APK_VERSION_CODE + 1, apkVersionName: '1.11' },
+    { isNativeAndroid: false }
+  );
+  assert.equal(samePwa.updateAvailable, false);
+  assert.equal(samePwa.channel, 'pwa');
+
+  const newerPwa = evaluateRemoteUpdate(
+    { pwaVersion: 'v47', notes: 'Mejoras de rendimiento' },
+    { isNativeAndroid: false }
+  );
+  assert.equal(newerPwa.updateAvailable, true);
+  assert.equal(newerPwa.latestVersion, 'v47');
+  assert.equal(newerPwa.versionKey, 'pwa:v47');
+
+  const newerApk = evaluateRemoteUpdate(
+    { pwaVersion: 'v46', apkVersionCode: CURRENT_APK_VERSION_CODE + 1, apkVersionName: '1.11' },
+    { isNativeAndroid: true }
+  );
+  assert.equal(newerApk.updateAvailable, true);
+  assert.equal(newerApk.channel, 'apk');
+  assert.equal(newerApk.latestVersion, '1.11');
+});
+
+test('detectUpdatePlatform y getUpdateInstructionsForPlatform cubren las 4 plataformas', () => {
+  assert.equal(detectUpdatePlatform({ isNativeAndroid: true }), 'android_apk');
+  assert.equal(detectUpdatePlatform({ isStandalonePwa: true }), 'pwa_standalone');
+  assert.equal(detectUpdatePlatform({ userAgent: 'Mozilla/5.0 (Linux; Android 14)' }), 'mobile_browser');
+  assert.equal(detectUpdatePlatform({ userAgent: 'Mozilla/5.0 (Windows NT 10.0)' }), 'desktop_browser');
+
+  const desktop = getUpdateInstructionsForPlatform('desktop_browser', { latestVersion: 'v47' });
+  assert.match(desktop.steps.join(' '), /Ctrl \+ Shift \+ R/);
+
+  const apk = getUpdateInstructionsForPlatform('android_apk', { latestVersion: '1.11' });
+  assert.match(apk.reassurance, /No desinstales/i);
+
+  const mobile = getUpdateInstructionsForPlatform('mobile_browser', { latestVersion: 'v47' });
+  assert.match(mobile.steps.join(' '), /dos veces/i);
+
+  const pwa = getUpdateInstructionsForPlatform('pwa_standalone', { latestVersion: 'v47' });
+  assert.match(pwa.steps.join(' '), /cierra la app/i);
+});
+
+test('dismissUpdateVersion recuerda el descarte solo para la versión indicada', () => {
+  const st = createMemStorage();
+  assert.equal(isUpdateVersionDismissed('pwa:v47', st), false);
+  dismissUpdateVersion('pwa:v47', st);
+  assert.equal(isUpdateVersionDismissed('pwa:v47', st), true);
+  assert.equal(isUpdateVersionDismissed('pwa:v48', st), false);
+});

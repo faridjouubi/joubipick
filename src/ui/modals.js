@@ -89,6 +89,12 @@ import {
   buildReferralInviteMessage
 } from '../domain/referrals.js';
 import {
+  CURRENT_PWA_VERSION,
+  CURRENT_APK_VERSION_NAME,
+  detectUpdatePlatform,
+  getUpdateInstructionsForPlatform
+} from '../domain/appUpdatePolicy.js';
+import {
   DIFFUSION_SCOPES,
   getUserDiffusionScope,
   setUserDiffusionScope,
@@ -206,6 +212,8 @@ export class ModalManager {
     onOpenEconomyPresentation,
     onOpenPonderPresentation,
     onOpenEconomyEqualizer,
+    onApplyAppUpdate,
+    onCheckAppUpdate,
     onDownloadIntroSlidesPng,
     onDownloadEconomySlidesPng,
     onDownloadPonderSlidesPng,
@@ -284,6 +292,8 @@ export class ModalManager {
     this.onOpenEconomyPresentation = onOpenEconomyPresentation;
     this.onOpenPonderPresentation = onOpenPonderPresentation;
     this.onOpenEconomyEqualizer = onOpenEconomyEqualizer;
+    this.onApplyAppUpdate = onApplyAppUpdate;
+    this.onCheckAppUpdate = onCheckAppUpdate;
     this.onDownloadIntroSlidesPng = onDownloadIntroSlidesPng;
     this.onDownloadEconomySlidesPng = onDownloadEconomySlidesPng;
     this.onDownloadPonderSlidesPng = onDownloadPonderSlidesPng;
@@ -682,6 +692,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'eventsConfig') this.renderEventsConfigOverlay();
     else if (this.activeOverlay === 'guide') this.renderGuideOverlay();
     else if (this.activeOverlay === 'rules') this.renderRulesOverlay();
+    else if (this.activeOverlay === 'updateGuide') this.renderUpdateGuideOverlay();
     else if (this.activeOverlay === 'about') this.renderAboutOverlay();
     else if (this.activeOverlay === 'entrada') this.renderEntradaOverlay();
     else if (this.activeOverlay === 'pick') this.renderPickOverlay();
@@ -2802,6 +2813,36 @@ export class ModalManager {
             this.render();
           });
 
+          const updState = this.state.appUpdateState || null;
+          const isNativeCfg = Boolean(this.state.isNativeApp);
+          const curVerLabel = isNativeCfg ? `APK ${CURRENT_APK_VERSION_NAME}` : CURRENT_PWA_VERSION;
+          const updAvailable = Boolean(updState?.updateAvailable);
+          const versionBox = document.createElement('div');
+          versionBox.style.cssText = 'margin-top:6px;padding:7px 10px;border-radius:10px;background:#FFFFFF;border:1px solid #DADCE0;display:flex;flex-direction:column;gap:5px;font-size:0.70rem;color:#202124;';
+          versionBox.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="font-weight:600;">Versión instalada</span>
+              <strong style="color:${updAvailable ? '#B06000' : '#137333'};">${this.escAttr(curVerLabel)}${updAvailable && updState.latestVersion ? ` → ${this.escAttr(updState.latestVersion)}` : ' · Al día'}</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="sub-fn-btn ${updAvailable ? 'primary-md' : ''}" id="cfg-check-update-btn" style="flex:1;justify-content:center;">${updAvailable ? (isNativeCfg ? 'Descargar mejora' : 'Actualizar ahora') : 'Buscar mejoras'}</button>
+              <button type="button" class="sub-fn-btn" id="cfg-update-help-btn" style="flex:1;justify-content:center;">Cómo actualizar</button>
+            </div>
+          `;
+          body.appendChild(versionBox);
+          versionBox.querySelector('#cfg-check-update-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (updAvailable) {
+              this.onApplyAppUpdate?.();
+            } else {
+              this.onCheckAppUpdate?.();
+            }
+          });
+          versionBox.querySelector('#cfg-update-help-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            this.open('updateGuide');
+          });
+
           if (this.userProfile === 'PE' || this.userProfile === 'PP') {
             if (!this.pendingDowngradeConfirm) {
               const downBtn = document.createElement('button');
@@ -4798,6 +4839,66 @@ export class ModalManager {
       this.open('auth');
     });
     document.getElementById('rules-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+  }
+
+  renderUpdateGuideOverlay() {
+    const isNative = Boolean(this.state.isNativeApp);
+    const isStandalonePwa = Boolean(
+      typeof window !== 'undefined' && (
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        window.navigator?.standalone === true
+      )
+    );
+    const platform = detectUpdatePlatform({
+      isNativeAndroid: isNative,
+      isStandalonePwa,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+    });
+    const upd = this.state.appUpdateState || null;
+    const latestVersion = upd?.latestVersion || '';
+    const apkUrl = upd?.apkUrl || 'https://joubipick.pages.dev/apk';
+    const guide = getUpdateInstructionsForPlatform(platform, { latestVersion, apkUrl });
+    const curVer = isNative ? `APK ${CURRENT_APK_VERSION_NAME}` : CURRENT_PWA_VERSION;
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="ad-detail-card">
+        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Actualizaciones · ${this.escAttr(curVer)}</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(guide.title)}</div>
+        ${upd?.notes ? `<div style="font-size:0.73rem;color:var(--md-text-primary);background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:7px 9px;line-height:1.4;"><strong>Qué mejora:</strong> ${this.escAttr(upd.notes)}</div>` : ''}
+
+        <div class="ad-section">
+          <div class="ad-section-title">Cómo actualizar en tu dispositivo</div>
+          <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
+            ${guide.steps.map((step, i) => `<div><strong>${i + 1}.</strong> ${this.escAttr(step)}</div>`).join('')}
+          </div>
+        </div>
+
+        <div style="font-size:0.71rem;color:#0D652D;background:#E6F4EA;border:1px solid #A8DAB5;border-radius:10px;padding:7px 9px;line-height:1.4;">
+          ${this.escAttr(guide.reassurance)}
+        </div>
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+          <button type="button" class="sub-fn-btn primary-md" id="upd-guide-action-btn" style="flex:1;justify-content:center;">${this.escAttr(upd?.updateAvailable ? guide.actionLabel : 'Buscar mejoras ahora')}</button>
+          <button type="button" class="sub-fn-btn" id="upd-guide-close-btn" style="flex:1;justify-content:center;">Cerrar</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.ad-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+    document.getElementById('upd-guide-action-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (upd?.updateAvailable) {
+        this.onApplyAppUpdate?.();
+      } else {
+        this.onCheckAppUpdate?.();
+      }
+    });
+    document.getElementById('upd-guide-close-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
     });
