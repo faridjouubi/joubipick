@@ -56,13 +56,14 @@ test('evaluateRemoteUpdate detecta mejoras PWA y Android APK por separado', () =
   assert.equal(samePwa.updateAvailable, false);
   assert.equal(samePwa.channel, 'pwa');
 
+  const nextPwaVer = `v${parsePwaVersionNumber(CURRENT_PWA_VERSION) + 1}`;
   const newerPwa = evaluateRemoteUpdate(
-    { pwaVersion: 'v48', notes: 'Mejoras de rendimiento' },
+    { pwaVersion: nextPwaVer, notes: 'Mejoras de rendimiento' },
     { isNativeAndroid: false }
   );
   assert.equal(newerPwa.updateAvailable, true);
-  assert.equal(newerPwa.latestVersion, 'v48');
-  assert.equal(newerPwa.versionKey, 'pwa:v48');
+  assert.equal(newerPwa.latestVersion, nextPwaVer);
+  assert.equal(newerPwa.versionKey, `pwa:${nextPwaVer}`);
 
   const newerApk = evaluateRemoteUpdate(
     { pwaVersion: CURRENT_PWA_VERSION, apkVersionCode: CURRENT_APK_VERSION_CODE + 1, apkVersionName: '1.12' },

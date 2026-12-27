@@ -138,6 +138,16 @@ test('buildReferralShareUrl y narrativa pionera sin contadores públicos', () =>
   });
   assert.equal(devUrl, `${PUBLIC_APP_BASE_URL}#r=${shortRef}`);
 
+  const legacyGithubUrl = buildReferralShareUrl(SPONSOR, {
+    locationObj: {
+      protocol: 'https:',
+      hostname: 'faridjouubi.github.io',
+      origin: 'https://faridjouubi.github.io',
+      pathname: '/joubipick/'
+    }
+  });
+  assert.equal(legacyGithubUrl, `${PUBLIC_APP_BASE_URL}#r=${shortRef}`);
+
   const liveUrl = buildReferralShareUrl(SPONSOR, {
     locationObj: {
       protocol: 'https:',

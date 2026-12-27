@@ -3812,9 +3812,15 @@ export class ModalManager {
           id: ev.id,
           kind: ev.kind,
           title: ev.title,
+          subtitle: ev.reward || ev.subtitle || '',
+          sponsorName: ev.sponsorName || ev.organizer || 'Comunidad JoubiPick',
           region: ev.region,
           keywords: ev.keywords,
-          description: ev.description
+          rules: ev.rules || ev.description || '',
+          description: ev.description,
+          macro: ev.macro || null,
+          isGlobalUfi: Boolean(ev.isGlobalUfi),
+          publishedToUfiAt: ev.publishedToUfiAt || null
         });
       });
     });
@@ -5288,9 +5294,10 @@ export class ModalManager {
         return;
       }
       const id = `cmp_${Date.now().toString(36)}`;
-      configs.unshift({ id, kind, title, access, region, reward, keywords, rules, imageUrl, linkUrl, createdAt: new Date().toISOString() });
+      const newEntry = { id, kind, title, access, region, reward, keywords, rules, imageUrl, linkUrl, createdAt: new Date().toISOString() };
+      configs.unshift(newEntry);
       try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
-      this.onBillboardConfigChange?.();
+      this.onBillboardConfigChange?.(newEntry);
       this.onShowToast?.(`Diapositiva [${kind}] añadida a la valla (${nextFreq} s)`);
       this.render();
     });

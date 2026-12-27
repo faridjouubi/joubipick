@@ -268,7 +268,8 @@ export function buildReferralShareUrl(
   if (locationObj && locationObj.protocol === 'https:') {
     const hostname = String(locationObj.hostname || '').trim();
     const isLocalHost = !hostname || /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(hostname);
-    if (!isLocalHost && locationObj.origin) {
+    const isLegacyHost = /(?:^|\.)github\.io$/i.test(hostname);
+    if (!isLocalHost && !isLegacyHost && locationObj.origin) {
       const pathname = String(locationObj.pathname || '/');
       base = `${locationObj.origin}${pathname}`;
     }

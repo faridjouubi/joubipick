@@ -7,10 +7,127 @@
  * - App:       https://joubipick.pages.dev/#r=<14hex> (~46 chars)
  */
 
-import { toShortRefCode } from './referrals.js';
+import { PUBLIC_APP_BASE_URL, toShortRefCode } from './referrals.js';
+import { isWhatsAppOrDownloadedFilename } from './atlasPolicy.js';
 
 const IDU_SHA_RE = /^IDU-SHA-([0-9a-f]{16})$/i;
 const SHORT_HEX16_RE = /^[0-9a-f]{16}$/i;
+const RAW_MEDIA_PREFIX_RE = /^(IMG|DSC|DSCN|PXL|MVIMG|VID|PHOTO|IMAGE|PIC|CAM|DCIM|Screenshot)[-_.\s]*\d/i;
+
+export function isLegacyOrPrivateShareHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase();
+  if (!h) return true;
+  if (h === 'github.io' || h.endsWith('.github.io')) return true;
+  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+  if (h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  return false;
+}
+
+function acceptPublicHttpsOrigin(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  try {
+    const u = new URL(val);
+    if (u.protocol !== 'https:' || u.port) return '';
+    if (isLegacyOrPrivateShareHost(u.hostname)) return '';
+    let path = String(u.pathname || '/');
+    const cutIdx = path.search(/\/(idu|cp)(\/|$)/i);
+    if (cutIdx >= 0) path = path.slice(0, cutIdx + 1);
+    if (path.endsWith('/index.html')) path = path.slice(0, -'index.html'.length) || '/';
+    path = path.replace(/\/+$/, '');
+    return `${u.origin}${path}`;
+  } catch {
+    return '';
+  }
+}
+
+export function resolveCanonicalShareBaseUrl({
+  savedOrigin = '',
+  envOrigin = '',
+  locationObj = null,
+  fallbackBaseUrl = PUBLIC_APP_BASE_URL
+} = {}) {
+  const fromSaved = acceptPublicHttpsOrigin(savedOrigin);
+  if (fromSaved) return fromSaved;
+  const fromEnv = acceptPublicHttpsOrigin(envOrigin);
+  if (fromEnv) return fromEnv;
+  if (locationObj && locationObj.origin) {
+    const locCandidate = `${locationObj.origin}${locationObj.pathname || '/'}`;
+    const fromLoc = acceptPublicHttpsOrigin(locCandidate);
+    if (fromLoc) return fromLoc;
+  }
+  return String(fallbackBaseUrl || PUBLIC_APP_BASE_URL).trim().replace(/\/+$/, '');
+}
+
+export function buildCleanShareLabel(item) {
+  const rawTitle = String(item?.title || '').trim();
+  const isRawCameraOrWa = !rawTitle ||
+    /^\d{3,}$/.test(rawTitle) ||
+    /^[\d\s._-]{4,}$/.test(rawTitle) ||
+    isWhatsAppOrDownloadedFilename(rawTitle) ||
+    RAW_MEDIA_PREFIX_RE.test(rawTitle);
+  if (!isRawCameraOrWa) return rawTitle;
+  const topTags = Array.isArray(item?.tags)
+    ? item.tags
+      .map((t) => (typeof t === 'string' ? t : t?.termino))
+      .filter((t) => {
+        if (!t) return false;
+        const low = String(t).toLowerCase();
+        return !low.startsWith('lugar:') && !low.startsWith('zona:') && !low.startsWith('pais:') && !low.startsWith('ciudad:');
+      })
+      .slice(0, 3)
+    : [];
+  if (topTags.length > 0) return topTags.join(', ');
+  const desc = String(item?.sourceMetadata?.aiDescription || '').trim();
+  if (desc) return desc.length > 48 ? `${desc.slice(0, 47).trim()}…` : desc;
+  return 'esta fotografía';
+}
+
+function normalizeKeywordsArray(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x || '').trim()).filter(Boolean);
+  }
+  const str = String(raw || '').trim();
+  if (!str) return [];
+  return str.split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
+}
+
+export function normalizeContestSlideForModal(ev) {
+  if (!ev || typeof ev !== 'object') return null;
+  const keywords = normalizeKeywordsArray(ev.keywords ?? ev.tags);
+  const macro = ev.macro && typeof ev.macro === 'object' ? ev.macro : null;
+  const region = String(ev.region || macro?.ciudad || macro?.pais || 'Global').trim() || 'Global';
+  return {
+    id: String(ev.id || '').trim(),
+    kind: String(ev.kind || 'Concurso').trim() || 'Concurso',
+    title: String(ev.title || 'Convocatoria JoubiPick').trim() || 'Convocatoria JoubiPick',
+    subtitle: String(ev.subtitle || ev.reward || '').trim(),
+    sponsorName: String(ev.sponsorName || ev.organizer || 'Comunidad JoubiPick').trim() || 'Comunidad JoubiPick',
+    region,
+    access: String(ev.access || 'Abierta').trim() || 'Abierta',
+    rules: String(ev.rules || ev.description || '').trim(),
+    keywords,
+    macro,
+    isGlobalUfi: Boolean(ev.isGlobalUfi),
+    publishedToUfiAt: ev.publishedToUfiAt || null
+  };
+}
+
+export function findContestById(
+  eventId,
+  { localConfigs = [], globalUfiEvents = [], atlasEvents = [], catalogEvents = [] } = {}
+) {
+  const target = String(eventId || '').trim().toLowerCase();
+  if (!target) return null;
+  const sources = [localConfigs, globalUfiEvents, atlasEvents, catalogEvents];
+  for (const list of sources) {
+    if (!Array.isArray(list)) continue;
+    const hit = list.find((ev) => ev && String(ev.id || '').trim().toLowerCase() === target);
+    if (hit) return normalizeContestSlideForModal(hit);
+  }
+  return null;
+}
 
 export function encodeShortIduToken(iduId) {
   const clean = String(iduId || '').trim();

@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import {
   encodeShortIduToken,
   decodeShortIduToken,
-  buildCompactShareUrl
+  buildCompactShareUrl,
+  isLegacyOrPrivateShareHost,
+  resolveCanonicalShareBaseUrl,
+  buildCleanShareLabel,
+  findContestById
 } from '../src/domain/shortLinks.js';
 import { parseReferralFromUrl } from '../src/domain/referrals.js';
 
@@ -45,4 +49,94 @@ test('buildCompactShareUrl produce enlaces ultracortos (< 70 chars) con referido
   assert.equal(buildCompactShareUrl({ economy: true }), 'https://joubipick.pages.dev/?eco=1');
   assert.equal(buildCompactShareUrl({ ponder: true }), 'https://joubipick.pages.dev/?6d=1');
   assert.equal(buildCompactShareUrl({ equalizer: true }), 'https://joubipick.pages.dev/?eq=1');
+});
+
+test('resolveCanonicalShareBaseUrl fuerza joubipick.pages.dev frente a github.io, localhost y http', () => {
+  assert.equal(isLegacyOrPrivateShareHost('faridjouubi.github.io'), true);
+  assert.equal(isLegacyOrPrivateShareHost('localhost'), true);
+  assert.equal(isLegacyOrPrivateShareHost('127.0.0.1'), true);
+  assert.equal(isLegacyOrPrivateShareHost('joubipick.pages.dev'), false);
+
+  assert.equal(
+    resolveCanonicalShareBaseUrl({
+      savedOrigin: 'https://faridjouubi.github.io/joubipick/',
+      locationObj: { origin: 'https://faridjouubi.github.io', pathname: '/joubipick/' }
+    }),
+    'https://joubipick.pages.dev'
+  );
+  assert.equal(
+    resolveCanonicalShareBaseUrl({
+      locationObj: { origin: 'https://localhost', pathname: '/' }
+    }),
+    'https://joubipick.pages.dev'
+  );
+  assert.equal(
+    resolveCanonicalShareBaseUrl({
+      locationObj: { origin: 'http://127.0.0.1:5173', pathname: '/' }
+    }),
+    'https://joubipick.pages.dev'
+  );
+  assert.equal(
+    resolveCanonicalShareBaseUrl({
+      locationObj: { origin: 'https://joubipick.com', pathname: '/app/index.html' }
+    }),
+    'https://joubipick.com/app'
+  );
+});
+
+test('buildCleanShareLabel limpia números cortos y nombres crudos de archivo', () => {
+  assert.equal(buildCleanShareLabel({ title: '135329', tags: [] }), 'esta fotografía');
+  assert.equal(
+    buildCleanShareLabel({ title: '135329', tags: ['playa', 'lugar:Venezuela', 'atardecer'] }),
+    'playa, atardecer'
+  );
+  assert.equal(
+    buildCleanShareLabel({ title: 'IMG-20260308-WA0125', sourceMetadata: { aiDescription: 'Cocina moderna con luz cálida' } }),
+    'Cocina moderna con luz cálida'
+  );
+  assert.equal(
+    buildCleanShareLabel({ title: '2026-03-08_12-30-01', tags: [] }),
+    'esta fotografía'
+  );
+  assert.equal(
+    buildCleanShareLabel({ title: 'Atardecer en el Orinoco', tags: ['rio'] }),
+    'Atardecer en el Orinoco'
+  );
+});
+
+test('findContestById resuelve convocatorias desde local, UFI, Atlas y catálogo', () => {
+  const local = findContestById('cmp_mxo964ro', {
+    localConfigs: [{
+      id: 'cmp_mxo964ro',
+      kind: 'Concurso',
+      title: 'Coca-Cola contigo',
+      region: 'Venezuela',
+      keywords: 'bebida, familia, verano',
+      rules: 'Fotos originales'
+    }]
+  });
+  assert.ok(local);
+  assert.equal(local.title, 'Coca-Cola contigo');
+  assert.deepEqual(local.keywords, ['bebida', 'familia', 'verano']);
+  assert.equal(local.rules, 'Fotos originales');
+
+  const fromGlobal = findContestById('EVT-99', {
+    globalUfiEvents: [{
+      id: 'evt-99',
+      kind: 'Misión',
+      title: 'Ríos de Oriente',
+      macro: { ciudad: 'Maturín', pais: 'Venezuela', lat: 9.75, lng: -63.18 },
+      tags: ['rio', 'agua'],
+      description: 'Documentar cauces'
+    }]
+  });
+  assert.ok(fromGlobal);
+  assert.equal(fromGlobal.region, 'Maturín');
+  assert.deepEqual(fromGlobal.keywords, ['rio', 'agua']);
+
+  const fromCatalog = findContestById('evt-cat-1', {
+    catalogEvents: [{ id: 'evt-cat-1', title: 'Catálogo Oficial', kind: 'Evento' }]
+  });
+  assert.equal(fromCatalog?.title, 'Catálogo Oficial');
+  assert.equal(findContestById('no-existe', {}), null);
 });

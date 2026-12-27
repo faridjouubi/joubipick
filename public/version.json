@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v47",
-  "apkVersionCode": 12,
-  "apkVersionName": "1.11",
+  "pwaVersion": "v48",
+  "apkVersionCode": 13,
+  "apkVersionName": "1.12",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Enlaces compartidos ultracortos y fichas 100% visibles en Brave y navegadores con bloqueador.",
+  "notes": "Enlaces siempre bajo joubipick.pages.dev, apertura directa de concursos y títulos limpios.",
   "releasedAt": "2026-12-27"
 }

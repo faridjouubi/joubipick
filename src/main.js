@@ -18,7 +18,11 @@ import {
 } from './domain/referrals.js';
 import {
   buildCompactShareUrl,
-  decodeShortIduToken
+  decodeShortIduToken,
+  resolveCanonicalShareBaseUrl,
+  buildCleanShareLabel,
+  findContestById,
+  normalizeContestSlideForModal
 } from './domain/shortLinks.js';
 import {
   CURRENT_PWA_VERSION,
@@ -87,6 +91,7 @@ import {
   buildAtlasCollectionMarkers,
   mergeAtlasEvents,
   normalizeAtlasEventRecord,
+  parseValidAtlasCoord,
   isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
 import {
@@ -110,7 +115,7 @@ import {
   downloadAllPonderSlidesPng
 } from './ui/introPresentation.js';
 import { EconomyEqualizerModal } from './ui/economyEqualizerModal.js';
-import { buildNotificationsAndNewsFeed } from './services/notificationsFeed.js';
+import { buildNotificationsAndNewsFeed, loadAllCatalogEvents } from './services/notificationsFeed.js';
 import {
   COLLECTIONS_STORAGE_KEY,
   loadCommercialCollections,
@@ -356,6 +361,9 @@ let atlasEvents = [];
 let globalUfiEvents = [];
 let cachedLocalNodeId = '';
 let pendingEventParticipation = null;
+let pendingSharedEventId = null;
+let pendingSharedIduId = null;
+let pendingSharedCpFocus = false;
 let selectedTerms = Array.isArray(lastSession?.selectedTerms) ? lastSession.selectedTerms : [];
 let activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
 let textQuery = typeof lastSession?.textQuery === 'string' ? lastSession.textQuery : '';
@@ -595,35 +603,154 @@ function getCleanAppPathname() {
 }
 
 function getPublicShareOrigin() {
+  let savedOrigin = '';
   try {
-    const saved = normalizeOriginUrl(localStorage.getItem(PUBLIC_SHARE_URL_KEY));
-    if (saved) return saved;
+    const rawSaved = localStorage.getItem(PUBLIC_SHARE_URL_KEY) || '';
+    if (/github\.io/i.test(rawSaved)) {
+      localStorage.removeItem(PUBLIC_SHARE_URL_KEY);
+    } else {
+      savedOrigin = normalizeOriginUrl(rawSaved);
+    }
   } catch {
     // ignore storage errors
   }
-  const envOrigin = normalizeOriginUrl(import.meta?.env?.VITE_PUBLIC_SHARE_URL);
-  if (envOrigin) return envOrigin;
-  const basePath = getCleanAppPathname().replace(/\/+$/, '');
-  return `${window.location.origin}${basePath}`;
+  return resolveCanonicalShareBaseUrl({
+    savedOrigin,
+    envOrigin: import.meta?.env?.VITE_PUBLIC_SHARE_URL,
+    locationObj: window.location
+  });
 }
 
-function buildCleanShareLabel(item) {
-  const rawTitle = String(item?.title || '').trim();
-  const isRawCameraOrWa = !rawTitle ||
-    /^\d{10,}$/.test(rawTitle) ||
-    isWhatsAppOrDownloadedFilename(rawTitle) ||
-    /^(IMG|DSC|PXL|Screenshot)[-_]/i.test(rawTitle);
-  if (!isRawCameraOrWa) return rawTitle;
-  const topTags = Array.isArray(item?.tags)
-    ? item.tags
-      .map((t) => (typeof t === 'string' ? t : t?.termino))
-      .filter((t) => t && !String(t).startsWith('lugar:') && !String(t).startsWith('zona:'))
-      .slice(0, 3)
-    : [];
-  if (topTags.length > 0) return topTags.join(', ');
-  const desc = String(item?.sourceMetadata?.aiDescription || '').trim();
-  if (desc) return desc.length > 48 ? `${desc.slice(0, 47).trim()}…` : desc;
-  return 'esta fotografía';
+function findAndNormalizeSharedContest(eventId) {
+  let localConfigs = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+    if (Array.isArray(raw)) localConfigs = raw;
+  } catch {}
+  const catalogEvents = loadAllCatalogEvents([...globalUfiEvents, ...atlasEvents]);
+  return findContestById(eventId, {
+    localConfigs,
+    globalUfiEvents,
+    atlasEvents,
+    catalogEvents
+  });
+}
+
+function resolveContestMacroForUfi(slide) {
+  const direct = parseValidAtlasCoord(slide?.macro?.lat, slide?.macro?.lng);
+  if (direct) {
+    return {
+      ciudad: String(slide?.macro?.ciudad || slide?.region || '').trim(),
+      pais: String(slide?.macro?.pais || '').trim(),
+      lat: direct.lat,
+      lng: direct.lng
+    };
+  }
+  const ownPhoto = baseCatalog.find((it) => it?.isUserUpload && parseValidAtlasCoord(it?.geografia?.macro?.lat, it?.geografia?.macro?.lng));
+  if (ownPhoto) {
+    const c = parseValidAtlasCoord(ownPhoto.geografia.macro.lat, ownPhoto.geografia.macro.lng);
+    return {
+      ciudad: String(ownPhoto.geografia.macro.ciudad || slide?.region || '').trim(),
+      pais: String(ownPhoto.geografia.macro.pais || '').trim(),
+      lat: c.lat,
+      lng: c.lng
+    };
+  }
+  return null;
+}
+
+async function ensureContestPublishedToUfi(slide) {
+  if (!slide?.id || slide.isExample) return { skipped: true };
+  if (slide.publishedToUfiAt || slide.isGlobalUfi) return { alreadyPublished: true };
+  if (globalUfiEvents.some((ev) => ev?.id === slide.id)) return { alreadyPublished: true };
+  const role = String(modals.userProfile || 'PI').toUpperCase();
+  if (role !== 'PE' && role !== 'PP') return { skipped: true, reason: 'role' };
+  const ufiCfg = getUfiNodeConfig();
+  if (!ufiCfg?.nodeUrl) return { skipped: true, reason: 'no_node' };
+  const macro = resolveContestMacroForUfi(slide);
+  if (!macro) return { skipped: true, reason: 'no_macro' };
+
+  let nodeId = cachedLocalNodeId || '';
+  if (!nodeId) {
+    try {
+      const ni = await getOrCreateLocalNodeIdentity();
+      if (ni?.nodeId) {
+        cachedLocalNodeId = ni.nodeId;
+        nodeId = ni.nodeId;
+      }
+    } catch {}
+  }
+  if (!nodeId) return { skipped: true, reason: 'no_node_id' };
+
+  const normalized = normalizeContestSlideForModal(slide);
+  const record = normalizeAtlasEventRecord({
+    id: normalized.id,
+    kind: normalized.kind,
+    title: normalized.title,
+    description: normalized.rules || 'Convocatoria activa en JoubiPick.',
+    reward: normalized.subtitle || 'Participación abierta',
+    organizerRole: role,
+    organizer: normalized.sponsorName || `Comunidad ${role}`,
+    nodeId,
+    tags: normalized.keywords,
+    keywords: normalized.keywords.join(', '),
+    macro,
+    geoExact: null
+  });
+  const pub = await publishUfiEvent(record, ufiCfg.nodeUrl);
+  if (pub?.success && pub.event) {
+    globalUfiEvents = [pub.event, ...globalUfiEvents.filter((e) => e?.id !== pub.event.id)];
+    try {
+      const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+      if (Array.isArray(raw)) {
+        const next = raw.map((item) => (item?.id === pub.event.id
+          ? { ...item, publishedToUfiAt: pub.event.createdAt || new Date().toISOString(), isGlobalUfi: true, macro: pub.event.macro }
+          : item));
+        localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(next));
+      }
+    } catch {}
+    syncBillboardSlides();
+    return { published: true, event: pub.event };
+  }
+  return { published: false, error: pub?.error || 'publish_failed' };
+}
+
+function resolvePendingSharedDeepLinks() {
+  if (pendingSharedEventId) {
+    const evId = pendingSharedEventId;
+    pendingSharedEventId = null;
+    const ev = findAndNormalizeSharedContest(evId);
+    if (ev) {
+      if (Array.isArray(ev.keywords) && ev.keywords.length > 0) {
+        textQuery = ev.keywords.join(' ');
+      }
+      refreshCanvas();
+      modals.openContestRules(ev);
+      showToast(`Convocatoria abierta: ${ev.title}`);
+    } else {
+      modals.open('notif');
+      showToast('Esta convocatoria es local o ya cerró · mostrando convocatorias disponibles');
+    }
+  }
+  if (pendingSharedIduId) {
+    const iduId = pendingSharedIduId;
+    pendingSharedIduId = null;
+    const targetTile = findTileNearCenter(iduId);
+    if (targetTile) {
+      canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
+      showToast(`UF centrada: ${buildCleanShareLabel(targetTile)} · tócala para ver su ficha 6D`);
+    } else {
+      showToast(`No se encontró la UF "${iduId}" en el UFI`);
+    }
+  }
+  if (pendingSharedCpFocus) {
+    pendingSharedCpFocus = false;
+    const filtered = getFilteredItems();
+    const firstTile = [...filtered].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+    if (firstTile) {
+      canvas.setCameraImmediate({ x: -firstTile.x, y: -firstTile.y, zoom: 1.0 });
+    }
+  }
 }
 
 function makeShareUrlForPayload(payload) {
@@ -1877,10 +2004,13 @@ const modals = new ModalManager({
     const t = findTileNearCenter(nextItem.id);
     if (t) canvas.focusOn(t);
   },
-  onBillboardConfigChange: () => {
+  onBillboardConfigChange: (createdEntry = null) => {
     touchAccountActivity('billboard_update');
     syncBillboardSlides();
     syncAtlasFabVisibility();
+    if (createdEntry) {
+      ensureContestPublishedToUfi(createdEntry).catch(() => {});
+    }
   },
   onSyncNotifFab: () => syncAtlasFabVisibility(),
   onOpenIntroPresentation: () => introPlayer.open(0, 'intro'),
@@ -2065,22 +2195,29 @@ const modals = new ModalManager({
   onShareContest: (slide) => {
     if (!slide) return;
     const evId = slide.id || `ev_${Date.now().toString(36)}`;
-    const isPublishedEvent = Boolean(slide.isGlobalUfi || slide.publishedToUfiAt || (slide.id && !String(slide.id).startsWith('draft_')));
-    const evHash = isPublishedEvent ? '' : encodeSharedEventHash(slide);
-    const buildUrl = () => {
-      const base = makeShareUrlForPayload({ eventId: evId });
-      return evHash ? `${base}#${evHash}` : base;
-    };
+    const isGlobal = Boolean(
+      slide.isGlobalUfi ||
+      slide.publishedToUfiAt ||
+      slide.isExample ||
+      String(evId).startsWith('evt-') ||
+      globalUfiEvents.some((ev) => ev?.id === evId)
+    );
+    ensureContestPublishedToUfi({ ...slide, id: evId }).catch(() => {});
+    const buildUrl = () => makeShareUrlForPayload({ eventId: evId });
     const shareUrl = buildUrl();
     const kindLabel = slide.kind || 'Concurso';
     const extra = [slide.subtitle, slide.region].filter(Boolean).join(' · ');
+    const role = String(modals.userProfile || 'PI').toUpperCase();
+    const subtitleMsg = (!isGlobal && role === 'PI')
+      ? 'Enlace corto al concurso · En perfil PE/PP se publica globalmente en el UFI'
+      : 'Enlace corto directo a las bases, catálogo y participación';
     modals.openShareModal({
       kind: 'event',
       storyKind: kindLabel,
       storyTitle: slide.title || 'Convocatoria JoubiPick',
       storySubtitle: extra || 'Participa y consulta la evaluación 6D en JoubiPick',
       title: `Compartir ${kindLabel} · ${slide.title || 'JoubiPick'}`,
-      subtitle: 'Enlace corto directo a las bases, catálogo y participación',
+      subtitle: subtitleMsg,
       text: `Participa en ${kindLabel} "${slide.title || 'JoubiPick'}" en JoubiPick${extra ? ` (${extra})` : ''} · Ver bases y catálogo:`,
       shareUrl,
       buildShareUrl: buildUrl
@@ -2460,10 +2597,10 @@ function openShareAppModal() {
     kind: 'app',
     storyKind: 'JOUBIPICK · UFI',
     storyTitle: 'Observatorio Fotográfico Global',
-    storySubtitle: 'Etapa pionera: mayor oportunidad de singularidad (Ω) y originales HD siempre tuyos (geoExact: null)',
+    storySubtitle: 'Etapa pionera: valor único desde el primer día · originales HD siempre tuyos · ubicación exacta privada',
     title: 'Compartir JoubiPick (App)',
     subtitle: 'Invita por WhatsApp, Telegram, Instagram, Facebook, X o tarjeta 9:16',
-    text: 'Únete a JoubiPick en esta etapa pionera: tus fotografías originales tienen mayor oportunidad de singularidad (Ω) y permanecen siempre bajo tu custodia (geoExact: null):',
+    text: 'Únete a JoubiPick en esta etapa pionera: tus fotografías originales conservan su valor único desde el primer día, siempre son tuyas y tu ubicación exacta queda privada:',
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -4099,12 +4236,25 @@ async function bootstrap() {
 
   const sharedRoute = parseSharedRoute();
   if (sharedRoute.sharedEvent) {
-    const ev = sharedRoute.sharedEvent;
-    if (Array.isArray(ev.keywords) && ev.keywords.length > 0) {
+    const ev = normalizeContestSlideForModal(sharedRoute.sharedEvent);
+    if (Array.isArray(ev?.keywords) && ev.keywords.length > 0) {
       textQuery = ev.keywords.join(' ');
     }
     refreshCanvas();
-    setTimeout(() => modals.openContestRules(ev), 420);
+    if (ev) setTimeout(() => modals.openContestRules(ev), 420);
+  } else if (sharedRoute.eventId) {
+    const ev = findAndNormalizeSharedContest(sharedRoute.eventId);
+    if (ev) {
+      if (Array.isArray(ev.keywords) && ev.keywords.length > 0) {
+        textQuery = ev.keywords.join(' ');
+      }
+      refreshCanvas();
+      setTimeout(() => modals.openContestRules(ev), 420);
+    } else {
+      pendingSharedEventId = sharedRoute.eventId;
+      refreshCanvas();
+      setTimeout(() => showToast('Cargando convocatoria compartida…'), 350);
+    }
   } else if (sharedRoute.idu) {
     if (sharedRoute.sharedUf && !baseCatalog.some((it) => it.id === sharedRoute.idu)) {
       sharedRoute.sharedUf.isSharedFocus = true;
@@ -4124,9 +4274,10 @@ async function bootstrap() {
     const targetTile = findTileNearCenter(sharedRoute.idu);
     if (targetTile) {
       canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
-      setTimeout(() => showToast(`UF centrada: ${targetTile.title || targetTile.id} · tócala para ver su ficha 6D`), 850);
+      setTimeout(() => showToast(`UF centrada: ${buildCleanShareLabel(targetTile)} · tócala para ver su ficha 6D`), 850);
     } else {
-      setTimeout(() => showToast(`No se encontró la UF "${sharedRoute.idu}"`), 850);
+      pendingSharedIduId = sharedRoute.idu;
+      setTimeout(() => showToast('Buscando fotografía compartida en el UFI…'), 550);
     }
   } else if (sharedRoute.cp) {
     const rawTokens = sharedRoute.cp.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -4141,6 +4292,8 @@ async function bootstrap() {
     const firstTile = [...filtered].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
     if (firstTile) {
       canvas.setCameraImmediate({ x: -firstTile.x, y: -firstTile.y, zoom: 1.0 });
+    } else {
+      pendingSharedCpFocus = true;
     }
     setTimeout(() => showToast('Colección compartida (CP) abierta'), 850);
   } else {
@@ -5017,6 +5170,7 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
     if (!syncRes.connected) {
       ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
       modals.setState({ ufiGlobalStats });
+      resolvePendingSharedDeepLinks();
       if (!silent) showToast('No se pudo conectar al nodo UFI configurado');
       return;
     }
@@ -5103,6 +5257,7 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
       nodeUrl: cfg.nodeUrl
     };
     modals.setState({ ufiGlobalStats });
+    resolvePendingSharedDeepLinks();
 
     // Alerta automática de escala Fase 4 (Ajustes #1 D1 índice invertido + #3 R2 miniaturas)
     try {
