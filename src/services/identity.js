@@ -136,14 +136,59 @@ function parseTimestampMs(item) {
  * - `burst_series`: mismo autor + `6 <= hamming <= 12` (y cercanía temporal si aplica) -> conjunto de ráfaga.
  * - `unique`: foto independiente.
  */
+function isSameOwner(exItem, candOwner, ownNodeId = null) {
+  const exOwner = String(exItem?.ownerId || exItem?.nodeId || exItem?.authorId || 'local').trim();
+  if (exOwner === candOwner) return true;
+  const candIsSelf = candOwner === 'local' || (ownNodeId && candOwner === ownNodeId);
+  const exIsSelf = Boolean(exItem?.isUserUpload) || exOwner === 'local' || (ownNodeId && exOwner === ownNodeId);
+  return candIsSelf && exIsSelf;
+}
+
+export function shouldPromotePhotoQuality(existingItem, candidateInfo = {}) {
+  if (!existingItem || typeof existingItem !== 'object') {
+    return { promote: false, reason: 'keep_existing' };
+  }
+  const exSrc = existingItem.sourceMetadata || {};
+  const exName = exSrc.originalFilename || existingItem.title || '';
+  const exIsWhatsApp = /(?:[-_]WA\d{3,}|^whatsapp|^img_\d{8}_wa)/i.test(String(exName));
+  if (candidateInfo.isWhatsApp === true && !exIsWhatsApp) {
+    return { promote: false, reason: 'whatsapp_candidate' };
+  }
+
+  const exW = Number(existingItem.technicalBreakdown?.width || existingItem.baseW || 0);
+  const exH = Number(existingItem.technicalBreakdown?.height || existingItem.baseH || 0);
+  const exPixels = (exW > 0 && exH > 0) ? exW * exH : 0;
+
+  const candW = Number(candidateInfo.width || 0);
+  const candH = Number(candidateInfo.height || 0);
+  const candPixels = (candW > 0 && candH > 0) ? candW * candH : 0;
+
+  const exTech = Number(existingItem.dimensions?.tecnica ?? 0);
+  const candTech = Number(candidateInfo.tecnica ?? 0);
+  const exHasExifGps = String(existingItem.geografia?.macro?.source || '') === 'exif_imagen';
+  const candHasExifGps = Boolean(candidateInfo.hasExifGps);
+
+  if (exPixels > 0 && candPixels >= exPixels * 1.35) {
+    return { promote: true, reason: 'higher_resolution' };
+  }
+  if (candHasExifGps && !exHasExifGps && (exPixels === 0 || candPixels >= exPixels * 0.9)) {
+    return { promote: true, reason: 'exif_gps_upgrade' };
+  }
+  if (candTech >= exTech + 0.12 && (exPixels === 0 || candPixels >= exPixels * 0.95)) {
+    return { promote: true, reason: 'higher_technical_quality' };
+  }
+  return { promote: false, reason: 'keep_existing' };
+}
+
 export function classifyDuplicateOrBurst(candidate, existingItems = [], {
   derivativeMaxHamming = 5,
   burstMaxHamming = 12,
-  burstMaxDeltaMs = 15 * 60 * 1000
+  burstMaxDeltaMs = 15 * 60 * 1000,
+  ownNodeId = null
 } = {}) {
   const candHash = String(candidate?.fileHash || candidate?.sourceMetadata?.fileHash || '').toLowerCase();
   const candPerc = String(candidate?.perceptualHash || candidate?.sourceMetadata?.perceptualHash || '').toLowerCase();
-  const candOwner = String(candidate?.ownerId || candidate?.authorId || 'local').trim();
+  const candOwner = String(candidate?.ownerId || candidate?.authorId || ownNodeId || 'local').trim();
   const candTs = parseTimestampMs(candidate);
 
   // 1. Coincidencia exacta por huella SHA-256 (H_orig)
@@ -151,8 +196,7 @@ export function classifyDuplicateOrBurst(candidate, existingItems = [], {
     for (const ex of existingItems) {
       const exHash = String(ex?.fileHash || ex?.sourceMetadata?.fileHash || '').toLowerCase();
       if (exHash && exHash === candHash) {
-        const exOwner = String(ex?.ownerId || ex?.authorId || 'local').trim();
-        if (exOwner !== candOwner) {
+        if (!isSameOwner(ex, candOwner, ownNodeId)) {
           return { kind: 'external_copy_conflict', match: ex, hamming: 0 };
         }
         return { kind: 'identical_copy', match: ex, hamming: 0 };
@@ -172,17 +216,17 @@ export function classifyDuplicateOrBurst(candidate, existingItems = [], {
       if (!exPerc || exPerc.length !== 16) continue;
 
       const dist = hammingDistanceHex64(candPerc, exPerc);
-      const exOwner = String(ex?.ownerId || ex?.authorId || 'local').trim();
+      const sameOwner = isSameOwner(ex, candOwner, ownNodeId);
 
       if (dist <= derivativeMaxHamming) {
-        if (exOwner !== candOwner) {
+        if (!sameOwner) {
           if (!bestExternal || dist < bestExternal.hamming) {
             bestExternal = { kind: 'external_copy_conflict', match: ex, hamming: dist };
           }
         } else if (!bestDerivative || dist < bestDerivative.hamming) {
           bestDerivative = { kind: 'recompressed_derivative', match: ex, hamming: dist };
         }
-      } else if (dist <= burstMaxHamming && exOwner === candOwner) {
+      } else if (dist <= burstMaxHamming && sameOwner) {
         const exTs = parseTimestampMs(ex);
         const withinTime = (candTs === null || exTs === null) ? true : Math.abs(candTs - exTs) <= burstMaxDeltaMs;
         if (withinTime && (!bestBurst || dist < bestBurst.hamming)) {

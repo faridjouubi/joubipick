@@ -561,3 +561,31 @@ export function sortPoolByActivePonderDimensions(items = [], activeDimensions = 
     return (Number(b?.omega) || 0) - (Number(a?.omega) || 0);
   });
 }
+
+/**
+ * Genera hasta `count` coordenadas únicas { row, col } ordenadas en espiral concéntrica
+ * desde (0, 0) para vistas estrictas (Mi GP, colecciones, fechas) sin clonar teselas.
+ */
+export function buildUniqueSpiralCoords(count, maxRadius = 6) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === 0) return [];
+  const r = Math.max(0, Math.floor(Number(maxRadius) || 0));
+  const coords = [];
+  for (let row = -r; row <= r; row++) {
+    for (let col = -r; col <= r; col++) {
+      coords.push({
+        row,
+        col,
+        ring: Math.max(Math.abs(row), Math.abs(col)),
+        distSq: row * row + col * col,
+        angle: Math.atan2(row, col)
+      });
+    }
+  }
+  coords.sort((a, b) => {
+    if (a.ring !== b.ring) return a.ring - b.ring;
+    if (a.distSq !== b.distSq) return a.distSq - b.distSq;
+    return a.angle - b.angle;
+  });
+  return coords.slice(0, n).map(({ row, col }) => ({ row, col }));
+}

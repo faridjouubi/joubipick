@@ -334,8 +334,19 @@ export function mergeAtlasEvents({ localConfigs = [], globalUfiEvents = [], guid
  * 6. Cian (#06B6D4): representante de ráfaga
  * 7. Base: Azul JoubiPick (#0B57D0) propias / Turquesa (#007B83) terceros UFI
  */
+const DOWNLOADED_OR_WA_FILENAME_RE = /(?:[-_]WA\d{3,}|^whatsapp|^screenshot|^captura|^fb_img_|^received_\d+|^img_\d{8}_wa)/i;
+
+export function isWhatsAppOrDownloadedFilename(name = '') {
+  const clean = String(name || '').trim();
+  if (!clean) return false;
+  return DOWNLOADED_OR_WA_FILENAME_RE.test(clean);
+}
+
 export function isLiveCameraGpsPostInstall(item = {}, vaultInstalledMs = 0) {
   const src = item?.sourceMetadata || {};
+  if (isWhatsAppOrDownloadedFilename(src.originalFilename || item?.title || '')) {
+    return false;
+  }
   const macro = item?.geografia?.macro || {};
   const geoSrc = String(macro.source || '');
   const isExplicitLiveCamera = src.fromCamera === true;

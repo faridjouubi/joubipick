@@ -26,6 +26,7 @@ import {
   buildSemanticAssociativeSequence,
   pickSemanticTileIndex,
   computeLatticeCellPosition,
+  buildUniqueSpiralCoords,
   expandMultilingualSearchTokens,
   ALL_PONDER_DIMENSIONS,
   sortPoolByActivePonderDimensions
@@ -43,6 +44,7 @@ import {
   deriveDeterministicIdu,
   computePerceptualHashFromImage,
   classifyDuplicateOrBurst,
+  shouldPromotePhotoQuality,
   applyBurstCollapseForMosaic
 } from './services/identity.js';
 import {
@@ -69,7 +71,8 @@ import {
   ATLAS_KNOWN_HUBS,
   buildAtlasCollectionMarkers,
   mergeAtlasEvents,
-  normalizeAtlasEventRecord
+  normalizeAtlasEventRecord,
+  isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
 import {
   getCachedQueryTranslation,
@@ -703,12 +706,33 @@ function getActiveBasePool() {
 function buildDeskGridFromPool(seeds, universePool = null) {
   if (!Array.isArray(seeds) || seeds.length === 0) return [];
 
-  const pool = Array.isArray(universePool) && universePool.length > 0
-    ? buildSemanticAssociativeSequence(seeds, universePool)
-    : seeds;
+  const isStrictFinite = !Array.isArray(universePool) || universePool.length === 0;
+  const pool = isStrictFinite
+    ? seeds
+    : buildSemanticAssociativeSequence(seeds, universePool);
   const seedCount = Math.max(1, Math.min(pool.length, seeds.length));
 
   const grid = [];
+
+  if (isStrictFinite) {
+    const spiral = buildUniqueSpiralCoords(pool.length, 6);
+    for (let i = 0; i < spiral.length; i++) {
+      const { row, col } = spiral[i];
+      const src = pool[i];
+      const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
+      grid.push({
+        ...src,
+        tileKey: `${src.id}_${row}_${col}`,
+        x,
+        y,
+        rot: (src.rot || 0) + jitterRot
+      });
+    }
+    grid._sourcePool = pool;
+    grid._seedCount = seedCount;
+    grid._matchedItems = seeds;
+    return grid;
+  }
 
   for (let row = -6; row <= 6; row++) {
     for (let col = -6; col <= 6; col++) {
@@ -3272,43 +3296,65 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     return;
   }
 
-  const existingSigs = new Set(baseCatalog.map((it) => it.sourceSignature).filter(Boolean));
+  const ownNodeId = cachedLocalNodeId || (await getOrCreateLocalNodeIdentity().catch(() => null))?.nodeId || null;
+  if (ownNodeId && !cachedLocalNodeId) cachedLocalNodeId = ownNodeId;
+
+  const existingBySig = new Map();
+  for (const it of baseCatalog) {
+    if (it?.sourceSignature) existingBySig.set(it.sourceSignature, it);
+  }
   const newFiles = snap.imageFiles.filter((file) => {
     const sig = `${file.name}::${file.size}`;
-    return !existingSigs.has(sig);
+    return !existingBySig.has(sig);
   });
   if (newFiles.length === 0) {
-    showToast(`Todas las fotos elegidas ya están analizadas en ${VAULT_FOLDER_NAME}`);
+    const firstFile = snap.imageFiles[0];
+    const existingMatch = firstFile ? existingBySig.get(`${firstFile.name}::${firstFile.size}`) : null;
+    if (existingMatch) {
+      const matchTile = findTileNearCenter(existingMatch.id);
+      if (matchTile) canvas.focusOn(matchTile);
+    }
+    showToast(
+      snap.imageFiles.length === 1
+        ? 'Esta foto ya está en tu galería (no se duplicó) · Te la enfocamos aquí'
+        : 'Todas las fotos elegidas ya están en tu galería (0 duplicadas)'
+    );
     return;
   }
 
+  const existingSigs = new Set(existingBySig.keys());
   let addedCount = 0;
   let identicalCount = 0;
   let derivativeCount = 0;
+  let externalConflictCount = 0;
+  let promotedQualityCount = 0;
   let burstGroupedCount = 0;
   let skippedUnreadableCount = 0;
+  let lastMatchedExistingId = null;
 
-  const resolveGeoWithTimeout = (file) => Promise.race([
+  const resolveGeoWithTimeout = (file, allowLiveGps) => Promise.race([
     resolveRelativeLocation({
       file,
       selectedLocation,
       locationAuthorized: currentConsent?.locationGeo !== false,
-      allowPrompt: fromCamera && Boolean(currentGeoStatus?.isSecureContext),
-      allowDeviceGpsFallback: fromCamera
+      allowPrompt: allowLiveGps && Boolean(currentGeoStatus?.isSecureContext),
+      allowDeviceGpsFallback: allowLiveGps
     }).catch(() => ({ macro: {}, es_espacio_publico: true })),
     new Promise((resolve) => setTimeout(() => resolve({ macro: {}, es_espacio_publico: true }), 4000))
   ]);
 
   const batchRes = await runResilientBatch(newFiles, async (file) => {
     if (vaultClearEpoch !== myEpoch) return;
+    const isWaOrDownloaded = isWhatsAppOrDownloadedFilename(file.name);
+    const effectiveFromCamera = Boolean(fromCamera) && !isWaOrDownloaded;
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
     const metaInfo = parseMediaFilenameMetadata(file.name);
-    const title = metaInfo.title || (fromCamera ? 'Captura Cámara' : 'UF Local');
+    const title = metaInfo.title || (effectiveFromCamera ? 'Captura Cámara' : 'UF Local');
     const [fileHash, thumbMeta, resolvedGeo, binaryForensics] = await Promise.all([
       computeFileHash(file).catch(() => null),
       createCompactThumbnailDataUrl(file, title),
-      resolveGeoWithTimeout(file),
+      resolveGeoWithTimeout(file, effectiveFromCamera),
       inspectFileBinaryForensics(file).catch(() => null)
     ]);
     if (!thumbMeta?.decodedOk) {
@@ -3331,25 +3377,82 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const capturedTimestampMs = Number.isFinite(parsedExifTs) ? parsedExifTs : (file.lastModified || Date.now());
 
     const dupCheck = classifyDuplicateOrBurst(
-      { fileHash, perceptualHash, ownerId: 'local', capturedAt },
-      baseCatalog
+      { fileHash, perceptualHash, ownerId: ownNodeId || 'local', capturedAt },
+      baseCatalog,
+      { ownNodeId }
     );
+
+    if (dupCheck.kind === 'external_copy_conflict' && dupCheck.match) {
+      externalConflictCount++;
+      lastMatchedExistingId = dupCheck.match.id;
+      return;
+    }
 
     if (dupCheck.kind === 'identical_copy' && dupCheck.match) {
       const match = dupCheck.match;
       const locs = new Set([...(match.sourceMetadata?.sourceLocations || []), file.name]);
       match.sourceMetadata = { ...(match.sourceMetadata || {}), sourceLocations: Array.from(locs) };
+      if (!match.isUserUpload && ownNodeId && (match.nodeId === ownNodeId || match.ownerId === ownNodeId)) {
+        match.isUserUpload = true;
+        savedCpIds.add(match.id);
+        persistSavedCpIds(savedCpIds);
+      }
       await saveVaultItem(match);
       identicalCount++;
+      lastMatchedExistingId = match.id;
       return;
     }
 
     if (dupCheck.kind === 'recompressed_derivative' && dupCheck.match) {
       const match = dupCheck.match;
+      const promo = shouldPromotePhotoQuality(match, {
+        width: thumbMeta.technicalBreakdown?.width,
+        height: thumbMeta.technicalBreakdown?.height,
+        tecnica: thumbMeta.tecnica,
+        hasExifGps: cleanResolvedGeo?.macro?.source === 'exif_imagen',
+        isWhatsApp: isWaOrDownloaded
+      });
+      if (promo.promote && match.isUserUpload) {
+        const prevName = match.sourceMetadata?.originalFilename || match.title || '';
+        const derivs = new Set([...(match.sourceMetadata?.derivatives || []), ...(prevName ? [prevName] : [])]);
+        match.thumbnailUrl = thumbMeta.dataUrl;
+        match.mediaUrl = thumbMeta.dataUrl;
+        match.aspect = thumbMeta.aspect;
+        match.baseW = thumbMeta.baseW;
+        match.baseH = thumbMeta.baseH;
+        match.technicalBreakdown = thumbMeta.technicalBreakdown;
+        match.compositionMetrics = thumbMeta.compositionMetrics;
+        match.dimensions = { ...(match.dimensions || {}), tecnica: Math.max(Number(match.dimensions?.tecnica || 0), Number(thumbMeta.tecnica || 0)) };
+        if (cleanResolvedGeo?.macro?.source === 'exif_imagen') {
+          match.geografia = cleanResolvedGeo;
+        }
+        if (fileHash) match.fileHash = fileHash;
+        if (perceptualHash) match.perceptualHash = perceptualHash;
+        match.sourceSignature = sourceSignature;
+        match.sourceMetadata = {
+          ...(match.sourceMetadata || {}),
+          originalFilename: metaInfo.originalFilename,
+          sourceChannel: effectiveFromCamera ? 'camera' : metaInfo.sourceChannel,
+          fromCamera: effectiveFromCamera,
+          isPostInstallCapture: effectiveFromCamera,
+          derivatives: Array.from(derivs),
+          promotedFromQualityReason: promo.reason,
+          promotedAt: new Date().toISOString(),
+          publishedToUfiAt: null,
+          publishedUfiMetaVersion: 0
+        };
+        await saveVaultItem(match);
+        backupOriginalFileToDriveInBackground(match, file).catch(() => {});
+        backupOriginalToLocalContinuityInBackground(match, file).catch(() => {});
+        promotedQualityCount++;
+        lastMatchedExistingId = match.id;
+        return;
+      }
       const derivs = new Set([...(match.sourceMetadata?.derivatives || []), file.name]);
       match.sourceMetadata = { ...(match.sourceMetadata || {}), derivatives: Array.from(derivs) };
       await saveVaultItem(match);
       derivativeCount++;
+      lastMatchedExistingId = match.id;
       return;
     }
 
@@ -3386,7 +3489,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       }
     });
 
-    if (fromCamera && !rawTags.some((r) => r.termino === 'camara')) {
+    if (effectiveFromCamera && !rawTags.some((r) => r.termino === 'camara')) {
       rawTags.push({ termino: 'camara', peso: 0.7 });
     }
     if (pendingEventParticipation?.tags?.length) {
@@ -3414,9 +3517,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const sourceMetadata = {
       originalFilename: metaInfo.originalFilename,
       namingPattern: metaInfo.namingPattern,
-      sourceChannel: fromCamera ? 'camera' : metaInfo.sourceChannel,
-      fromCamera: Boolean(fromCamera),
-      isPostInstallCapture: Boolean(fromCamera),
+      sourceChannel: effectiveFromCamera ? 'camera' : metaInfo.sourceChannel,
+      fromCamera: effectiveFromCamera,
+      isPostInstallCapture: effectiveFromCamera,
       fileExt: binaryForensics?.fileExt || '',
       hasCameraExif: Boolean(binaryForensics?.hasCameraExif),
       cameraMake: binaryForensics?.cameraMake || '',
@@ -3554,7 +3657,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
 
   if (vaultClearEpoch !== myEpoch) return;
   const failedCount = batchRes.failed + snap.unreadableCount;
-  if (addedCount > 0) {
+  if (addedCount > 0 || promotedQualityCount > 0) {
     touchAccountActivity('upload');
     reconcileCollectionsAndGuides();
   }
@@ -3562,10 +3665,11 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   refreshCanvas();
   syncAccountLifecycleToUi();
   enqueuePendingAiGallery();
-  if (addedCount > 0) {
+  if (addedCount > 0 || promotedQualityCount > 0) {
     scheduleContinuitySync();
   }
-  const focusTarget = findTileNearCenter(baseCatalog[0]?.id) || tiledDeskItems[0];
+  const preferredFocusId = addedCount > 0 ? baseCatalog[0]?.id : (lastMatchedExistingId || baseCatalog[0]?.id);
+  const focusTarget = findTileNearCenter(preferredFocusId) || tiledDeskItems[0];
   if (focusTarget) canvas.focusOn(focusTarget);
   saveSessionNow();
   const totalUserCount = baseCatalog.filter(
@@ -3577,19 +3681,42 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
     pendingEventParticipation = null;
-  } else if (addedCount === 0 && (skippedUnreadableCount > 0 || failedCount > 0) && identicalCount === 0 && derivativeCount === 0) {
+  } else if (addedCount === 0 && promotedQualityCount > 0 && externalConflictCount === 0 && identicalCount === 0 && derivativeCount === 0) {
+    showToast(
+      promotedQualityCount === 1
+        ? 'Foto existente mejorada con tu versión original (mayor calidad / GPS, sin duplicar)'
+        : `${promotedQualityCount} foto(s) existentes mejoradas con versión original (sin duplicar)`
+    );
+  } else if (addedCount === 0 && externalConflictCount > 0 && identicalCount === 0 && derivativeCount === 0 && promotedQualityCount === 0) {
+    showToast(
+      externalConflictCount === 1
+        ? 'Esta fotografía ya fue registrada previamente en el UFI; prevalece el primer registro'
+        : `${externalConflictCount} foto(s) omitidas: ya estaban registradas en el UFI`
+    );
+  } else if (addedCount === 0 && (skippedUnreadableCount > 0 || failedCount > 0) && identicalCount === 0 && derivativeCount === 0 && externalConflictCount === 0 && promotedQualityCount === 0) {
     const errBits = [];
     if (skippedUnreadableCount > 0) errBits.push(`${skippedUnreadableCount} ilegible(s)/.HEIC`);
     if (failedCount > 0) errBits.push(`${failedCount} con error`);
     showToast(`No se pudo cargar el lote (${errBits.join(', ')})`);
-  } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0)) {
-    showToast(`Sin duplicados: ${identicalCount} copia(s) idéntica(s) y ${derivativeCount} derivada(s) agrupadas bajo su IDU original`);
+  } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0 || externalConflictCount > 0 || promotedQualityCount > 0)) {
+    const parts = [];
+    if (promotedQualityCount > 0) parts.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
+    if (identicalCount > 0) parts.push(`${identicalCount} copia(s) idéntica(s)`);
+    if (derivativeCount > 0) parts.push(`${derivativeCount} derivada(s)`);
+    if (externalConflictCount > 0) parts.push(`${externalConflictCount} ya en el UFI`);
+    showToast(
+      (newFiles.length === 1 && identicalCount === 1 && parts.length === 1)
+        ? 'Esta foto ya está en tu galería (no se duplicó) · Te la enfocamos aquí'
+        : `Sin duplicados: ${parts.join(' · ')}`
+    );
   } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0 && failedCount === 0) {
     showToast(`1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias${needsContinuityPermNote}`);
   } else {
     const extras = [];
+    if (promotedQualityCount > 0) extras.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
     if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
     if (derivativeCount > 0) extras.push(`${derivativeCount} derivada(s) agrupadas`);
+    if (externalConflictCount > 0) extras.push(`${externalConflictCount} ya registradas en el UFI`);
     if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
     if (snap.ignoredNonImageCount > 0) extras.push(`${snap.ignoredNonImageCount} no-imagen omitida(s)`);
     if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
