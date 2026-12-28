@@ -123,7 +123,8 @@ import {
 import { buildAtomicTaxonomySummary, filterAiHubAdItems, isSvgPlaceholderThumbnail } from '../services/aiVision.js';
 import {
   buildCollectionActionConfirmation,
-  buildIndividualLicenseConfirmation
+  buildIndividualLicenseConfirmation,
+  buildClearGalleryConfirmation
 } from '../domain/purchaseConfirmation.js';
 import { paymentService } from '../services/payments.js';
 import {
@@ -732,6 +733,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'notif') this.renderNotifOverlay();
     else if (this.activeOverlay === 'notifCenter') this.renderNotificationsCenterOverlay();
     else if (this.activeOverlay === 'account') this.renderAccountOverlay();
+    else if (this.activeOverlay === 'confirmClearGallery') this.renderClearGalleryConfirmOverlay();
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
     else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
@@ -2290,14 +2292,100 @@ export class ModalManager {
     });
   }
 
+  requestClearUserGallery() {
+    if ((this.state.userUploadCount || 0) <= 0) {
+      this.onResetFilters?.();
+      this.close();
+      return;
+    }
+    this.open('confirmClearGallery');
+  }
+
+  renderClearGalleryConfirmOverlay() {
+    const spec = buildClearGalleryConfirmation({ photoCount: this.state.userUploadCount || 0 });
+    if (!spec) {
+      this.onResetFilters?.();
+      this.close();
+      return;
+    }
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="jp-detail-card" style="border:1px solid #F2B8B5;background:#FFFFFF;">
+        <div class="auth-badge" style="background:#FCE8E6;color:#B3261E;display:inline-flex;align-items:center;gap:6px;">
+          ${this.ic('alert', { size: 15, color: '#B3261E' })}
+          <span>Confirmación de borrado</span>
+        </div>
+        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(spec.title)}</div>
+
+        <div class="jp-section" style="background:#FEF2F2;border:1px solid #FECACA;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:0.78rem;color:#1F2937;line-height:1.45;">${this.escAttr(spec.summaryLine)}</div>
+          <div style="font-size:0.73rem;color:#7F1D1D;line-height:1.42;">${this.escAttr(spec.warningLine)}</div>
+        </div>
+
+        <button type="button" class="sub-fn-btn tonal-md" id="clear-gal-backup-btn" style="width:100%;justify-content:center;">
+          Exportar copia de seguridad antes
+        </button>
+
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.74rem;color:#1F2937;cursor:pointer;padding:6px 2px;">
+          <input type="checkbox" id="clear-gal-chk" style="margin-top:2px;" />
+          <span>${this.escAttr(spec.checkboxLabel)}</span>
+        </label>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+          <button type="button" class="sub-fn-btn" id="clear-gal-cancel" style="flex:1;justify-content:center;">${this.escAttr(spec.cancelLabel)}</button>
+          <button type="button" class="sub-fn-btn" id="clear-gal-exec" disabled style="flex:1.25;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;opacity:0.45;cursor:not-allowed;">${this.escAttr(spec.confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    const chk = document.getElementById('clear-gal-chk');
+    const execBtn = document.getElementById('clear-gal-exec');
+    chk?.addEventListener('change', (e) => {
+      e.stopPropagation();
+      const ready = Boolean(chk.checked);
+      if (execBtn) {
+        execBtn.disabled = !ready;
+        execBtn.style.opacity = ready ? '1' : '0.45';
+        execBtn.style.cursor = ready ? 'pointer' : 'not-allowed';
+      }
+    });
+
+    document.getElementById('clear-gal-backup-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.state.consent?.accepted) {
+        this.open('auth');
+        return;
+      }
+      const acc = evaluateFeatureAccess(this.userProfile, 'exportVault');
+      if (!acc.allowed) {
+        this.openProfileUpgrade(acc.minProfile, acc.label);
+        return;
+      }
+      this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
+    });
+
+    document.getElementById('clear-gal-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.open('account');
+    });
+
+    document.getElementById('clear-gal-exec')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!chk?.checked) return;
+      this.onClearUserBatch?.();
+      this.close();
+    });
+  }
+
   renderAccountOverlay() {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
 
-    const gpCount = this.state.gpCount || 0;
-    const gpOwnCount = Number(this.state.gpOwnCount ?? gpCount);
-    const gpDemoCount = Number(this.state.gpDemoCount ?? 0);
-    const gpBreakdown = gpDemoCount > 0 ? ` (${gpOwnCount} propias · ${gpDemoCount} demo)` : '';
+    const userCount = Number(this.state.userUploadCount || 0);
+    const gpCount = Number(this.state.gpCount || 0);
     const usedBytes = Number(this.state.storageUsedBytes) || 0;
     const quotaBytes = Number(this.state.storageQuotaBytes) || 2 * 1024 * 1024 * 1024;
     const pctRaw = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
@@ -2306,81 +2394,103 @@ export class ModalManager {
     const usageDetail = `${fmtSize(usedBytes)} de ${fmtSize(quotaBytes)}`;
     const planText = PROFILE_LABELS[this.userProfile] || 'JoubiPick Inicial (PI)';
 
+    let ppBalance = Number(this.payState?.account?.ppBalanceUsd);
+    let withdrawableUsd = Number(this.payState?.account?.withdrawableUsd);
+    if (!Number.isFinite(ppBalance) || !Number.isFinite(withdrawableUsd)) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('joubipick_commercial_ledger_v1') || 'null');
+        if (!Number.isFinite(ppBalance)) ppBalance = Number(saved?.balanceJpk || 0);
+        if (!Number.isFinite(withdrawableUsd)) withdrawableUsd = Number(saved?.withdrawableJpk || 0);
+      } catch {
+        if (!Number.isFinite(ppBalance)) ppBalance = 0;
+        if (!Number.isFinite(withdrawableUsd)) withdrawableUsd = 0;
+      }
+    }
+
     const greetingText = this.userProfile === 'PI'
       ? 'Hola, Bienvenido'
       : `Hola, ${this.escAttr(this.getProfileDisplayName())}`;
+    const heroBtnLabel = this.userProfile === 'PI'
+      ? 'Subir a PE'
+      : (this.userProfile === 'PE' ? 'Subir a PP' : 'Ver beneficios');
 
     stack.innerHTML = `
-      <div class="g1-greeting" style="display:flex;align-items:center;justify-content:center;gap:8px;">
-        <span>${greetingText}</span>
-        ${this.userProfile !== 'PI' ? '<button type="button" class="g1-link-btn" id="g1-edit-name-btn" style="font-size:0.72rem;">Editar</button>' : ''}
-      </div>
+      <div class="g1-account-shell">
+        <div class="g1-greeting" style="display:flex;align-items:center;justify-content:center;gap:8px;">
+          <span>${greetingText}</span>
+          ${this.userProfile !== 'PI' ? '<button type="button" class="g1-link-btn" id="g1-edit-name-btn" style="font-size:0.72rem;">Editar</button>' : ''}
+        </div>
 
-      <div class="g1-hero-card">
-        <div class="g1-hero-top">
-          <div>
-            <div class="g1-hero-label">Nivel actual</div>
-            <div class="g1-hero-title">${planText.replace('Plus', '<span class="accent-plus">Plus</span>')}</div>
+        <div class="g1-hero-card">
+          <div class="g1-hero-top">
+            <div>
+              <div class="g1-hero-label">Nivel actual</div>
+              <div class="g1-hero-title">${planText.replace('Plus', '<span class="accent-plus">Plus</span>')}</div>
+            </div>
+            <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">${heroBtnLabel}</button>
           </div>
-          <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">Actualizar</button>
-        </div>
-        <div class="g1-hero-sub">
-          ${this.userProfile === 'PI' ? 'Puedes subir fotos y explorar el mapa' : 'Perfil verificado activo'} · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
-        </div>
-        ${this.userProfile === 'PI' ? `
-          <div style="margin-top:8px;padding:7px 9px;background:#E8F0FE;color:#041E49;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;">
-            <span>Verifica tu perfil a <strong>PE</strong> para retirar ganancias, exportar respaldo y patrocinar concursos.</span>
-            <button type="button" class="vault-mini-btn" id="g1-verify-pe-btn">Pasar a PE</button>
+          <div class="g1-hero-sub">
+            ${this.userProfile === 'PI'
+              ? 'Puedes subir fotos y explorar el mapa'
+              : (this.userProfile === 'PE'
+                ? 'Perfil verificado · PP Profesional añade colecciones comerciales, certificados y valla.'
+                : 'Perfil profesional verificado activo')} · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
           </div>
-        ` : (this.userProfile === 'PE' ? `
-          <div style="margin-top:8px;padding:7px 9px;background:#F3E8FF;color:#4C1D95;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;">
-            <span>¿Eres fotógrafo profesional o patrocinante? Accede a <strong>PP Profesional</strong>.</span>
-            <button type="button" class="vault-mini-btn" id="g1-verify-pp-btn">Ver PP</button>
+        </div>
+
+        <div class="g1-section-title">Administra tu cuenta y almacenamiento</div>
+
+        <div class="g1-cards-grid">
+          <div class="g1-mini-card">
+            <div class="g1-mini-title">Mis fotos</div>
+            <div class="g1-ring">${userCount}</div>
+            <div class="g1-mini-sub">Galería y cámara</div>
+            <button type="button" class="g1-link-btn" id="g1-view-vault">Abrir</button>
           </div>
-        ` : '')}
+
+          <div class="g1-mini-card">
+            <div class="g1-mini-title">Saldo y Pagos</div>
+            <div class="g1-mini-metric" style="font-size:1.02rem;padding:8px 0;">$${ppBalance.toFixed(2)} PP</div>
+            <div class="g1-mini-sub">${withdrawableUsd > 0 ? `$${withdrawableUsd.toFixed(2)} retirable` : 'Recargar · Escrow · Retirar'}</div>
+            <button type="button" class="g1-link-btn" id="g1-open-payments">Abrir pagos</button>
+          </div>
+
+          <div class="g1-mini-card">
+            <div class="g1-mini-title">Copia de seguridad</div>
+            <div class="g1-mini-metric" style="font-size:0.9rem;padding:8px 0;color:${this.state.consent?.accepted ? '#137333' : '#B06000'};">${this.state.consent?.accepted ? 'Activa' : 'Pendiente'}</div>
+            <div class="g1-mini-sub">${userCount} fotos tuyas</div>
+            <button type="button" class="g1-link-btn" id="g1-backup-btn">Guardar / Exportar</button>
+          </div>
+
+          <div class="g1-mini-card">
+            <div class="g1-mini-title">Espacio usado</div>
+            <div class="g1-ring">${pct}%</div>
+            <div class="g1-mini-sub">${usageDetail}</div>
+            <button type="button" class="g1-link-btn" id="g1-view-gp">Ver mi galería</button>
+          </div>
+        </div>
+
+        <details class="jp-tech-details" style="width:100%;margin-top:2px;">
+          <summary>Detalles de cuenta y mantenimiento</summary>
+          <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:8px;">
+            <div>${gpCount} foto${gpCount === 1 ? '' : 's'} en tu galería · ${usageDetail}</div>
+            <div>Saldo PP: <strong>$${ppBalance.toFixed(2)}</strong> · Retirable: <strong>$${withdrawableUsd.toFixed(2)}</strong></div>
+            ${userCount > 0 ? `
+              <button type="button" class="sub-fn-btn" id="g1-clear-gallery-btn" style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:600;">
+                Borrar galería completa…
+              </button>
+            ` : `
+              <button type="button" class="sub-fn-btn" id="g1-reset-filters-btn" style="width:100%;justify-content:center;">
+                Restablecer filtros de vista
+              </button>
+            `}
+          </div>
+        </details>
       </div>
-
-      <div class="g1-section-title">Administra tu selección y almacenamiento</div>
-
-      <div class="g1-cards-grid">
-        <div class="g1-mini-card">
-          <div class="g1-mini-title">Mis fotos</div>
-          <div class="g1-ring">${this.state.userUploadCount || 0}</div>
-          <div class="g1-mini-sub">Galería y cámara</div>
-          <button type="button" class="g1-link-btn" id="g1-view-vault">Abrir</button>
-        </div>
-
-        <div class="g1-mini-card">
-          <div class="g1-mini-title">Espacio usado</div>
-          <div class="g1-ring">${pct}%</div>
-          <div class="g1-mini-sub">${usageDetail}</div>
-          <button type="button" class="g1-link-btn" id="g1-view-gp">Ver fotos</button>
-        </div>
-
-        <div class="g1-mini-card">
-          <div class="g1-mini-title">Copia de seguridad</div>
-          <div class="g1-mini-metric" style="font-size:0.84rem;">${this.state.consent?.accepted ? 'Activa' : 'Pendiente'}</div>
-          <div class="g1-mini-sub">${this.state.userUploadCount || 0} fotos tuyas</div>
-          <button type="button" class="g1-link-btn" id="g1-backup-btn">Guardar / Exportar</button>
-        </div>
-
-        <div class="g1-mini-card">
-          <div class="g1-mini-title">Fotos de ejemplo</div>
-          <div class="g1-mini-metric">${this.state.userUploadCount > 0 ? `${this.state.userUploadCount} propias` : `${this.state.activeUniqueCount || this.state.activeItems.length} demo`}</div>
-          <div class="g1-mini-sub">${this.state.userUploadCount > 0 ? 'Tus fotos activas' : 'Fotos guía'}</div>
-          <button type="button" class="g1-link-btn" id="g1-clean-btn">${this.state.userUploadCount > 0 ? 'Limpiar lote' : 'Restablecer'}</button>
-        </div>
-      </div>
-      <details class="jp-tech-details" style="margin-top:8px;">
-        <summary>Ver detalles de cuenta (GP / CP / JPK)</summary>
-        <div class="jp-tech-details-body">
-          <div>Galería personal (GP / CP): <strong>${gpCount} UF</strong>${gpBreakdown}</div>
-          <div>Uso exacto: ${usageDetail} · Saldo JPK activo en Módulo Comercial.</div>
-        </div>
-      </details>
     `;
 
     this.floatingLayer.appendChild(stack);
+    stack.querySelector('.g1-account-shell')?.addEventListener('click', (e) => e.stopPropagation());
 
     document.getElementById('g1-edit-name-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2392,15 +2502,11 @@ export class ModalManager {
     });
     document.getElementById('g1-upgrade-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Mejora de plan desde tu cuenta');
-    });
-    document.getElementById('g1-verify-pe-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.openProfileUpgrade('PE', 'Verifica tu perfil para retirar ganancias, exportar respaldo y crear convocatorias');
-    });
-    document.getElementById('g1-verify-pp-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.openProfileUpgrade('PP', 'Accede a certificados IDU, gestión de Valla Comercial y herramientas profesionales');
+      if (this.userProfile === 'PP') {
+        this.open('menu', 'mercado');
+      } else {
+        this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Mejora de plan desde tu cuenta');
+      }
     });
     document.getElementById('g1-benefits-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2409,6 +2515,11 @@ export class ModalManager {
     document.getElementById('g1-view-vault')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open('vault');
+    });
+    document.getElementById('g1-open-payments')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.commercialTab = 'topup';
+      this.open('commercial');
     });
     document.getElementById('g1-view-gp')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2428,13 +2539,13 @@ export class ModalManager {
       }
       this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
     });
-    document.getElementById('g1-clean-btn')?.addEventListener('click', (e) => {
+    document.getElementById('g1-clear-gallery-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.state.userUploadCount > 0) {
-        this.onClearUserBatch?.();
-      } else {
-        this.onResetFilters?.();
-      }
+      this.requestClearUserGallery();
+    });
+    document.getElementById('g1-reset-filters-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onResetFilters?.();
       this.close();
     });
   }
@@ -3022,8 +3133,7 @@ export class ModalManager {
             clearBtn.innerHTML = '<span>Limpiar mis fotos de prueba (volver a demo)</span><span style="color:var(--md-primary);font-weight:700;">›</span>';
             clearBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              this.onClearUserBatch?.();
-              this.close();
+              this.requestClearUserGallery();
             });
             body.appendChild(clearBtn);
           }
@@ -3100,8 +3210,7 @@ export class ModalManager {
               } else if (fn.act === 'exportVault') {
                 this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
               } else if (fn.act === 'clearBatch') {
-                this.onClearUserBatch?.();
-                this.close();
+                this.requestClearUserGallery();
               } else if (fn.act === 'reset') {
                 this.onResetFilters?.();
                 this.close();
@@ -4640,11 +4749,11 @@ export class ModalManager {
               Sube tus fotos, analízalas con IA, explora el mosaico, el Atlas y <code>pick</code>, y compra licencias.
             </div>
             <div style="padding:7px 8px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;">
-              <strong>PE · Especial verificado</strong> (${minUfPE} UF aprobadas + ${refsPE} invitados activos con ≥ ${refMinUf} UF c/u)<br />
+              <strong>PE · Especial verificado</strong> (${refsPE === 0 ? `${minUfPE} UF aprobadas · requisito de invitados pausado en etapa piloto` : `${minUfPE} UF aprobadas + ${refsPE} invitados activos con ≥ ${refMinUf} UF c/u`})<br />
               Retira ganancias desde ${withdrawMin} USDT/USDC, exporta tu respaldo local, comparte galerías y crea o patrocina concursos y misiones.
             </div>
             <div style="padding:7px 8px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;">
-              <strong>PP · Profesional / Patrocinante</strong> (${minUfPP} UF aprobadas; si subes directo desde PI también aplica el requisito de ${refsPE} invitados activos)<br />
+              <strong>PP · Profesional / Patrocinante</strong> (${refsPE === 0 ? `${minUfPP} UF aprobadas · requisito de invitados pausado en etapa piloto` : `${minUfPP} UF aprobadas; si subes directo desde PI también aplica el requisito de ${refsPE} invitados activos`})<br />
               Emite certificados de autenticidad, gestiona colecciones comerciales, vallas patrocinadas y federación con el índice global.
             </div>
           </div>
@@ -4653,7 +4762,7 @@ export class ModalManager {
         <div class="jp-section">
           <div class="jp-section-title">Cómo sumar invitados activos</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);margin-bottom:8px;">
-            Comparte tu enlace personal <code>#ref=</code>. Cada persona que entre por primera vez desde tu enlace cuenta como invitado activo cuando publica al menos <strong>${refMinUf} fotos válidas</strong> desde su propio dispositivo.
+            ${refsPE === 0 ? '<strong>Etapa piloto:</strong> invitar contactos no bloquea tu ascenso temporalmente, pero tus enlaces <code>#ref=</code> siguen registrando cada invitado activo (≥ ' + refMinUf + ' fotos válidas) para el futuro.' : 'Comparte tu enlace personal <code>#ref=</code>. Cada persona que entre por primera vez desde tu enlace cuenta como invitado activo cuando publica al menos <strong>' + refMinUf + ' fotos válidas</strong> desde su propio dispositivo.'}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="sub-fn-btn primary-md" id="guide-share-ref-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 13 })}<span>Compartir mi enlace</span></button>
@@ -4849,7 +4958,7 @@ export class ModalManager {
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             <div>• Unidad de cuenta: <code>1 JPK = 1 USDT = 1 USDC</code>. Toda compra u oferta exige <strong>confirmación en 2 pasos</strong>.</div>
             <div>• Piso protegido por singularidad: <strong>${floorMin}%–${floorMax}%</strong>. Retiros disponibles desde <strong>${withdrawMin} USDT/USDC</strong> en perfil verificado.</div>
-            <div>• <strong>Ascensos e invitaciones:</strong> subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>${refsPE} invitados activos</strong> (≥ ${refMinUf} UF válidas c/u); subir a <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> (y los mismos ${refsPE} invitados si se accede directo desde PI). Se prohíben autorreferidos y copias duplicadas.</div>
+            <div>• <strong>Ascensos e invitaciones:</strong> ${refsPE === 0 ? `subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> válidas (requisito de invitados activos pausado temporalmente en etapa piloto). Se prohíben autorreferidos y copias duplicadas.` : `subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>${refsPE} invitados activos</strong> (≥ ${refMinUf} UF válidas c/u); subir a <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> (y los mismos ${refsPE} invitados si se accede directo desde PI). Se prohíben autorreferidos y copias duplicadas.`}</div>
           </div>
         </div>
 
@@ -5191,11 +5300,11 @@ export class ModalManager {
                   <a href="${this.escAttr(netMeta.explorerAddrBase + treasuryAddr)}" target="_blank" rel="noopener" class="vault-mini-btn secondary" style="font-size:0.67rem;text-decoration:none;">Ver en explorador</a>
                 </div>
               ` : `
-                <div style="color:#78350F;"><strong>Tesorería pendiente de activar en Cloudflare</strong> (<code>TREASURY_EVM_ADDRESS</code>). Puedes registrar tu <code>txHash</code> y quedará en revisión manual del propietario.</div>
+                <div style="color:#78350F;">Recargas automáticas en activación. Si ya transferiste, pega tu comprobante (<code>txHash</code>) para validación del propietario.</div>
               `}
             </div>
             <input id="pay-topup-amount" type="number" min="${minTopUp}" step="0.01" class="auth-key-input" placeholder="Monto en USD/USDT (mín. ${minTopUp})" value="${this.escAttr(this.payForm.amountUsd)}" />
-            <input id="pay-topup-txhash" type="text" class="auth-key-input" placeholder="Pega tu txHash (0x...) o enlace PolygonScan/BscScan" value="${this.escAttr(this.payForm.txHash)}" />
+            <input id="pay-topup-txhash" type="text" class="auth-key-input" placeholder="txHash (0x...) o enlace de explorador" value="${this.escAttr(this.payForm.txHash)}" />
             <button type="button" class="sub-fn-btn primary-md" id="pay-verify-deposit-btn" style="justify-content:center;">Verificar pago</button>
             <div style="font-size:0.67rem;color:var(--md-text-secondary);">Verificación automática on-chain sin comisión ($0). 1 JPK = 1 USDT = 1 USDC. Sin transferencias P2P libres.</div>
             ${deposits.length > 0 ? `
@@ -5972,6 +6081,7 @@ export class ModalManager {
             <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.ufMet ? '#137333' : '#0B57D0'};"></div>
           </div>
           <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.ufMet ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
+          ${initElig.requiredReferralsCount === 0 ? `<div style="margin-top:6px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:6px 8px;">Etapa piloto: requisito de invitados pausado temporalmente (solo aplica el mínimo de fotos aprobadas).</div>` : ''}
         </div>
 
         <div class="jp-section" id="up-referrals-section" style="display:${initElig.requiredReferralsCount > 0 ? 'block' : 'none'};">

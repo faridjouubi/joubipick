@@ -97,3 +97,19 @@ export function buildIndividualLicenseConfirmation({ item, licenseType, priceUsd
     tone: 'purchase'
   };
 }
+
+export function buildClearGalleryConfirmation({ photoCount = 0 } = {}) {
+  const n = Math.floor(Number(photoCount) || 0);
+  if (n <= 0) return null;
+  const plural = n === 1 ? '' : 's';
+  return {
+    kind: 'clear_gallery',
+    photoCount: n,
+    title: '¿Borrar toda tu galería local?',
+    summaryLine: `Se eliminarán definitivamente tus ${n} foto${plural} propia${plural} guardada${plural} en este dispositivo y volverás a las fotos de ejemplo.`,
+    warningLine: 'Esta acción es irreversible. Tu saldo PP y tus ganancias no se pierden, pero te recomendamos exportar una copia de seguridad antes.',
+    checkboxLabel: `Confirmo que deseo borrar definitivamente mis ${n} foto${plural} local${n === 1 ? '' : 'es'}.`,
+    confirmLabel: `Sí, borrar galería (${n})`,
+    cancelLabel: 'Cancelar'
+  };
+}

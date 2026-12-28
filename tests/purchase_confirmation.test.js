@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCollectionActionConfirmation,
-  buildIndividualLicenseConfirmation
+  buildIndividualLicenseConfirmation,
+  buildClearGalleryConfirmation
 } from '../src/domain/purchaseConfirmation.js';
 
 test('buildCollectionActionConfirmation genera advertencias completas para buy, accept y ofertas', () => {
@@ -63,4 +64,24 @@ test('buildIndividualLicenseConfirmation formatea montos regulares y micro-licen
   assert.match(contemp.rightsLine, /0\.5 %/);
 
   assert.equal(buildIndividualLicenseConfirmation({ item, licenseType: 'invalida', priceUsd: 1 }), null);
+});
+
+test('buildClearGalleryConfirmation exige reconfirmación explícita y maneja plurales/cero', () => {
+  assert.equal(buildClearGalleryConfirmation({ photoCount: 0 }), null);
+  assert.equal(buildClearGalleryConfirmation({ photoCount: -3 }), null);
+
+  const one = buildClearGalleryConfirmation({ photoCount: 1 });
+  assert.equal(one.kind, 'clear_gallery');
+  assert.equal(one.photoCount, 1);
+  assert.match(one.summaryLine, /1 foto propia guardada/);
+  assert.match(one.checkboxLabel, /1 foto local\./);
+  assert.equal(one.confirmLabel, 'Sí, borrar galería (1)');
+
+  const many = buildClearGalleryConfirmation({ photoCount: 61 });
+  assert.equal(many.photoCount, 61);
+  assert.match(many.summaryLine, /61 fotos propias guardadas/);
+  assert.match(many.checkboxLabel, /61 fotos locales\./);
+  assert.match(many.warningLine, /irreversible/i);
+  assert.equal(many.confirmLabel, 'Sí, borrar galería (61)');
+  assert.equal(many.cancelLabel, 'Cancelar');
 });

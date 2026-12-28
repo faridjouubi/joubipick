@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v50",
-  "apkVersionCode": 15,
-  "apkVersionName": "1.14",
+  "pwaVersion": "v51",
+  "apkVersionCode": 16,
+  "apkVersionName": "1.15",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Pagos Fase 4 (Opción A desacoplada): recarga PP USDT/USDC (Polygon y BEP-20), escrow solo para premios en dinero y retiros.",
+  "notes": "Rediseño Mi Cuenta 2x2 con contraste sólido, reconfirmación segura de borrado de galería, pulido Pagos y textos piloto sin referidos.",
   "releasedAt": "2026-12-27"
 }
