@@ -8,8 +8,10 @@ import {
   clampCarouselIndex,
   stepCarouselIndex,
   formatContestPrizeSummary,
-  evaluateContestCloseAction
+  evaluateContestCloseAction,
+  filterItemsForContestMosaic
 } from '../src/domain/contestPolicy.js';
+import { evaluateSearchCollectionSuggestion } from '../src/domain/collectionSuggestion.js';
 import { loadAllCatalogEvents, buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
 import { buildContestComparativeRanking } from '../src/services/billboardEngine.js';
 import { normalizeAtlasEventRecord } from '../src/domain/atlasPolicy.js';
@@ -238,4 +240,25 @@ test('atlasPolicy y signedFicha v52: conservan metadatos de convocatoria y event
   assert.equal(ficha.sourceMetadata?.eventId, 'cmp_norm_1');
   assert.equal(ficha.geografia?.geoExact, null);
   assert.equal(ficha.reservedData?.geoExact, null);
+});
+
+test('filterItemsForContestMosaic v53: prioriza participantes directos, acepta plural/singular y evita falso positivo', () => {
+  const contest = { id: 'cmp_huecos', keywords: 'hueco, calle' };
+  const catalog = [
+    { id: 'IDU-direct', title: 'Sin tag exacto', omega: 0.3, tags: [], sourceMetadata: { eventId: 'cmp_huecos' } },
+    { id: 'IDU-plural', title: 'Baches y huecos', omega: 0.8, tags: [{ termino: 'huecos' }] },
+    { id: 'IDU-other', title: 'Oficina', omega: 0.99, tags: [{ termino: 'escritorio' }] }
+  ];
+  const hits = filterItemsForContestMosaic(contest, catalog);
+  assert.deepEqual(hits.map((x) => x.id), ['IDU-direct', 'IDU-plural']);
+
+  const none = filterItemsForContestMosaic({ id: 'cmp_none', keywords: 'volcan' }, catalog);
+  assert.equal(none.length, 0);
+
+  const sug = evaluateSearchCollectionSuggestion({
+    query: 'hueco',
+    matchedItems: none,
+    userProfile: 'PE'
+  });
+  assert.equal(sug, null);
 });

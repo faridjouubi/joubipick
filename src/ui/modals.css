@@ -2680,12 +2680,28 @@ label.jp-guide-final {
   color: #FFFFFF;
 }
 
-/* Carrusel de tarjeta única para Concursos y Eventos (v52 · MD3 sólido sin degradados) */
+/* Carrusel de tarjeta única para Concursos y Eventos (v53 · MD3 sólido sin degradados) */
+.jp-contest-modal {
+  width: 100%;
+  max-width: 430px;
+  padding: 12px;
+  gap: 8px;
+  max-height: calc(100vh - 112px);
+  overflow-y: auto;
+}
+
+.jp-contest-modal > * {
+  flex-shrink: 0;
+}
+
 .jp-contest-filters {
   display: flex;
   flex-wrap: nowrap;
+  flex-shrink: 0;
+  min-height: 30px;
+  align-items: center;
   gap: 5px;
-  margin: 4px 0 8px;
+  margin: 0;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -2698,6 +2714,7 @@ label.jp-guide-final {
 .jp-contest-filter-chip {
   flex: 0 0 auto;
   white-space: nowrap;
+  line-height: 1.2;
   padding: 5px 10px;
   border-radius: 999px;
   font-family: inherit;
@@ -2717,26 +2734,38 @@ label.jp-guide-final {
 
 .jp-contest-carousel {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: stretch;
+  gap: 0;
 }
 
 .jp-contest-nav-btn {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 40px;
-  border-radius: 999px;
-  border: 1px solid var(--md-outline);
-  background: var(--md-surface);
-  color: var(--md-text-primary);
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #DADCE0;
+  background: rgba(255, 255, 255, 0.94);
+  color: #202124;
   font-size: 1.15rem;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
   cursor: pointer;
   padding: 0;
+}
+
+.jp-contest-nav-btn.is-prev {
+  left: 8px;
+}
+
+.jp-contest-nav-btn.is-next {
+  right: 8px;
 }
 
 .jp-contest-nav-btn:disabled {
@@ -2746,11 +2775,12 @@ label.jp-guide-final {
 
 .jp-contest-card {
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   background: var(--md-surface-2);
   border: 1px solid var(--md-outline);
   border-radius: 14px;
-  padding: 9px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -2782,7 +2812,7 @@ label.jp-guide-final {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px 14px;
+  padding: 10px 44px;
   text-align: center;
   color: #FFFFFF;
 }
@@ -2835,19 +2865,51 @@ label.jp-guide-final {
 }
 
 .jp-contest-desc {
-  font-size: 0.71rem;
+  font-size: 0.72rem;
   color: var(--md-text-secondary);
-  line-height: 1.36;
+  line-height: 1.38;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .jp-contest-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.jp-contest-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 46px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  border: 1px solid #DADCE0;
+  background: #FFFFFF;
+  color: #202124;
+  font-family: inherit;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jp-contest-action-btn.is-primary {
+  background: #0B57D0;
+  border-color: #0B57D0;
+  color: #FFFFFF;
+}
+
+.jp-contest-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .jp-contest-cover-preview {

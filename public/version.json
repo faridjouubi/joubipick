@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v52",
-  "apkVersionCode": 17,
-  "apkVersionName": "1.16",
+  "pwaVersion": "v53",
+  "apkVersionCode": 18,
+  "apkVersionName": "1.17",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Rediseño de Concursos y Eventos: carrusel de tarjeta única 1/N con swipe y filtros en 1 fila, imagen gancho <=45 KB con respaldo automático, creación clara para PE, Bases y ranking, participación directa y cierre con liberación de escrow.",
-  "releasedAt": "2026-12-27"
+  "notes": "Concursos y Eventos: filtros siempre visibles, tarjeta más amplia con flechas sobre portada, franja de 4 botones, fix pastilla de colecciones en búsquedas sin resultados y Ver mosaico por convocatoria.",
+  "releasedAt": "2026-12-28"
 }

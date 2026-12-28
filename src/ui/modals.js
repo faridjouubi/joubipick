@@ -220,6 +220,7 @@ export class ModalManager {
     onParticipateContest,
     onNominateOwnUfToContest,
     onContestClosed,
+    onFocusContestInMosaic,
     onShareApp,
     onShareIntroSlides,
     onShareEconomySlides,
@@ -303,6 +304,7 @@ export class ModalManager {
     this.onParticipateContest = onParticipateContest;
     this.onNominateOwnUfToContest = onNominateOwnUfToContest;
     this.onContestClosed = onContestClosed;
+    this.onFocusContestInMosaic = onFocusContestInMosaic;
     this.onShareApp = onShareApp;
     this.onShareIntroSlides = onShareIntroSlides;
     this.onShareEconomySlides = onShareEconomySlides;
@@ -3947,7 +3949,7 @@ export class ModalManager {
 
   renderNotifOverlay() {
     const stack = document.createElement('div');
-    stack.className = 'floating-stack align-right';
+    stack.className = 'floating-stack align-center';
 
     const canManageContests = evaluateFeatureAccess(this.userProfile, 'manageContests').allowed;
     const feed = buildNotificationsAndNewsFeed({
@@ -3973,8 +3975,7 @@ export class ModalManager {
     const winnerShort = currentEv?.winnerNodeId ? formatShortNodeId(currentEv.winnerNodeId) : '';
 
     const card = document.createElement('div');
-    card.className = 'auth-card';
-    card.style.cssText = 'max-width:360px;max-height:calc(100vh - 130px);overflow-y:auto;';
+    card.className = 'auth-card jp-contest-modal';
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Concursos y eventos</span></span></div>
@@ -3996,7 +3997,6 @@ export class ModalManager {
         </div>
       ` : `
         <div class="jp-contest-carousel">
-          ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn" id="cat-prev-card" aria-label="Convocatoria anterior">&lsaquo;</button>` : ''}
           <div class="jp-contest-card" id="cat-swipe-card">
             <div class="jp-contest-top-meta">
               <span style="display:inline-flex;align-items:center;gap:4px;background:${getContestKindAccent(currentEv.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:2px 8px;border-radius:999px;">
@@ -4006,6 +4006,7 @@ export class ModalManager {
             </div>
 
             <div class="jp-contest-cover">
+              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-prev" id="cat-prev-card" aria-label="Convocatoria anterior">&lsaquo;</button>` : ''}
               ${cover.url ? `
                 <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(currentEv.title || 'Convocatoria')}" />
                 ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo del mosaico</span>` : ''}
@@ -4013,14 +4014,15 @@ export class ModalManager {
               ` : `
                 <div class="jp-contest-cover-fallback" style="background:${cover.accent};">
                   ${this.ic('target', { size: 22 })}
-                  <div style="font-size:0.76rem;font-weight:800;line-height:1.25;">${this.escAttr(currentEv.title || 'Convocatoria JoubiPick')}</div>
+                  <div style="font-size:0.78rem;font-weight:800;line-height:1.25;">${this.escAttr(currentEv.title || 'Convocatoria JoubiPick')}</div>
                   ${isExample ? `<div style="font-size:0.63rem;opacity:0.9;">Ejemplo guía</div>` : ''}
                 </div>
               `}
+              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-next" id="cat-next-card" aria-label="Siguiente convocatoria">&rsaquo;</button>` : ''}
             </div>
 
-            <div style="font-size:0.84rem;font-weight:800;color:var(--md-text-primary);line-height:1.26;">${this.escAttr(currentEv.title)}</div>
-            <div style="font-size:0.67rem;color:var(--md-text-secondary);font-weight:600;">
+            <div style="font-size:0.86rem;font-weight:800;color:var(--md-text-primary);line-height:1.26;">${this.escAttr(currentEv.title)}</div>
+            <div style="font-size:0.68rem;color:var(--md-text-secondary);font-weight:600;">
               ${this.escAttr(currentEv.region || 'Global')} · ${this.escAttr(currentEv.sponsorName || 'Comunidad JoubiPick')}
             </div>
             <div class="jp-contest-prize-line">${this.escAttr(formatContestPrizeSummary(currentEv))}</div>
@@ -4028,17 +4030,24 @@ export class ModalManager {
             <div class="jp-contest-desc">${this.escAttr(currentEv.description || '')}</div>
 
             <div class="jp-contest-actions">
-              <button type="button" class="vault-mini-btn secondary" id="cat-open-rules" style="justify-content:center;font-size:0.69rem;">Bases y ranking</button>
-              <button type="button" class="vault-mini-btn primary" id="cat-join-current" style="justify-content:center;font-size:0.69rem;" ${isClosed ? 'disabled' : ''}>
-                <span class="jp-btn-ic">${this.ic('camera', { size: 11 })}<span>${isClosed ? 'Cerrado' : 'Participar'}</span></span>
+              <button type="button" class="jp-contest-action-btn" id="cat-open-rules" title="Bases y ranking">
+                ${this.ic('book', { size: 15 })}
+                <span>Bases</span>
               </button>
-              <button type="button" class="vault-mini-btn secondary" id="cat-mosaic-current" style="justify-content:center;font-size:0.69rem;">Ver mosaico</button>
-              <button type="button" class="vault-mini-btn secondary" id="cat-share-current" style="justify-content:center;font-size:0.69rem;">
-                <span class="jp-btn-ic">${this.ic('share', { size: 11 })}<span>Compartir</span></span>
+              <button type="button" class="jp-contest-action-btn is-primary" id="cat-join-current" ${isClosed ? 'disabled' : ''}>
+                ${this.ic('camera', { size: 15 })}
+                <span>${isClosed ? 'Cerrado' : 'Participar'}</span>
+              </button>
+              <button type="button" class="jp-contest-action-btn" id="cat-mosaic-current" title="Ver mosaico">
+                ${this.ic('image', { size: 15 })}
+                <span>Mosaico</span>
+              </button>
+              <button type="button" class="jp-contest-action-btn" id="cat-share-current" title="Compartir convocatoria">
+                ${this.ic('share', { size: 15 })}
+                <span>Compartir</span>
               </button>
             </div>
           </div>
-          ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn" id="cat-next-card" aria-label="Siguiente convocatoria">&rsaquo;</button>` : ''}
         </div>
       `}
 
@@ -4113,7 +4122,8 @@ export class ModalManager {
       if (!currentEv) return;
       const firstKw = String(currentEv.keywords || '').split(',')[0]?.trim() || currentEv.title;
       this.close();
-      this.onSearchText?.(firstKw);
+      if (this.onFocusContestInMosaic) this.onFocusContestInMosaic(currentEv);
+      else this.onSearchText?.(firstKw);
     });
 
     document.getElementById('cat-join-current')?.addEventListener('click', (e) => {
@@ -4162,7 +4172,7 @@ export class ModalManager {
 
   renderNotificationsCenterOverlay() {
     const stack = document.createElement('div');
-    stack.className = 'floating-stack align-right';
+    stack.className = 'floating-stack align-center';
 
     const feed = buildNotificationsAndNewsFeed({
       profile: this.userProfile,
@@ -6576,8 +6586,9 @@ export class ModalManager {
     document.getElementById('contest-filter-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       recordBillboardClick(slide.id || slide.title || 'concurso');
-      this.onSearchText?.(kwsText);
       this.close();
+      if (this.onFocusContestInMosaic) this.onFocusContestInMosaic(slide);
+      else this.onSearchText?.(kwsText);
     });
     document.getElementById('contest-share-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

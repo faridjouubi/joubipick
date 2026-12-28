@@ -292,3 +292,52 @@ export function evaluateContestCloseAction({
     winnerIdu: cleanWinnerIdu
   };
 }
+
+export function filterItemsForContestMosaic(contest = {}, catalog = []) {
+  const contestId = String(contest?.id || '').trim();
+  const keywords = parseKeywords(contest?.keywords ?? contest?.tags ?? '');
+  const list = Array.isArray(catalog) ? catalog : [];
+  const seen = new Set();
+  const direct = [];
+  const byKeyword = [];
+
+  for (const item of list) {
+    if (!item?.id || seen.has(item.id)) continue;
+    const src = item.sourceMetadata || {};
+    const isDirect = Boolean(contestId && (src.eventId === contestId || item.eventId === contestId));
+    if (isDirect) {
+      seen.add(item.id);
+      direct.push(item);
+      continue;
+    }
+    if (keywords.length === 0) continue;
+    const itemTerms = new Set(
+      (Array.isArray(item.tags) ? item.tags : [])
+        .map((t) => normalizeText(typeof t === 'string' ? t : t?.termino))
+        .filter(Boolean)
+    );
+    for (const tok of parseKeywords(item.title || '')) itemTerms.add(tok);
+    let matched = false;
+    for (const kw of keywords) {
+      for (const term of itemTerms) {
+        if (
+          term === kw ||
+          (kw.length >= 4 && term.startsWith(kw)) ||
+          (term.length >= 4 && kw.startsWith(term))
+        ) {
+          matched = true;
+          break;
+        }
+      }
+      if (matched) break;
+    }
+    if (matched) {
+      seen.add(item.id);
+      byKeyword.push(item);
+    }
+  }
+
+  direct.sort((a, b) => (Number(b.omega) || 0) - (Number(a.omega) || 0));
+  byKeyword.sort((a, b) => (Number(b.omega) || 0) - (Number(a.omega) || 0));
+  return [...direct, ...byKeyword];
+}

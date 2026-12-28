@@ -97,6 +97,7 @@ import {
   parseValidAtlasCoord,
   isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
+import { filterItemsForContestMosaic } from './domain/contestPolicy.js';
 import {
   getCachedQueryTranslation,
   translateQueryUniversal
@@ -392,6 +393,7 @@ let uiComponentsReady = false;
 let collectionBuilderActive = false;
 let collectionSelectedIds = [];
 let focusedCollectionId = null;
+let focusedContestFilter = null;
 let dismissedSuggestionKey = '';
 let currentCollectionSuggestion = null;
 let pendingSuggestedCollectionTitle = '';
@@ -1193,6 +1195,23 @@ function getFilterResult() {
     }
     focusedCollectionId = null;
   }
+  if (focusedContestFilter) {
+    const contestHits = filterItemsForContestMosaic(focusedContestFilter, fullUniverse);
+    if (contestHits.length > 0) {
+      lastMatchedPool = contestHits;
+      return {
+        items: buildDeskGridFromPool(contestHits, fullUniverse),
+        matchedCount: contestHits.length,
+        broadenedLabel: null
+      };
+    }
+    const fallbackPool = getActiveBasePool();
+    return {
+      items: buildDeskGridFromPool(fallbackPool, fullUniverse),
+      matchedCount: 0,
+      broadenedLabel: null
+    };
+  }
   const activePool = getActiveBasePool();
   const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
   const dateActive = isDateFilterActive(dateFilter);
@@ -1572,6 +1591,7 @@ const modals = new ModalManager({
     }
   },
   onSearchText: (query, { silent = false } = {}) => {
+    focusedContestFilter = null;
     const rawInput = String(query || '').trim();
     textQuery = rawInput.toLowerCase();
     if (textQuery) touchAccountActivity('search');
@@ -1622,6 +1642,7 @@ const modals = new ModalManager({
     }
   },
   onSelectGeo: (city) => {
+    focusedContestFilter = null;
     selectedLocation = null;
     selectedGeo = city;
     refreshCanvas();
@@ -1655,6 +1676,7 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
   },
   onApplyTags: (terms) => {
+    focusedContestFilter = null;
     selectedTerms = terms.map((t) => t.toLowerCase());
     if (selectedTerms.length > 0) touchAccountActivity('tag_filter');
     const res = getFilterResult();
@@ -1702,6 +1724,7 @@ const modals = new ModalManager({
     selectedLocation = null;
     onlyMyGallery = false;
     onlyCollectionsMode = false;
+    focusedContestFilter = null;
     dateFilter = { ...DEFAULT_DATE_FILTER };
     sharedCpSpec = null;
     if (window.location.search || /\/(idu|cp)(\/|$)/i.test(window.location.pathname)) {
@@ -2330,6 +2353,29 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
     ensureContestPublishedToUfi(updatedContest, { forceUpdate: true }).catch(() => {});
   },
+  onFocusContestInMosaic: (contest) => {
+    if (!contest) return;
+    focusedCollectionId = null;
+    onlyMyGallery = false;
+    onlyCollectionsMode = false;
+    textQuery = '';
+    selectedTerms = [];
+    selectedGeo = '';
+    selectedLocation = null;
+    focusedContestFilter = normalizeContestSlideForModal(contest);
+    modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
+    const res = getFilterResult();
+    refreshCanvas();
+    syncAtlasFabVisibility();
+    if (res.matchedCount > 0) {
+      canvas.focusOn({ x: 0, y: 0 }, { zoom: 1.35 });
+    }
+    if (res.matchedCount === 0) {
+      showToast(`Aún no hay fotos en "${focusedContestFilter.title}"`);
+    } else {
+      showToast(`${res.matchedCount} UF en "${focusedContestFilter.title}"`);
+    }
+  },
   onShareApp: () => openShareAppModal(),
   onApplyAppUpdate: () => applyAppUpdateAction(),
   onCheckAppUpdate: () => checkForAppUpdate({ trigger: 'manual', silent: false }),
@@ -2866,23 +2912,34 @@ function syncAtlasFabVisibility() {
   }
   if (mosaicViewPillEl) {
     const dateActive = isDateFilterActive(dateFilter);
-    const hasSearchFilter = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0);
+    const contestActive = Boolean(focusedContestFilter);
+    const hasSearchFilter = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0 || contestActive);
     const matchedNow = getFilterResult().matchedCount;
     const zeroSearchMatch = hasSearchFilter && matchedNow === 0;
-    const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive || zeroSearchMatch) && !baseBlocked && !focusedCollectionId;
+    const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive || contestActive || zeroSearchMatch) && !baseBlocked && !focusedCollectionId;
     mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
     mosaicViewPillEl.classList.toggle('is-empty-search', zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery) && !zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode) && !onlyMyGallery && !zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-date', Boolean(dateActive) && !onlyMyGallery && !onlyCollectionsMode && !zeroSearchMatch);
     if (showScopePill && mvpLabelEl) {
+      const shortContest = contestActive
+        ? (String(focusedContestFilter.title || 'Convocatoria').length > 22
+          ? `${String(focusedContestFilter.title || '').slice(0, 21)}…`
+          : String(focusedContestFilter.title || 'Convocatoria'))
+        : '';
       if (zeroSearchMatch) {
-        const rawLabel = String(textQuery || selectedTerms.join(' + ')).trim();
-        const shortLabel = rawLabel.length > 24 ? `${rawLabel.slice(0, 23)}…` : rawLabel;
-        mvpLabelEl.textContent = `Sin coincidencias para "${shortLabel}"`;
+        if (contestActive) {
+          mvpLabelEl.textContent = `Sin fotos aún en "${shortContest}"`;
+        } else {
+          const rawLabel = String(textQuery || selectedTerms.join(' + ')).trim();
+          const shortLabel = rawLabel.length > 24 ? `${rawLabel.slice(0, 23)}…` : rawLabel;
+          mvpLabelEl.textContent = `Sin coincidencias para "${shortLabel}"`;
+        }
         if (mvpResetBtnEl) mvpResetBtnEl.textContent = 'Limpiar';
       } else {
         const parts = [];
+        if (contestActive) parts.push(`"${shortContest}"`);
         if (onlyMyGallery) parts.push('Mi GP');
         else if (onlyCollectionsMode) parts.push('Solo CP/CC');
         if (dateActive) parts.push(formatDateFilterSummary(dateFilter));
@@ -3342,7 +3399,9 @@ function refreshCanvas() {
   const filterRes = getFilterResult();
   const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
-  const matchedItems = Array.isArray(filtered._matchedItems) ? filtered._matchedItems : [];
+  const matchedItems = filterRes.matchedCount > 0 && Array.isArray(filtered._matchedItems)
+    ? filtered._matchedItems
+    : [];
   const userUploadCount = baseCatalog.filter(
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   ).length;
@@ -3410,6 +3469,7 @@ function resetHomeView() {
   dismissedSuggestionKey = '';
   currentCollectionSuggestion = null;
   focusedCollectionId = null;
+  focusedContestFilter = null;
   selectedTerms = [];
   activePonderDimensions = new Set(ALL_PONDER_DIMENSIONS);
   textQuery = '';
@@ -3593,6 +3653,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   selectedTerms = [];
   onlyMyGallery = false;
   onlyCollectionsMode = false;
+  focusedContestFilter = null;
   dateFilter = { ...DEFAULT_DATE_FILTER };
   canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
   refreshCanvas();
@@ -4403,6 +4464,7 @@ async function bootstrap() {
     selectedGeo = '';
     onlyMyGallery = false;
     onlyCollectionsMode = false;
+    focusedContestFilter = null;
     dateFilter = { ...DEFAULT_DATE_FILTER };
     sharedCpSpec = null;
     modals.setState({ selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
