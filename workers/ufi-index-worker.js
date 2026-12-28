@@ -86,6 +86,10 @@ function roundEventMacroCoord(v) {
 const VALID_EVENT_KINDS = new Set(['Evento', 'Concurso', 'Misión', 'Invitación', 'Investigación']);
 const VALID_COLLECTION_KINDS = new Set(['CP', 'CC']);
 const VALID_COLLECTION_STATUSES = new Set(['active', 'sold', 'expired', 'released_inactive', 'released_downgrade']);
+const VALID_BILLBOARD_KINDS = new Set(['Patrocinado', 'Promoción', 'Comercial']);
+const VALID_BILLBOARD_STATUSES = new Set(['active', 'paused', 'pending_review', 'retired']);
+const BILLBOARD_TTL_SECONDS = 60 * 60 * 24 * 95;
+const MAX_SNAPSHOT_BILLBOARDS = 60;
 const MAX_COLLECTION_THUMB_CHARS = 60000;
 const COLLECTION_TTL_SECONDS = 60 * 60 * 24 * 180;
 const SNAPSHOT_FICHAS_KEY = '__snapshot_fichas_v1__';
@@ -497,10 +501,57 @@ async function loadFichasSnapshot(env) {
   return nextSnap;
 }
 
+function validateWorkerCoverImage(rawCover) {
+  const clean = String(rawCover || '').trim();
+  if (!clean) return { ok: true, url: '' };
+  if (/^data:image\//i.test(clean)) {
+    const dm = /^data:image\/(?:jpeg|jpg|webp|png);base64,([A-Za-z0-9+/=]+)$/i.exec(clean);
+    if (!dm) return { ok: false, url: '' };
+    const b64 = dm[1];
+    const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    const bytes = Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+    if (bytes <= 0 || bytes > 45 * 1024) return { ok: false, url: '' };
+    return { ok: true, url: clean };
+  }
+  try {
+    const cu = new URL(clean);
+    if (cu.protocol !== 'https:' || clean.length > 600) return { ok: false, url: '' };
+    return { ok: true, url: clean };
+  } catch {
+    return { ok: false, url: '' };
+  }
+}
+
+function validateWorkerLinkUrl(rawUrl) {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return { ok: true, url: '' };
+  if (clean.length > 600) return { ok: false, url: '' };
+  try {
+    const u = new URL(clean);
+    if (u.protocol !== 'https:') return { ok: false, url: '' };
+    const host = String(u.hostname || '').toLowerCase();
+    if (!host || host === 'localhost' || host === '0.0.0.0' || host === '::1' || host === '[::1]' || host.startsWith('127.')) {
+      return { ok: false, url: '' };
+    }
+    return { ok: true, url: u.toString() };
+  } catch {
+    return { ok: false, url: '' };
+  }
+}
+
+function getBillboardTimestampMs(bb) {
+  const raw = bb?.updatedAt || bb?.createdAt || '';
+  const parsed = Date.parse(String(raw));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 async function loadAtlasSnapshot(env) {
   const snap = await env.UFI_INDEX.get(SNAPSHOT_ATLAS_KEY, { type: 'json' });
   if (snap && Array.isArray(snap.events) && Array.isArray(snap.collections) && typeof snap.version === 'string' && snap.version) {
-    return snap;
+    return {
+      ...snap,
+      billboards: Array.isArray(snap.billboards) ? snap.billboards : []
+    };
   }
 
   const eventKeys = [];
@@ -520,9 +571,18 @@ async function loadAtlasSnapshot(env) {
     colCursor = page.list_complete ? undefined : page.cursor;
   } while (colCursor && colKeys.length < 200);
 
-  const [rawEvents, rawCols] = await Promise.all([
+  const bbKeys = [];
+  let bbCursor;
+  do {
+    const page = await env.UFI_INDEX.list({ prefix: 'billboard:', limit: 100, cursor: bbCursor });
+    if (Array.isArray(page.keys)) bbKeys.push(...page.keys);
+    bbCursor = page.list_complete ? undefined : page.cursor;
+  } while (bbCursor && bbKeys.length < 100);
+
+  const [rawEvents, rawCols, rawBillboards] = await Promise.all([
     Promise.all(eventKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' }))),
-    Promise.all(colKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))
+    Promise.all(colKeys.slice(0, 200).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' }))),
+    Promise.all(bbKeys.slice(0, 100).map((k) => env.UFI_INDEX.get(k.name, { type: 'json' })))
   ]);
 
   const events = rawEvents
@@ -533,12 +593,17 @@ async function loadAtlasSnapshot(env) {
     .filter((c) => c && c.id && VALID_COLLECTION_KINDS.has(c.kind))
     .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a))
     .slice(0, 200);
+  const billboards = rawBillboards
+    .filter((b) => b && b.id && b.status !== 'retired')
+    .sort((a, b) => getBillboardTimestampMs(b) - getBillboardTimestampMs(a))
+    .slice(0, MAX_SNAPSHOT_BILLBOARDS);
 
   const nextSnap = {
-    version: `a-${Date.now().toString(36)}-${events.length}-${collections.length}`,
+    version: `a-${Date.now().toString(36)}-${events.length}-${collections.length}-${billboards.length}`,
     updatedAt: new Date().toISOString(),
     events,
-    collections
+    collections,
+    billboards
   };
   await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify(nextSnap));
   return nextSnap;
@@ -834,7 +899,9 @@ export default {
           totalEvents: atlasSnap.events.length,
           events: atlasSnap.events,
           totalCollections: atlasSnap.collections.length,
-          collections: atlasSnap.collections
+          collections: atlasSnap.collections,
+          totalBillboards: (atlasSnap.billboards || []).length,
+          billboards: atlasSnap.billboards || []
         };
       }
 
@@ -887,6 +954,204 @@ export default {
         totalCollections: atlasSnap.collections.length,
         collections: atlasSnap.collections
       });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/ufi/billboards') {
+      const atlasSnap = await loadAtlasSnapshot(env);
+      const list = Array.isArray(atlasSnap.billboards) ? atlasSnap.billboards : [];
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v7',
+        totalBillboards: list.length,
+        billboards: list
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/ufi/billboards') {
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== 'object') {
+        return jsonResponse({ success: false, error: 'invalid_billboard_payload' }, 400);
+      }
+
+      // Auth: firma ECDSA P-256 del nodo propietario o firma/token OWNER/ADMIN
+      let actorNodeId = '';
+      let isOwnerOrAdmin = false;
+      let payload = null;
+
+      if (body.envelope || body.adminToken) {
+        const ownerAuth = await verifyOwnerPayAuth(body, env);
+        if (!ownerAuth.ok) {
+          return jsonResponse({ success: false, error: ownerAuth.error }, ownerAuth.status);
+        }
+        isOwnerOrAdmin = true;
+        payload = ownerAuth.envelope || body.payload || {};
+        actorNodeId = String(payload.nodeId || 'OWNER').trim();
+      } else {
+        const nodeAuth = await verifySignedPayAction(body);
+        if (!nodeAuth.ok) {
+          return jsonResponse({ success: false, error: nodeAuth.error }, nodeAuth.status);
+        }
+        actorNodeId = nodeAuth.nodeId;
+        payload = nodeAuth.payload;
+      }
+
+      const action = String(payload.action || 'upsert_billboard').trim();
+      const nowIso = new Date().toISOString();
+
+      if (action === 'set_billboard_status') {
+        const id = String(payload.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+        const nextStatus = String(payload.status || '').trim().toLowerCase();
+        if (!id || !VALID_BILLBOARD_STATUSES.has(nextStatus)) {
+          return jsonResponse({ success: false, error: 'invalid_billboard_status' }, 400);
+        }
+        const kvKey = `billboard:${id}`;
+        const existing = await env.UFI_INDEX.get(kvKey, { type: 'json' });
+        if (!existing) {
+          return jsonResponse({ success: false, error: 'billboard_not_found' }, 404);
+        }
+        if (!isOwnerOrAdmin && existing.nodeId !== actorNodeId) {
+          return jsonResponse({ success: false, error: 'forbidden_billboard_owner' }, 403);
+        }
+        const updated = {
+          ...existing,
+          status: nextStatus,
+          paused: nextStatus !== 'active',
+          updatedAt: nowIso
+        };
+        await env.UFI_INDEX.put(kvKey, JSON.stringify(updated), {
+          expirationTtl: BILLBOARD_TTL_SECONDS,
+          metadata: { id, status: nextStatus, nodeId: existing.nodeId, updatedAt: nowIso }
+        });
+
+        const atlasSnap = await loadAtlasSnapshot(env);
+        const prevBillboards = Array.isArray(atlasSnap.billboards) ? atlasSnap.billboards : [];
+        const nextBillboards = (nextStatus === 'retired'
+          ? prevBillboards.filter((b) => b && b.id !== id)
+          : [updated, ...prevBillboards.filter((b) => b && b.id !== id && b.status !== 'retired')]
+        )
+          .sort((a, b) => getBillboardTimestampMs(b) - getBillboardTimestampMs(a))
+          .slice(0, MAX_SNAPSHOT_BILLBOARDS);
+
+        await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
+          version: `a-${Date.now().toString(36)}-${atlasSnap.events.length}-${atlasSnap.collections.length}-${nextBillboards.length}`,
+          updatedAt: nowIso,
+          events: atlasSnap.events,
+          collections: atlasSnap.collections,
+          billboards: nextBillboards
+        }));
+
+        return jsonResponse({
+          success: true,
+          nodeVersion: 'ufi-index-v7',
+          billboard: updated
+        });
+      }
+
+      if (payload.geoExact != null || body.geoExact != null) {
+        return jsonResponse({ success: false, error: 'geoExact_no_aislado' }, 400);
+      }
+
+      const organizerRole = String(payload.organizerRole || '').toUpperCase();
+      if (!isOwnerOrAdmin && organizerRole !== 'PP') {
+        return jsonResponse({ success: false, error: 'profile_pp_required' }, 403);
+      }
+
+      const title = String(payload.title || '').trim().slice(0, 100);
+      if (title.length < 3) {
+        return jsonResponse({ success: false, error: 'invalid_billboard_title' }, 400);
+      }
+
+      const rawKind = String(payload.kind || 'Patrocinado').trim();
+      if (!VALID_BILLBOARD_KINDS.has(rawKind)) {
+        return jsonResponse({ success: false, error: 'invalid_billboard_kind' }, 400);
+      }
+      const kind = rawKind === 'Promoción' ? 'Promoción' : 'Patrocinado';
+
+      const linkCheck = validateWorkerLinkUrl(payload.linkUrl);
+      if (!linkCheck.ok) {
+        return jsonResponse({ success: false, error: 'invalid_link_url' }, 400);
+      }
+
+      const coverCheck = validateWorkerCoverImage(payload.coverImageUrl || payload.imageUrl || '');
+      if (!coverCheck.ok) {
+        return jsonResponse({ success: false, error: 'invalid_cover_image' }, 400);
+      }
+
+      const id = String(payload.id || `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 64);
+      const kvKey = `billboard:${id}`;
+      const existing = await env.UFI_INDEX.get(kvKey, { type: 'json' });
+      if (existing && !isOwnerOrAdmin && existing.nodeId && existing.nodeId !== actorNodeId) {
+        return jsonResponse({ success: false, error: 'forbidden_billboard_owner' }, 403);
+      }
+
+      const durationDays = Math.max(1, Math.min(90, Math.round(Number(payload.durationDays) || 15)));
+      const rawStatus = String(payload.status || 'active').trim().toLowerCase();
+      const status = (rawStatus === 'paused' || rawStatus === 'pending_review') ? rawStatus : 'active';
+      const keywords = Array.from(new Set(
+        (Array.isArray(payload.keywords) ? payload.keywords : String(payload.keywords || '').split(/[,;\s]+/))
+          .map((t) => normLoc(t))
+          .filter((t) => t.length >= 2 && t.length <= 32)
+      )).slice(0, 12);
+
+      const createdAt = existing?.createdAt || nowIso;
+      const expiresAt = payload.expiresAt && Number.isFinite(Date.parse(String(payload.expiresAt)))
+        ? String(payload.expiresAt).slice(0, 40)
+        : new Date(Date.now() + durationDays * 86400000).toISOString();
+
+      const record = {
+        id,
+        kind,
+        title,
+        reward: String(payload.reward || '').trim().slice(0, 120),
+        region: String(payload.region || 'Global').trim().slice(0, 64),
+        keywords: keywords.join(', '),
+        tags: keywords,
+        rules: String(payload.rules || '').trim().slice(0, 400),
+        sponsorName: String(payload.sponsorName || (isOwnerOrAdmin ? 'JoubiPick Oficial' : 'Operador PP')).trim().slice(0, 80),
+        sponsorNodeId: existing?.sponsorNodeId || actorNodeId,
+        nodeId: existing?.nodeId || actorNodeId,
+        linkUrl: linkCheck.url,
+        coverImageUrl: coverCheck.url,
+        imageUrl: coverCheck.url,
+        coverSourceIdu: payload.coverSourceIdu ? String(payload.coverSourceIdu).trim().slice(0, 80) : null,
+        durationDays,
+        status,
+        paused: status !== 'active',
+        createdAt,
+        updatedAt: nowIso,
+        expiresAt,
+        geoExact: null
+      };
+
+      await env.UFI_INDEX.put(kvKey, JSON.stringify(record), {
+        expirationTtl: BILLBOARD_TTL_SECONDS,
+        metadata: { id, kind, status, nodeId: record.nodeId, expiresAt, updatedAt: nowIso }
+      });
+
+      const atlasSnap = await loadAtlasSnapshot(env);
+      const prevBillboards = Array.isArray(atlasSnap.billboards) ? atlasSnap.billboards : [];
+      const nextBillboards = [
+        record,
+        ...prevBillboards.filter((b) => b && b.id !== id && b.status !== 'retired')
+      ]
+        .sort((a, b) => getBillboardTimestampMs(b) - getBillboardTimestampMs(a))
+        .slice(0, MAX_SNAPSHOT_BILLBOARDS);
+
+      await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
+        version: `a-${Date.now().toString(36)}-${atlasSnap.events.length}-${atlasSnap.collections.length}-${nextBillboards.length}`,
+        updatedAt: nowIso,
+        events: atlasSnap.events,
+        collections: atlasSnap.collections,
+        billboards: nextBillboards
+      }));
+
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v7',
+        billboard: record
+      }, existing ? 200 : 201);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/ufi/collections') {
@@ -1041,11 +1306,13 @@ export default {
       ]
         .sort((a, b) => getColTimestampMs(b) - getColTimestampMs(a))
         .slice(0, 200);
+      const prevBillboards = Array.isArray(atlasSnap.billboards) ? atlasSnap.billboards : [];
       await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
-        version: `a-${Date.now().toString(36)}-${atlasSnap.events.length}-${nextCols.length}`,
+        version: `a-${Date.now().toString(36)}-${atlasSnap.events.length}-${nextCols.length}-${prevBillboards.length}`,
         updatedAt: new Date().toISOString(),
         events: atlasSnap.events,
-        collections: nextCols
+        collections: nextCols,
+        billboards: prevBillboards
       }));
 
       return jsonResponse({
@@ -1195,11 +1462,13 @@ export default {
       ]
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         .slice(0, 200);
+      const prevBillboards = Array.isArray(atlasSnap.billboards) ? atlasSnap.billboards : [];
       await env.UFI_INDEX.put(SNAPSHOT_ATLAS_KEY, JSON.stringify({
-        version: `a-${Date.now().toString(36)}-${nextEvents.length}-${atlasSnap.collections.length}`,
+        version: `a-${Date.now().toString(36)}-${nextEvents.length}-${atlasSnap.collections.length}-${prevBillboards.length}`,
         updatedAt: new Date().toISOString(),
         events: nextEvents,
-        collections: atlasSnap.collections
+        collections: atlasSnap.collections,
+        billboards: prevBillboards
       }));
 
       return jsonResponse({ success: true, nodeVersion: 'ufi-index-v7', event: record }, existing ? 200 : 201);

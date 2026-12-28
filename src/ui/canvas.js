@@ -14,6 +14,10 @@ import { classifyImageQualityTier } from '../services/deviceVault.js';
 import { isLiveCameraGpsPostInstall } from '../domain/atlasPolicy.js';
 import { isEligibleForGreenFrame, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 import { formatDisplayTitle } from '../domain/shortLinks.js';
+import {
+  isBillboardLatticeSlot,
+  selectVisibleBillboardAssignments
+} from '../domain/billboardPolicy.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -66,6 +70,8 @@ export class Canvas {
     this.maxVisibleBillboards = 1;
     this.onBillboardImpression = null;
     this._lastImpressionKey = '';
+    this._lastImpressionIndex = -1;
+    this._recordedImpressionsForIndex = new Set();
     this.billboardTimer = null;
     this.collectionBuilder = null;
     this.activeCollectionByItemId = new Map();
@@ -87,8 +93,12 @@ export class Canvas {
     this.maxVisibleBillboards = maxVisibleBillboards === 2 ? 2 : 1;
     if (typeof onImpression === 'function') this.onBillboardImpression = onImpression;
     if (this.billboardTimer) clearInterval(this.billboardTimer);
+    this._lastImpressionIndex = -1;
+    this._recordedImpressionsForIndex = new Set();
     if (this.billboardSlides.length > 1) {
       this.billboardTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (typeof this.isInteractionBlocked === 'function' && this.isInteractionBlocked()) return;
         this.billboardIndex = (this.billboardIndex + 1) % this.billboardSlides.length;
         this.requestRender();
       }, this.billboardIntervalMs);
@@ -296,10 +306,9 @@ export class Canvas {
         const idx = pickSemanticTileIndex(row, col, this.seedCount, pool.length);
         const src = pool[idx];
         const { x, y, jitterRot } = computeLatticeCellPosition(row, col);
-        // Valla publicitaria / enlace comercial fija en la malla a cualquier nivel de zoom
-        // (nunca ocupa el foco inicial 0,0 y render() garantiza máximo 1 visible en pantalla)
-        const isPromoCandidate = (((row % 16) + 16) % 16 === 3)
-          && (((col % 12) + 12) % 12 === 2);
+        // Valla publicitaria / enlace comercial fija en la malla (cadencia 6x5, nunca en 0,0)
+        // resolveVisibleEntries() garantiza máximo 1 ó 2 visibles y paridad exacta render <-> tap
+        const isPromoCandidate = isBillboardLatticeSlot(row, col);
 
         tiles.push({
           ...src,
@@ -308,7 +317,7 @@ export class Canvas {
           y,
           rot: isPromoCandidate ? 0 : (src.rot || 0) + jitterRot,
           isCommercialSlot: isPromoCandidate,
-          billboardSlide: isPromoCandidate ? this.getActiveBillboardSlide() : null
+          billboardSlide: null
         });
       }
     }
@@ -470,18 +479,38 @@ export class Canvas {
     }, { passive: false });
   }
 
+  resolveVisibleEntries(camera, width, height) {
+    const cx = width / 2;
+    const cy = height / 2;
+    const maxDist = Math.hypot(cx, cy) || 1;
+    const tiles = this.getVisibleLatticeTiles(camera);
+
+    const visible = [];
+    for (const item of tiles) {
+      const { sx, sy, dist, normDist, w, h } = this.getTileScreenTransform(item, camera, cx, cy, maxDist);
+      if (sx < -w || sx > width + w || sy < -h || sy > height + h) continue;
+      visible.push({ item, sx, sy, dist, normDist, w, h, billboardSlotIndex: -1 });
+    }
+
+    const billboardWinners = selectVisibleBillboardAssignments(visible, {
+      width,
+      height,
+      maxVisible: this.maxVisibleBillboards,
+      slides: this.billboardSlides,
+      activeIndex: this.billboardIndex
+    });
+
+    visible.sort((a, b) => b.dist - a.dist);
+    return { visible, billboardWinners };
+  }
+
   handleTap(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     const tapX = clientX - rect.left;
     const tapY = clientY - rect.top;
-    const cx = this.width / 2;
-    const cy = this.height / 2;
-    const maxDist = Math.hypot(cx, cy) || 1;
 
-    const tiles = this.getVisibleLatticeTiles(this.camera);
-    const sorted = tiles
-      .map((item) => ({ item, ...this.getTileScreenTransform(item, this.camera, cx, cy, maxDist) }))
-      .sort((a, b) => a.dist - b.dist);
+    const { visible } = this.resolveVisibleEntries(this.camera, this.width, this.height);
+    const sorted = [...visible].sort((a, b) => a.dist - b.dist);
 
     for (const { item, sx, sy, w, h } of sorted) {
       if (tapX >= sx - w / 2 && tapX <= sx + w / 2 && tapY >= sy - h / 2 && tapY <= sy + h / 2) {
@@ -624,36 +653,19 @@ export class Canvas {
     ctx.fillRect(0, 0, width, height);
     this.drawDotGrid(ctx, width, height, camera);
 
-    const cx = width / 2;
-    const cy = height / 2;
-    const maxDist = Math.hypot(cx, cy) || 1;
-    const tiles = this.getVisibleLatticeTiles(camera);
+    const { visible, billboardWinners } = this.resolveVisibleEntries(camera, width, height);
 
-    const visible = [];
-    for (const item of tiles) {
-      const { sx, sy, dist, normDist, w, h } = this.getTileScreenTransform(item, camera, cx, cy, maxDist);
-      if (sx < -w || sx > width + w || sy < -h || sy > height + h) continue;
-      visible.push({ item, sx, sy, dist, normDist, w, h });
+    if (this._lastImpressionIndex !== this.billboardIndex) {
+      this._lastImpressionIndex = this.billboardIndex;
+      this._recordedImpressionsForIndex = new Set();
     }
-
-    visible.sort((a, b) => b.dist - a.dist);
-
-    // Control de vallas visibles simultáneas: 1 por defecto, escalable a 2 según configuración comercial
-    let promoRenderedCount = 0;
-    for (const entry of visible) {
-      if (entry.item.isCommercialSlot) {
-        const insideScreen = entry.sx >= 0 && entry.sx <= width && entry.sy >= 0 && entry.sy <= height;
-        if (insideScreen && promoRenderedCount < this.maxVisibleBillboards) {
-          promoRenderedCount++;
-          const activeSlide = entry.item.billboardSlide || this.getActiveBillboardSlide();
-          const impKey = `${activeSlide?.id || activeSlide?.title || 'slide'}|${this.billboardIndex}`;
-          if (impKey !== this._lastImpressionKey) {
-            this._lastImpressionKey = impKey;
-            this.onBillboardImpression?.(activeSlide);
-          }
-        } else {
-          entry.item.isCommercialSlot = false;
-        }
+    for (const winner of billboardWinners) {
+      const slide = winner.slide;
+      const impKey = `${slide?.id || slide?.title || 'slide'}|${winner.slotIndex}`;
+      if (!this._recordedImpressionsForIndex.has(impKey)) {
+        this._recordedImpressionsForIndex.add(impKey);
+        this._lastImpressionKey = `${impKey}|${this.billboardIndex}`;
+        this.onBillboardImpression?.(slide);
       }
     }
 
@@ -709,8 +721,23 @@ export class Canvas {
         ctx.clip();
 
         if (slideImg && slideImg.complete && slideImg.naturalWidth > 0) {
-          ctx.drawImage(slideImg, -halfW, -halfH, w, h);
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+          const natW = slideImg.naturalWidth;
+          const natH = slideImg.naturalHeight;
+          const targetRatio = w / Math.max(1, h);
+          const srcRatio = natW / Math.max(1, natH);
+          let srcX = 0;
+          let srcY = 0;
+          let srcW = natW;
+          let srcH = natH;
+          if (srcRatio > targetRatio) {
+            srcW = natH * targetRatio;
+            srcX = (natW - srcW) / 2;
+          } else {
+            srcH = natW / targetRatio;
+            srcY = (natH - srcH) / 2;
+          }
+          ctx.drawImage(slideImg, srcX, srcY, srcW, srcH, -halfW, -halfH, w, h);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
           ctx.fillRect(-halfW, halfH - h * 0.42, w, h * 0.42);
         } else {
           ctx.fillStyle = slide.solidColor || slide.colorA || '#0B57D0';
@@ -733,7 +760,8 @@ export class Canvas {
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = `700 ${Math.max(7, Math.min(13, Math.round(w * 0.115)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
-        const titleTxt = String(slide.title || 'JPK · UFI').slice(0, 20);
+        const rawTitle = String(slide.title || 'JPK · UFI');
+        const titleTxt = rawTitle.length > 20 ? `${rawTitle.slice(0, 19)}…` : rawTitle;
         ctx.fillText(titleTxt, 0, slideImg ? halfH - 22 : -h * 0.04);
 
         ctx.font = `600 ${Math.max(6, Math.min(10, Math.round(w * 0.09)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;

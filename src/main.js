@@ -83,6 +83,8 @@ import {
   publishSignedFichaToUfi,
   publishSignedFichasBatchToUfi,
   withdrawSignedFichasFromUfi,
+  publishSignedBillboardToUfi,
+  updateSignedBillboardStatusInUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
 import {
@@ -99,6 +101,7 @@ import {
   isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
 import { filterItemsForContestMosaic } from './domain/contestPolicy.js';
+import { BILLBOARD_PAID_KINDS } from './domain/billboardPolicy.js';
 import { evaluatePhotoRemovalEligibility, collectRemovableBlockedItems } from './domain/photoRemovalPolicy.js';
 import {
   getCachedQueryTranslation,
@@ -365,6 +368,7 @@ let tiledDeskItems = [];
 let atlasCollections = [];
 let atlasEvents = [];
 let globalUfiEvents = [];
+let globalUfiBillboards = [];
 let cachedLocalNodeId = '';
 let pendingEventParticipation = null;
 let pendingSharedEventId = null;
@@ -2115,13 +2119,84 @@ const modals = new ModalManager({
     const t = findTileNearCenter(nextItem.id);
     if (t) canvas.focusOn(t);
   },
-  onBillboardConfigChange: (createdEntry = null) => {
+  onBillboardConfigChange: async (createdEntry = null, meta = null) => {
     touchAccountActivity('billboard_update');
+    if (meta?.type === 'billboard_status' && meta?.id && meta?.status) {
+      const cfg = getUfiNodeConfig();
+      const targetId = String(meta.id);
+      const nextStatus = String(meta.status).toLowerCase();
+      if (cfg?.nodeUrl) {
+        const res = await updateSignedBillboardStatusInUfi({ id: targetId, status: nextStatus }, cfg.nodeUrl);
+        if (res?.success && res.billboard) {
+          globalUfiBillboards = nextStatus === 'retired'
+            ? globalUfiBillboards.filter((b) => b?.id !== targetId)
+            : [res.billboard, ...globalUfiBillboards.filter((b) => b?.id !== targetId)];
+          modals.setState({ globalUfiBillboards });
+        } else if (nextStatus === 'retired') {
+          globalUfiBillboards = globalUfiBillboards.filter((b) => b?.id !== targetId);
+          modals.setState({ globalUfiBillboards });
+        }
+      } else if (nextStatus === 'retired') {
+        globalUfiBillboards = globalUfiBillboards.filter((b) => b?.id !== targetId);
+        modals.setState({ globalUfiBillboards });
+      }
+      try {
+        const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+        if (Array.isArray(raw)) {
+          const nextLocal = nextStatus === 'retired'
+            ? raw.filter((it) => it?.id !== targetId)
+            : raw.map((it) => (it?.id === targetId ? { ...it, status: nextStatus, paused: nextStatus !== 'active', updatedAt: new Date().toISOString() } : it));
+          localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(nextLocal));
+        }
+      } catch {}
+      syncBillboardSlides();
+      syncAtlasFabVisibility();
+      return;
+    }
+
     syncBillboardSlides();
     syncAtlasFabVisibility();
-    if (createdEntry) {
-      ensureContestPublishedToUfi(createdEntry).catch(() => {});
+    if (!createdEntry) return;
+
+    if (BILLBOARD_PAID_KINDS.has(String(createdEntry.kind || ''))) {
+      const cfg = getUfiNodeConfig();
+      if (cfg?.nodeUrl && String(modals.userProfile || '').toUpperCase() === 'PP') {
+        const pub = await publishSignedBillboardToUfi({
+          id: createdEntry.id,
+          kind: createdEntry.kind,
+          title: createdEntry.title,
+          reward: createdEntry.reward || '',
+          region: createdEntry.region || 'Global',
+          keywords: createdEntry.keywords || '',
+          rules: createdEntry.rules || '',
+          sponsorName: createdEntry.sponsorName || 'Operador PP',
+          linkUrl: createdEntry.linkUrl || '',
+          coverImageUrl: createdEntry.coverImageUrl || createdEntry.imageUrl || '',
+          coverSourceIdu: createdEntry.coverSourceIdu || null,
+          durationDays: Number(createdEntry.durationDays) || 15,
+          status: createdEntry.status || 'active',
+          organizerRole: modals.userProfile
+        }, cfg.nodeUrl);
+        if (pub?.success && pub.billboard) {
+          globalUfiBillboards = [pub.billboard, ...globalUfiBillboards.filter((b) => b?.id !== pub.billboard.id)];
+          modals.setState({ globalUfiBillboards });
+          try {
+            const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+            if (Array.isArray(raw)) {
+              const nextLocal = raw.map((it) => (it?.id === pub.billboard.id ? { ...it, ...pub.billboard, isGlobalUfi: true } : it));
+              localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(nextLocal));
+            }
+          } catch {}
+          syncBillboardSlides();
+          showToast(`Valla global publicada en la red UFI (${pub.billboard.durationDays} días)`);
+        } else if (pub?.error) {
+          showToast(`Guardada localmente · sync global pendiente (${pub.error})`);
+        }
+      }
+      return;
     }
+
+    ensureContestPublishedToUfi(createdEntry).catch(() => {});
   },
   onSyncNotifFab: () => syncAtlasFabVisibility(),
   onOpenIntroPresentation: () => introPlayer.open(0, 'intro'),
@@ -3236,7 +3311,8 @@ const canvas = new Canvas(
         modals.openCollectionDetail(slide.collectionId);
       } else if (slide?.linkUrl && /^https?:\/\//i.test(slide.linkUrl)) {
         modals.openBillboardPreview(slide);
-      } else if (slide?.action === 'contestRules' || /^(Concurso|Evento|Misión)$/i.test(String(slide?.kind || ''))) {
+      } else if (slide?.action === 'contestRules' || /^(Concurso|Evento|Misión|Investigación)$/i.test(String(slide?.kind || ''))) {
+        recordBillboardClick(slide?.id || slide?.title || 'contest');
         modals.openContestRules(slide);
       } else if (slide?.action === 'notif') {
         recordBillboardClick(slide?.id || 'notif');
@@ -4656,6 +4732,7 @@ function syncBillboardSlides() {
     if (Array.isArray(raw)) custom = raw;
   } catch {}
 
+  const localCustom = custom.filter((c) => c && !c.collectionId);
   const activeTags = [
     ...getSearchTokens(textQuery),
     ...selectedTerms
@@ -4668,9 +4745,25 @@ function syncBillboardSlides() {
     }
   }
 
+  const promotedCollections = loadCommercialCollections().filter((c) => c && c.status === 'active' && c.promoteInBillboard);
+  let publicNews = [];
+  try {
+    const feed = buildNotificationsAndNewsFeed({
+      profile: modals?.userProfile || 'PI',
+      allItems: baseCatalog,
+      userUploadCount: baseCatalog.filter((it) => it?.isUserUpload).length,
+      ufiGlobalStats,
+      defaultAtlasEvents: [...globalUfiEvents, ...atlasEvents]
+    });
+    publicNews = Array.isArray(feed?.news) ? feed.news.slice(0, 4) : [];
+  } catch {}
+
   const slides = buildContextualBillboardSlides({
-    customConfigs: custom,
-    atlasEvents: mergeAtlasEvents({ localConfigs: custom, globalUfiEvents, guideEvents: atlasEvents }).allActiveEvents,
+    customConfigs: localCustom,
+    globalBillboards: globalUfiBillboards,
+    atlasEvents: mergeAtlasEvents({ localConfigs: localCustom, globalUfiEvents, guideEvents: atlasEvents }).allActiveEvents,
+    promotedCollections,
+    publicNews,
     activeTags,
     activeRegion: selectedGeo || ''
   });
@@ -5470,6 +5563,10 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
     };
 
     if (!syncRes.atlasUnchanged) {
+      if (syncRes.billboardsConnected !== false) {
+        globalUfiBillboards = Array.isArray(syncRes.billboards) ? syncRes.billboards : [];
+        modals.setState({ globalUfiBillboards });
+      }
       if (syncRes.eventsConnected !== false) {
         globalUfiEvents = syncRes.events || [];
         syncBillboardSlides();

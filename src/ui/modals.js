@@ -35,6 +35,12 @@ import {
   evaluateContestCloseAction
 } from '../domain/contestPolicy.js';
 import {
+  BILLBOARD_PAID_KINDS,
+  validateBillboardLinkUrl,
+  computeBillboardExpiresAtIso,
+  mergeLocalAndGlobalBillboards
+} from '../domain/billboardPolicy.js';
+import {
   DEFAULT_DATE_FILTER,
   DATE_PRESET_OPTIONS,
   normalizeDateFilter,
@@ -6036,10 +6042,19 @@ export class ModalManager {
     const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
     const ownSafeItems = (this.state.allItems || []).filter((it) => it?.isUserUpload && isSafeCoverCandidateItem(it));
     const verified = getProfileVerificationState();
+    const localNodeId = String(this.state.localNodeId || '').trim();
     try {
       configs = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
       if (!Array.isArray(configs)) configs = [];
     } catch { configs = []; }
+
+    const ownGlobalBillboards = (Array.isArray(this.state.globalUfiBillboards) ? this.state.globalUfiBillboards : [])
+      .filter((b) => b && (!localNodeId || !b.nodeId || b.nodeId === localNodeId));
+    const mergedPaid = canAdminBillboard
+      ? mergeLocalAndGlobalBillboards(configs, ownGlobalBillboards)
+      : [];
+    const localContests = configs.filter((c) => c && !BILLBOARD_PAID_KINDS.has(String(c.kind || '')));
+    const displayList = [...mergedPaid, ...localContests];
 
     let selectedCoverDataUrl = '';
     let selectedCoverSourceIdu = null;
@@ -6063,7 +6078,7 @@ export class ModalManager {
               ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
             </select>
             <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria..." />
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;" id="evcfg-contest-meta-row">
               <select id="evcfg-access" class="auth-key-input" style="flex:1;">
                 <option value="Abierta">Invitación abierta</option>
                 <option value="Cerrada">Invitación cerrada / gremio</option>
@@ -6071,15 +6086,32 @@ export class ModalManager {
               <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región (ej. Global)" />
             </div>
 
-            <div style="display:flex;gap:6px;align-items:center;">
-              <select id="evcfg-prize-type" class="auth-key-input" style="flex:1;">
-                <option value="non_money">Premio no monetario (sin escrow · $0)</option>
-                <option value="money">Premio en dinero (escrow con saldo PP)</option>
-              </select>
-              <input id="evcfg-prize-usd" type="number" min="1" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
+            <div id="evcfg-prize-wrap" style="display:flex;flex-direction:column;gap:5px;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="evcfg-prize-type" class="auth-key-input" style="flex:1;">
+                  <option value="non_money">Premio no monetario (sin escrow · $0)</option>
+                  <option value="money">Premio en dinero (escrow con saldo PP)</option>
+                </select>
+                <input id="evcfg-prize-usd" type="number" min="1" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
+              </div>
+              <div id="evcfg-prize-hint" style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
+                Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.
+              </div>
             </div>
-            <div id="evcfg-prize-hint" style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
-              Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.
+
+            <div id="evcfg-billboard-meta-wrap" style="display:none;flex-direction:column;gap:5px;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                <label for="evcfg-duration-days" style="font-size:0.70rem;color:var(--md-text-secondary);white-space:nowrap;">Vigencia:</label>
+                <select id="evcfg-duration-days" class="auth-key-input" style="flex:1;">
+                  <option value="7">7 días</option>
+                  <option value="15" selected>15 días</option>
+                  <option value="30">30 días</option>
+                  <option value="60">60 días</option>
+                </select>
+              </div>
+              <div style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
+                Publicación directa en la red global UFI (lista para moderación futura). Destino externo obligatorio HTTPS con pantalla puente de confianza.
+              </div>
             </div>
             <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Descripción del premio o reconocimiento (opcional)..." />
             <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave (ej. cafe, taza, lago, arquitectura)" />
@@ -6106,7 +6138,7 @@ export class ModalManager {
               <div id="evcfg-cover-preview" class="jp-contest-cover-preview" style="display:none;"></div>
             </div>
 
-            ${canAdminBillboard ? '<input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o tienda destino (opcional, https://...)" />' : ''}
+            ${canAdminBillboard ? '<input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace destino externo (opcional, https://...)" style="display:none;" />' : ''}
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;">
               ${canAdminBillboard ? `
                 <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Rotación (s):</label>
@@ -6124,33 +6156,46 @@ export class ModalManager {
 
         <div class="jp-section">
           <div class="jp-section-title" style="display:flex;justify-content:space-between;align-items:center;">
-            <span>Mis convocatorias (${configs.length})</span>
-            ${canAdminBillboard && configs.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
+            <span>Mis convocatorias y vallas (${displayList.length})</span>
+            ${canAdminBillboard && displayList.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
           </div>
-          ${configs.length === 0 ? `
+          ${displayList.length === 0 ? `
             <div style="font-size:0.72rem;color:var(--md-text-secondary);">
               ${canAdminBillboard
-                ? `Aún no hay campañas creadas. La valla rota cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 difusión JoubiPick.`
+                ? `Aún no hay campañas creadas. La valla rota cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 colección/novedad/difusión.`
                 : 'Aún no has creado convocatorias. Puedes publicar con premio no monetario ($0) o con premio en dinero retenido en escrow PP.'}
             </div>
           ` : `
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto;font-size:0.71rem;">
-              ${configs.map((c, idx) => {
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;font-size:0.71rem;">
+              ${displayList.map((c, idx) => {
                 const cid = c.id || c.title;
+                const isPaidItem = BILLBOARD_PAID_KINDS.has(String(c.kind || ''));
                 const m = metrics[cid] || { impressions: 0, clicks: 0 };
                 const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
-                const statusTxt = c.status === 'closed' ? 'Cerrada' : 'Activa';
+                const expMs = c.expiresAt ? Date.parse(String(c.expiresAt)) : 0;
+                const isExpired = Boolean(expMs && expMs <= Date.now());
+                const rawSt = String(c.status || 'active').toLowerCase();
+                const statusTxt = isExpired
+                  ? 'Vencida'
+                  : (rawSt === 'closed' ? 'Cerrada' : (rawSt === 'paused' || c.paused ? 'Pausada' : (rawSt === 'pending_review' ? 'En revisión' : 'Activa')));
+                const expLabel = expMs ? ` · vence ${new Date(expMs).toLocaleDateString('es')}` : '';
+                const globalBadge = c.isGlobalUfi ? ' · Global UFI' : '';
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
                     <div style="min-width:0;flex:1;">
-                      <strong>[${this.escAttr(c.kind === 'Comercial' || c.kind === 'Promoción' ? 'PATROCINADO' : c.kind)}] ${this.escAttr(c.title)}</strong>
-                      <div style="color:var(--md-text-secondary);">${statusTxt} · ${this.escAttr(formatContestPrizeSummary(c))}</div>
+                      <strong>[${this.escAttr(isPaidItem ? 'PATROCINADO' : c.kind)}] ${this.escAttr(c.title)}</strong>
+                      <div style="color:var(--md-text-secondary);">${statusTxt}${globalBadge}${isPaidItem ? expLabel : ` · ${this.escAttr(formatContestPrizeSummary(c))}`}</div>
                       ${canAdminBillboard ? `<div style="color:var(--md-primary);font-size:0.65rem;">Imp: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>` : ''}
                     </div>
                     <div style="display:flex;gap:4px;flex-shrink:0;">
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-rules="${idx}" style="font-size:0.64rem;padding:4px 6px;">Bases / Cerrar</button>
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">${this.ic('share', { size: 13 })}</button>
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="Eliminar">${this.ic('close', { size: 13 })}</button>
+                      ${isPaidItem ? `
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-toggle="${idx}" style="font-size:0.64rem;padding:4px 6px;">${rawSt === 'paused' || c.paused ? 'Reanudar' : 'Pausar'}</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-preview="${idx}" style="font-size:0.64rem;padding:4px 6px;">Vista</button>
+                      ` : `
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-rules="${idx}" style="font-size:0.64rem;padding:4px 6px;">Bases / Cerrar</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">${this.ic('share', { size: 13 })}</button>
+                      `}
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="${isPaidItem ? 'Retirar' : 'Eliminar'}">${this.ic('close', { size: 13 })}</button>
                     </div>
                   </div>
                 `;
@@ -6171,9 +6216,25 @@ export class ModalManager {
 
     document.getElementById('evcfg-title')?.addEventListener('input', () => this.applyVisualGuideCue());
 
+    const evKindEl = document.getElementById('evcfg-kind');
+    const evAccessEl = document.getElementById('evcfg-access');
+    const evPrizeWrapEl = document.getElementById('evcfg-prize-wrap');
+    const evBillboardMetaWrapEl = document.getElementById('evcfg-billboard-meta-wrap');
+    const evUrlEl = document.getElementById('evcfg-url');
     const evPrizeTypeEl = document.getElementById('evcfg-prize-type');
     const evPrizeUsdEl = document.getElementById('evcfg-prize-usd');
     const evPrizeHintEl = document.getElementById('evcfg-prize-hint');
+
+    const syncEvcfgKindUi = () => {
+      const isPaidKind = BILLBOARD_PAID_KINDS.has(String(evKindEl?.value || ''));
+      if (evPrizeWrapEl) evPrizeWrapEl.style.display = isPaidKind ? 'none' : 'flex';
+      if (evAccessEl) evAccessEl.style.display = isPaidKind ? 'none' : 'block';
+      if (evBillboardMetaWrapEl) evBillboardMetaWrapEl.style.display = isPaidKind ? 'flex' : 'none';
+      if (evUrlEl) evUrlEl.style.display = isPaidKind ? 'block' : 'none';
+    };
+    evKindEl?.addEventListener('change', syncEvcfgKindUi);
+    syncEvcfgKindUi();
+
     evPrizeTypeEl?.addEventListener('change', () => {
       const isMoney = evPrizeTypeEl.value === 'money';
       if (evPrizeUsdEl) evPrizeUsdEl.style.display = isMoney ? 'block' : 'none';
@@ -6264,16 +6325,28 @@ export class ModalManager {
     document.getElementById('evcfg-save-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       const kind = document.getElementById('evcfg-kind')?.value || 'Concurso';
+      const isPaidKind = BILLBOARD_PAID_KINDS.has(String(kind));
       const title = String(document.getElementById('evcfg-title')?.value || '').trim();
       const access = document.getElementById('evcfg-access')?.value || 'Abierta';
       const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
       const reward = String(document.getElementById('evcfg-reward')?.value || '').trim();
-      const prizeType = evPrizeTypeEl?.value === 'money' ? 'money' : 'non_money';
+      const prizeType = isPaidKind ? 'non_money' : (evPrizeTypeEl?.value === 'money' ? 'money' : 'non_money');
       const prizeAmountUsd = prizeType === 'money' ? Math.max(0, Number(evPrizeUsdEl?.value) || 0) : 0;
       const keywords = String(document.getElementById('evcfg-keywords')?.value || '').trim();
       const rules = String(document.getElementById('evcfg-rules')?.value || '').trim();
-      const linkUrl = String(document.getElementById('evcfg-url')?.value || '').trim();
+      const rawLinkUrl = String(document.getElementById('evcfg-url')?.value || '').trim();
+      const durationDays = Math.max(1, Math.min(90, Number(document.getElementById('evcfg-duration-days')?.value) || 15));
       const coverMode = coverModeEl?.value || 'auto';
+
+      let linkUrl = '';
+      if (isPaidKind && rawLinkUrl) {
+        const linkCheck = validateBillboardLinkUrl(rawLinkUrl, { allowEmpty: true });
+        if (!linkCheck.ok) {
+          this.onShowToast?.('El enlace externo de la valla debe usar https:// válido (sin hosts locales).');
+          return;
+        }
+        linkUrl = linkCheck.url;
+      }
 
       if (canAdminBillboard) {
         const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 5));
@@ -6347,6 +6420,7 @@ export class ModalManager {
         escrowId = lockRes.escrow?.id || null;
       }
 
+      const nowIso = new Date().toISOString();
       const newEntry = {
         id,
         kind,
@@ -6361,13 +6435,17 @@ export class ModalManager {
         escrowId,
         escrowStatus: escrowId ? 'held' : null,
         status: 'active',
+        paused: false,
+        durationDays: isPaidKind ? durationDays : undefined,
+        expiresAt: isPaidKind ? computeBillboardExpiresAtIso(durationDays) : undefined,
         keywords,
         rules,
         imageUrl: coverImageUrl,
         coverImageUrl,
         coverSourceIdu,
         linkUrl,
-        createdAt: new Date().toISOString()
+        createdAt: nowIso,
+        updatedAt: nowIso
       };
       configs.unshift(newEntry);
       try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
@@ -6382,7 +6460,7 @@ export class ModalManager {
 
     document.getElementById('evcfg-copy-report')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const report = formatMetricsReport(configs);
+      const report = formatMetricsReport(displayList);
       try {
         await navigator.clipboard?.writeText(report);
         this.onShowToast?.('Reporte anónimo copiado al portapapeles');
@@ -6391,12 +6469,35 @@ export class ModalManager {
       }
     });
 
+    stack.querySelectorAll('[data-evcfg-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.evcfgToggle);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= displayList.length) return;
+        const target = displayList[idx];
+        const isPaused = String(target.status || '').toLowerCase() === 'paused' || target.paused === true;
+        const nextStatus = isPaused ? 'active' : 'paused';
+        await this.onBillboardConfigChange?.(null, { type: 'billboard_status', id: target.id, status: nextStatus });
+        this.onShowToast?.(nextStatus === 'active' ? 'Valla reanudada' : 'Valla pausada');
+        this.render();
+      });
+    });
+
+    stack.querySelectorAll('[data-evcfg-preview]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.evcfgPreview);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= displayList.length) return;
+        this.openBillboardPreview(displayList[idx]);
+      });
+    });
+
     stack.querySelectorAll('[data-evcfg-rules]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = Number(btn.dataset.evcfgRules);
-        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
-          this.openContestRules(normalizeContestSlideForModal({ ...configs[idx], isCustom: true }));
+        if (Number.isInteger(idx) && idx >= 0 && idx < displayList.length) {
+          this.openContestRules(normalizeContestSlideForModal({ ...displayList[idx], isCustom: true }));
         }
       });
     });
@@ -6405,27 +6506,33 @@ export class ModalManager {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = Number(btn.dataset.evcfgShare);
-        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
-          this.onShareContest?.(normalizeContestSlideForModal(configs[idx]));
+        if (Number.isInteger(idx) && idx >= 0 && idx < displayList.length) {
+          this.onShareContest?.(normalizeContestSlideForModal(displayList[idx]));
         }
       });
     });
 
     stack.querySelectorAll('[data-evcfg-del]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const idx = Number(btn.dataset.evcfgDel);
-        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
-          const target = configs[idx];
-          if (target?.prizeType === 'money' && target?.escrowId && target?.escrowStatus === 'held' && target?.status !== 'closed') {
-            this.onShowToast?.('Esta convocatoria tiene escrow retenido. Ciérrala o reembolsa el escrow desde "Bases / Cerrar".');
-            return;
-          }
-          configs.splice(idx, 1);
-          try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
-          this.onBillboardConfigChange?.();
+        if (!Number.isInteger(idx) || idx < 0 || idx >= displayList.length) return;
+        const target = displayList[idx];
+        const isPaidItem = BILLBOARD_PAID_KINDS.has(String(target?.kind || ''));
+        if (isPaidItem) {
+          await this.onBillboardConfigChange?.(null, { type: 'billboard_status', id: target.id, status: 'retired' });
+          this.onShowToast?.('Valla retirada del mosaico global');
           this.render();
+          return;
         }
+        if (target?.prizeType === 'money' && target?.escrowId && target?.escrowStatus === 'held' && target?.status !== 'closed') {
+          this.onShowToast?.('Esta convocatoria tiene escrow retenido. Ciérrala o reembolsa el escrow desde "Bases / Cerrar".');
+          return;
+        }
+        const nextLocal = configs.filter((it) => it?.id !== target.id);
+        try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(nextLocal)); } catch {}
+        this.onBillboardConfigChange?.();
+        this.render();
       });
     });
 

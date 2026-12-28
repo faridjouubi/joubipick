@@ -402,6 +402,20 @@ function buildActorListText(authorKeys = [], sponsorOwnerKey = 'self:local') {
   return `${thirdParties.length} autor(es) tercero(s)`;
 }
 
+export function removeCollectionBillboardSlide(collectionId) {
+  try {
+    if (typeof localStorage === 'undefined' || !collectionId) return;
+    const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+    if (!Array.isArray(raw)) return;
+    const targetId = String(collectionId);
+    const vallaId = `valla_${targetId}`;
+    const next = raw.filter((c) => c && c.collectionId !== targetId && c.id !== vallaId);
+    if (next.length !== raw.length) {
+      localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(next));
+    }
+  } catch {}
+}
+
 function registerCollectionBillboardSlide(collection, firstThumbUrl = '') {
   try {
     if (typeof localStorage === 'undefined') return;
@@ -457,6 +471,7 @@ export function loadCommercialCollections(nowMs = Date.now()) {
       col.status = 'expired';
       col.expiredAtIso = new Date(nowMs).toISOString();
       col.updatedAtIso = col.expiredAtIso;
+      removeCollectionBillboardSlide(col.id);
       changed = true;
       expiredNotifs.push({
         id: `col-exp-${col.id}-${nowMs}`,
@@ -1334,6 +1349,8 @@ export function saveMergedCollections(list = []) {
     if (col.status === 'active' && col.promoteInBillboard) {
       const firstThumb = (col.itemSnapshots || []).find((s) => s?.thumbnailUrl)?.thumbnailUrl || '';
       registerCollectionBillboardSlide(col, firstThumb);
+    } else {
+      removeCollectionBillboardSlide(col.id);
     }
   }
   return safeList;

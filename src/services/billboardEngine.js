@@ -8,6 +8,10 @@
  * - Métricas 100% anónimas agregadas por campaña (impresiones, clics, CTR%).
  */
 
+import {
+  isBillboardActiveAt
+} from '../domain/billboardPolicy.js';
+
 export const EVENTS_CONFIG_KEY = 'joubipick_events_config_v1';
 export const BILLBOARD_FREQ_KEY = 'joubipick_billboard_freq_sec_v1';
 export const BILLBOARD_MAX_VISIBLE_KEY = 'joubipick_billboard_max_visible_v1';
@@ -148,9 +152,13 @@ export function evaluateDestinationTrust(rawUrl, campaignId = 'valla') {
  */
 export function buildContextualBillboardSlides({
   customConfigs = [],
+  globalBillboards = [],
   atlasEvents = [],
+  promotedCollections = [],
+  publicNews = [],
   activeTags = [],
-  activeRegion = ''
+  activeRegion = '',
+  nowMs = Date.now()
 } = {}) {
   const solidPalette = ['#0B57D0', '#137333', '#EA8600', '#D93025', '#7C3AED', '#007B83'];
   const solidByKind = {
@@ -160,6 +168,9 @@ export function buildContextualBillboardSlides({
     Concurso: '#7C3AED',
     Evento: '#EA8600',
     'Misión': '#137333',
+    'Investigación': '#7C3AED',
+    'Colección': '#007B83',
+    Novedad: '#0B57D0',
     Difusión: '#007B83'
   };
 
@@ -178,27 +189,99 @@ export function buildContextualBillboardSlides({
 
   const sponsoredPool = [];
   const contestPool = [];
+  const ecosystemPool = [];
   const diffusionPool = [];
+  const seenIds = new Set();
+  const seenCollectionIds = new Set();
 
-  for (let i = 0; i < customConfigs.length; i++) {
+  const registerId = (rawId) => {
+    const k = String(rawId || '').trim().toLowerCase();
+    if (!k) return true;
+    if (seenIds.has(k)) return false;
+    seenIds.add(k);
+    return true;
+  };
+
+  const pushPaidSlide = (c, idx, isGlobal = false) => {
+    if (!c || !isBillboardActiveAt(c, nowMs)) return;
+    if (c.collectionId) {
+      // Las colecciones promocionadas se construyen desde `promotedCollections` si se suministran
+      const colKey = String(c.collectionId).trim().toLowerCase();
+      if (promotedCollections.length > 0 && seenCollectionIds.has(colKey)) return;
+      if (promotedCollections.length > 0) return;
+      seenCollectionIds.add(colKey);
+    }
+    const slideId = c.id || `${isGlobal ? 'gbb' : 'cfg'}_${idx}_${normWord(c.title).slice(0, 12)}`;
+    if (!registerId(slideId)) return;
+    const rawKind = String(c.kind || 'Comercial');
+    const solidColor = solidByKind[rawKind] || solidPalette[idx % solidPalette.length];
+    const keywords = Array.isArray(c.keywords) ? parseKeywordsCsv(c.keywords.join(',')) : parseKeywordsCsv(c.keywords || '');
+    const cover = c.coverImageUrl || c.imageUrl || '';
+    sponsoredPool.push({
+      id: slideId,
+      collectionId: c.collectionId || '',
+      kind: 'PATROCINADO',
+      rawKind,
+      title: c.title || 'JoubiPick',
+      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : (c.collectionId ? 'Ver conjunto y ofertar ↗' : 'Ver detalles ↗')),
+      imageUrl: cover,
+      coverImageUrl: cover,
+      coverSourceIdu: c.coverSourceIdu || null,
+      linkUrl: c.linkUrl || '',
+      region: c.region || 'Global',
+      access: c.access || 'Abierta',
+      rules: c.rules || '',
+      sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
+      sponsorNodeId: c.sponsorNodeId || c.nodeId || '',
+      nodeId: c.nodeId || '',
+      expiresAt: c.expiresAt || null,
+      status: c.status || 'active',
+      isGlobalUfi: Boolean(isGlobal || c.isGlobalUfi),
+      keywords,
+      contextScore: scoreContext(keywords, c.region),
+      action: c.collectionId ? 'openCollection' : (c.linkUrl ? 'previewExternal' : 'commercial'),
+      solidColor,
+      colorA: solidColor,
+      colorB: solidColor
+    });
+  };
+
+  // 1) Vallas pagas globales primero (prevalece estado del servidor)
+  for (let i = 0; i < (globalBillboards || []).length; i++) {
+    pushPaidSlide(globalBillboards[i], i, true);
+  }
+
+  // 2) Configuraciones locales (pagas no retiradas y convocatorias propias)
+  for (let i = 0; i < (customConfigs || []).length; i++) {
     const c = customConfigs[i];
-    if (!c || c.paused === true || c.status === 'paused_inactive' || c.status === 'paused_downgrade' || c.status === 'closed') {
+    if (!c || c.paused === true || c.active === false || c.status === 'paused_inactive' || c.status === 'paused_downgrade' || c.status === 'closed' || c.status === 'retired') {
       continue;
     }
     const rawKind = String(c.kind || 'Comercial');
     const isPaid = rawKind === 'Comercial' || rawKind === 'Promoción' || rawKind === 'Patrocinado';
-    const displayKind = isPaid ? 'PATROCINADO' : rawKind;
+    if (isPaid) {
+      // Si el id ya vino globalmente (ej. pausado/vencido en server), no resucitarlo desde local
+      const gKey = String(c.id || '').trim().toLowerCase();
+      if (gKey && (globalBillboards || []).some((g) => String(g?.id || '').trim().toLowerCase() === gKey)) {
+        continue;
+      }
+      pushPaidSlide(c, i, false);
+      continue;
+    }
+    const slideId = c.id || `cfg_${i}_${normWord(c.title).slice(0, 12)}`;
+    if (!registerId(slideId)) continue;
     const solidColor = solidByKind[rawKind] || solidPalette[i % solidPalette.length];
-    const keywords = parseKeywordsCsv(c.keywords || '');
-    const slide = {
-      id: c.id || `cfg_${i}_${normWord(c.title).slice(0, 12)}`,
+    const keywords = Array.isArray(c.keywords) ? parseKeywordsCsv(c.keywords.join(',')) : parseKeywordsCsv(c.keywords || '');
+    const cover = c.coverImageUrl || c.imageUrl || '';
+    contestPool.push({
+      id: slideId,
       collectionId: c.collectionId || '',
-      kind: displayKind,
+      kind: rawKind,
       rawKind,
       title: c.title || 'JoubiPick',
-      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : (c.collectionId ? 'Ver conjunto y ofertar ↗' : 'Ver bases y catálogo ↗')),
-      imageUrl: c.coverImageUrl || c.imageUrl || '',
-      coverImageUrl: c.coverImageUrl || c.imageUrl || '',
+      subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : 'Ver bases y catálogo ↗'),
+      imageUrl: cover,
+      coverImageUrl: cover,
       coverSourceIdu: c.coverSourceIdu || null,
       linkUrl: c.linkUrl || '',
       region: c.region || 'Global',
@@ -213,41 +296,133 @@ export function buildContextualBillboardSlides({
       winnerIdu: c.winnerIdu || null,
       closedAt: c.closedAt || null,
       nodeId: c.nodeId || '',
-      sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
+      sponsorName: c.sponsorName || c.title || 'Comunidad JoubiPick',
       keywords,
       contextScore: scoreContext(keywords, c.region),
-      action: c.collectionId ? 'openCollection' : (c.linkUrl ? 'previewExternal' : (isPaid ? 'commercial' : 'contestRules')),
+      action: c.collectionId ? 'openCollection' : (c.linkUrl ? 'previewExternal' : 'contestRules'),
       solidColor,
       colorA: solidColor,
       colorB: solidColor
-    };
-    if (isPaid) sponsoredPool.push(slide);
-    else contestPool.push(slide);
+    });
   }
 
-  for (const evt of (atlasEvents || []).slice(0, 4)) {
-    const keywords = parseKeywordsCsv((evt.tags || []).join(','));
+  // 3) Eventos / Concursos / Misiones / Investigaciones del Atlas (hasta 8, deduplicados)
+  let atlasAdded = 0;
+  for (const evt of (atlasEvents || [])) {
+    if (atlasAdded >= 8) break;
+    if (!evt || evt.paused === true || String(evt.status || '').toLowerCase() === 'closed') continue;
+    const evtId = evt.id || `evt_${normWord(evt.title).slice(0, 12)}`;
+    if (!registerId(evtId)) continue;
+    const rawKw = evt.keywords || (Array.isArray(evt.tags) ? evt.tags.join(',') : '');
+    const keywords = Array.isArray(rawKw) ? parseKeywordsCsv(rawKw.join(',')) : parseKeywordsCsv(rawKw);
+    const rawKind = evt.kind || 'Evento';
+    const solidColor = solidByKind[rawKind] || '#EA8600';
+    const cover = evt.coverImageUrl || evt.imageUrl || '';
+    const region = evt.region || evt.macro?.ciudad || evt.macro?.pais || 'Global';
     contestPool.push({
-      id: evt.id || `evt_${normWord(evt.title).slice(0, 12)}`,
-      kind: evt.kind || 'Evento',
-      rawKind: evt.kind || 'Evento',
+      id: evtId,
+      kind: rawKind,
+      rawKind,
       title: evt.title || 'Evento UFI',
-      subtitle: evt.macro?.ciudad ? `${evt.macro.ciudad} · Bases y catálogo ↗` : 'Ver bases y catálogo ↗',
-      imageUrl: '',
+      subtitle: evt.reward || (evt.macro?.ciudad ? `${evt.macro.ciudad} · Bases y catálogo ↗` : 'Ver bases y catálogo ↗'),
+      imageUrl: cover,
+      coverImageUrl: cover,
+      coverSourceIdu: evt.coverSourceIdu || null,
       linkUrl: '',
-      region: evt.macro?.ciudad || evt.macro?.pais || 'Global',
-      access: 'Abierta',
-      rules: evt.description || '',
-      sponsorName: evt.organizer || 'Comunidad JoubiPick UFI',
+      region,
+      access: evt.access || 'Abierta',
+      rules: evt.rules || evt.description || '',
+      reward: evt.reward || '',
+      prizeType: evt.prizeType || 'non_money',
+      prizeAmountUsd: Number(evt.prizeAmountUsd || 0),
+      escrowId: evt.escrowId || null,
+      escrowStatus: evt.escrowStatus || null,
+      status: evt.status || 'active',
+      winnerNodeId: evt.winnerNodeId || null,
+      winnerIdu: evt.winnerIdu || null,
+      closedAt: evt.closedAt || null,
+      nodeId: evt.nodeId || '',
+      sponsorName: evt.sponsorName || evt.organizer || 'Comunidad JoubiPick UFI',
       keywords,
-      contextScore: scoreContext(keywords, evt.macro?.ciudad || evt.macro?.pais || ''),
+      contextScore: scoreContext(keywords, region),
       action: 'contestRules',
-      colorA: '#EA8600',
+      solidColor,
+      colorA: solidColor,
+      colorB: solidColor
+    });
+    atlasAdded++;
+  }
+
+  // 4) Colecciones CP/CC promocionadas vigentes
+  const promotedCollectionSlides = [];
+  for (const col of (promotedCollections || [])) {
+    if (!col || !col.id || col.status !== 'active' || !col.promoteInBillboard) continue;
+    if (Number(col.expiresAtMs || 0) > 0 && Number(col.expiresAtMs) <= nowMs) continue;
+    const colKey = String(col.id).trim().toLowerCase();
+    if (seenCollectionIds.has(colKey)) continue;
+    const slideId = `valla_${col.id}`;
+    if (!registerId(slideId)) continue;
+    seenCollectionIds.add(colKey);
+    const firstThumb = (Array.isArray(col.itemSnapshots) ? col.itemSnapshots : []).find((s) => s?.thumbnailUrl)?.thumbnailUrl || '';
+    const keywords = Array.isArray(col.topKeywords) ? parseKeywordsCsv(col.topKeywords.join(',')) : [];
+    const kindLabel = col.kind === 'CC' ? 'COLECCIÓN CC' : 'COLECCIÓN CP';
+    promotedCollectionSlides.push({
+      id: slideId,
+      collectionId: col.id,
+      kind: kindLabel,
+      rawKind: 'Colección',
+      title: col.title || col.id,
+      subtitle: `${col.iduIds?.length || 0} UF · $${Number(col.currentPriceUsd || col.referenceTotalUsd || 0).toFixed(2)} USD`,
+      imageUrl: firstThumb,
+      coverImageUrl: firstThumb,
+      linkUrl: '',
+      region: col.kind === 'CC' ? 'Global · Multiautor' : 'Galería destacada',
+      sponsorName: col.sponsorName || 'Operador PP',
+      keywords,
+      contextScore: scoreContext(keywords, ''),
+      action: 'openCollection',
+      solidColor: '#007B83',
+      colorA: '#007B83',
+      colorB: '#007B83'
+    });
+  }
+
+  // 5) Novedades públicas destacadas (nunca notificaciones personales/privadas)
+  const publicNewsSlides = [];
+  const rawNews = Array.isArray(publicNews) ? publicNews : [];
+  const hasRealNews = rawNews.some((n) => n && !n.isExample);
+  for (const n of rawNews) {
+    if (publicNewsSlides.length >= 2) break;
+    if (!n || (hasRealNews && n.isExample)) continue;
+    if (n.eventId && seenIds.has(String(n.eventId).trim().toLowerCase())) continue;
+    if (n.collectionId && seenCollectionIds.has(String(n.collectionId).trim().toLowerCase())) continue;
+    const newsId = n.id || `news_bb_${publicNewsSlides.length}`;
+    if (!registerId(newsId)) continue;
+    const keywords = parseKeywordsCsv(n.keywords || '');
+    const action = n.actionType === 'openEvent'
+      ? 'contestRules'
+      : (n.actionType === 'openCollection' ? 'openCollection' : 'notif');
+    publicNewsSlides.push({
+      id: newsId,
+      collectionId: n.collectionId || '',
+      eventId: n.eventId || '',
+      kind: 'NOVEDAD',
+      rawKind: 'Novedad',
+      title: n.title || 'Novedad JoubiPick',
+      subtitle: n.scope || n.category || 'Ver novedad ↗',
+      imageUrl: n.imageUrl || '',
+      coverImageUrl: n.imageUrl || '',
+      linkUrl: '',
+      keywords,
+      contextScore: scoreContext(keywords, ''),
+      action,
+      solidColor: '#0B57D0',
+      colorA: '#0B57D0',
       colorB: '#0B57D0'
     });
   }
 
-  // Difusión interna JoubiPick (1 de cada 4 en rotación equilibrada)
+  // Difusión interna JoubiPick (respaldo del 4to turno)
   diffusionPool.push(
     {
       id: 'jpk_diffusion_commercial',
@@ -260,6 +435,7 @@ export function buildContextualBillboardSlides({
       action: 'commercial',
       keywords: [],
       contextScore: 0,
+      solidColor: '#0B57D0',
       colorA: '#0B57D0',
       colorB: '#137333'
     },
@@ -278,6 +454,7 @@ export function buildContextualBillboardSlides({
       action: 'contestRules',
       keywords: [],
       contextScore: 0,
+      solidColor: '#7C3AED',
       colorA: '#7C3AED',
       colorB: '#0B57D0'
     }
@@ -286,27 +463,30 @@ export function buildContextualBillboardSlides({
   // Ordenar cada pool por afinidad contextual descendente
   sponsoredPool.sort((a, b) => b.contextScore - a.contextScore);
   contestPool.sort((a, b) => b.contextScore - a.contextScore);
+  promotedCollectionSlides.sort((a, b) => b.contextScore - a.contextScore);
+  publicNewsSlides.sort((a, b) => b.contextScore - a.contextScore);
 
-  // Proporción recomendada 2 patrocinados : 1 concurso/misión : 1 difusión
+  ecosystemPool.push(...promotedCollectionSlides, ...publicNewsSlides, ...diffusionPool);
+
+  // Proporción recomendada 2 patrocinados : 1 concurso/misión : 1 ecosistema (colecciones -> novedades -> difusión)
   const ordered = [];
   let sIdx = 0;
   let cIdx = 0;
-  let dIdx = 0;
-  const maxCycles = Math.max(1, Math.ceil(sponsoredPool.length / 2), contestPool.length);
+  let eIdx = 0;
+  const maxCycles = Math.max(1, Math.ceil(sponsoredPool.length / 2), contestPool.length, ecosystemPool.length);
 
-  for (let cycle = 0; cycle < maxCycles && ordered.length < 12; cycle++) {
-    for (let k = 0; k < 2 && sIdx < sponsoredPool.length; k++) {
+  for (let cycle = 0; cycle < maxCycles && ordered.length < 16; cycle++) {
+    for (let k = 0; k < 2 && sIdx < sponsoredPool.length && ordered.length < 16; k++) {
       ordered.push(sponsoredPool[sIdx++]);
     }
-    if (cIdx < contestPool.length) {
+    if (cIdx < contestPool.length && ordered.length < 16) {
       ordered.push(contestPool[cIdx++]);
     }
-    if (dIdx < diffusionPool.length) {
-      ordered.push(diffusionPool[dIdx++]);
+    if (eIdx < ecosystemPool.length && ordered.length < 16) {
+      ordered.push(ecosystemPool[eIdx++]);
     }
   }
 
-  // Fallback limpio si no hay campañas aún
   if (ordered.length === 0) {
     return diffusionPool;
   }

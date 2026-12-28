@@ -183,6 +183,7 @@ export async function fetchGlobalUfiSync(
       items: [],
       events: [],
       collections: [],
+      billboards: [],
       uniqueNodes: 0,
       totalGlobalAd: 0
     };
@@ -220,7 +221,9 @@ export async function fetchGlobalUfiSync(
         eventsConnected: Boolean(eventsRes?.connected),
         events: eventsRes?.events || [],
         collectionsConnected: Boolean(collectionsRes?.connected),
-        collections: collectionsRes?.collections || []
+        collections: collectionsRes?.collections || [],
+        billboardsConnected: false,
+        billboards: []
       };
     }
     if (!res.ok) {
@@ -231,6 +234,7 @@ export async function fetchGlobalUfiSync(
         items: [],
         events: [],
         collections: [],
+        billboards: [],
         uniqueNodes: 0,
         totalGlobalAd: 0
       };
@@ -244,6 +248,7 @@ export async function fetchGlobalUfiSync(
         items: [],
         events: [],
         collections: [],
+        billboards: [],
         uniqueNodes: 0,
         totalGlobalAd: 0
       };
@@ -290,7 +295,9 @@ export async function fetchGlobalUfiSync(
       eventsConnected: true,
       events: atlasUnchanged ? [] : (Array.isArray(atlas.events) ? atlas.events : []),
       collectionsConnected: true,
-      collections: atlasUnchanged ? [] : (Array.isArray(atlas.collections) ? atlas.collections : [])
+      collections: atlasUnchanged ? [] : (Array.isArray(atlas.collections) ? atlas.collections : []),
+      billboardsConnected: true,
+      billboards: atlasUnchanged ? [] : (Array.isArray(atlas.billboards) ? atlas.billboards : [])
     };
   } catch {
     return {
@@ -300,6 +307,7 @@ export async function fetchGlobalUfiSync(
       items: [],
       events: [],
       collections: [],
+      billboards: [],
       uniqueNodes: 0,
       totalGlobalAd: 0
     };
@@ -600,6 +608,73 @@ export async function withdrawSignedFichasFromUfi(iduIds = [], nodeUrl = '') {
       notFound: [],
       forbidden: []
     };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Publica o actualiza una campaña de valla global (`PATROCINADO` / `Promoción`)
+ * firmada criptográficamente (ECDSA P-256) en el nodo índice UFI ($0 KV snapshot).
+ */
+export async function publishSignedBillboardToUfi(billboardFields = {}, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return { success: false, error: 'ufi_node_unconfigured' };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+  try {
+    const signed = await signNodeActionPayload({
+      action: 'upsert_billboard',
+      ...billboardFields,
+      geoExact: null
+    });
+    const res = await fetch(`${base}/api/ufi/billboards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signed),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return { success: true, billboard: data.billboard || null };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Cambia el estado (`active`, `paused`, `pending_review`, `retired`) de una valla global
+ * mediante solicitud firmada (ECDSA P-256) del nodo propietario.
+ */
+export async function updateSignedBillboardStatusInUfi({ id, status } = {}, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  const cleanId = String(id || '').trim();
+  if (!base || !cleanId || !status) return { success: false, error: 'missing_params' };
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+  try {
+    const signed = await signNodeActionPayload({
+      action: 'set_billboard_status',
+      id: cleanId,
+      status: String(status).trim().toLowerCase()
+    });
+    const res = await fetch(`${base}/api/ufi/billboards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signed),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return { success: true, billboard: data.billboard || null };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
   } finally {
     if (timer) clearTimeout(timer);
   }
