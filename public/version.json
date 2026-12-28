@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v61",
-  "apkVersionCode": 26,
-  "apkVersionName": "1.25",
+  "pwaVersion": "v62",
+  "apkVersionCode": 27,
+  "apkVersionName": "1.26",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Atlas mejorado: modo Solo puntos sin miniaturas en todos los zooms, desmarcado de pines de ubicación en 1 toque, y riel vertical MD3 unificado (+, −, Mi ubicación, Visión global en 2 tiempos, Solo puntos).",
+  "notes": "Atlas UFI completo a 60 fps: dispersión orgánica determinista (espiral de Vogel) al hacer zoom in dentro de la celda macro de cada ficha (geoExact: null), agregación de celdas en vista global y cobertura total del UFI respetando el escudo de proximidad de galería.",
   "releasedAt": "2026-12-28"
 }

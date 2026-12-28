@@ -433,27 +433,17 @@ export function computeZoomProportionalSpread(
     return [{ dx: 0, dy: 0 }];
   }
 
+  const GOLDEN_ANGLE = 2.399963229728653;
   const progress = Math.min(1, Math.max(0, (Number(zoom) - minUnfoldZoom) / 2.3));
-  const r1 = 50 + 12 * progress;
-  const r2 = r1 * 1.92;
-  const r3 = r1 * 2.82;
-  const ringCaps = [6, 12, Math.max(0, maxItems - 19)];
-  const ringRadii = [r1, r2, r3];
-
+  const baseR = 46 + 14 * progress;
   const offsets = [{ dx: 0, dy: 0 }];
-  let remaining = n - 1;
-  for (let ring = 0; ring < ringRadii.length && remaining > 0; ring++) {
-    const take = Math.min(remaining, ringCaps[ring]);
-    const radius = ringRadii[ring];
-    const phase = ring % 2 === 1 ? Math.PI / take : 0;
-    for (let i = 0; i < take; i++) {
-      const angle = (2 * Math.PI * i) / take + phase;
-      offsets.push({
-        dx: Math.round(Math.cos(angle) * radius * 10) / 10,
-        dy: Math.round(Math.sin(angle) * radius * 10) / 10
-      });
-    }
-    remaining -= take;
+  for (let i = 1; i < n; i++) {
+    const r = baseR * Math.sqrt(i);
+    const angle = i * GOLDEN_ANGLE;
+    offsets.push({
+      dx: Math.round(Math.cos(angle) * r * 10) / 10,
+      dy: Math.round(Math.sin(angle) * r * 10) / 10
+    });
   }
   return offsets;
 }
@@ -551,4 +541,164 @@ export function computePresenceDotStyle(zoom, { dotsOnly = false } = {}) {
 export function resolveGlobalViewAction({ alreadyFittedAll = false, hasPoints = false } = {}) {
   if (!hasPoints || alreadyFittedAll) return 'world_overview';
   return 'fit_all';
+}
+
+const GOLDEN_ANGLE_RAD = 2.399963229728653;
+
+/**
+ * Hash determinista FNV-1a de 32 bits sin signo para dispersión orgánica estable.
+ */
+export function hashAtlasSeed(text) {
+  const s = String(text || '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Dispersión orgánica determinista (espiral de Vogel + micro-jitter hash por IDU)
+ * estrictamente acotada dentro de la celda macro de la ficha (`geoExact: null`).
+ * Pre-calcula además una lista agregada `cells` (1 por celda macro) para zoom out a 60 fps.
+ */
+export function computeOrganicCellDispersion(points = []) {
+  const buckets = new Map();
+  for (const p of Array.isArray(points) ? points : []) {
+    if (!p) continue;
+    const lat = Number(p.lat);
+    const lng = Number(p.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { key, lat, lng, items: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.items.push(p);
+  }
+
+  const dispersedPoints = [];
+  const cells = [];
+
+  for (const bucket of buckets.values()) {
+    const group = bucket.items.sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+    const count = group.length;
+    const cellLat = bucket.lat;
+    const cellLng = bucket.lng;
+
+    let best = group[0];
+    let hasFocused = false;
+    for (const item of group) {
+      if (item.isFocused) hasFocused = true;
+      const curPri = Number(item.priority ?? 0);
+      const bestPri = Number(best.priority ?? 0);
+      if (item.isFocused && !best.isFocused) {
+        best = item;
+      } else if (!best.isFocused && curPri > bestPri) {
+        best = item;
+      }
+    }
+
+    if (count === 1) {
+      const only = group[0];
+      dispersedPoints.push({
+        ...only,
+        dispLat: cellLat,
+        dispLng: cellLng,
+        cellKey: bucket.key,
+        cellCount: 1
+      });
+    } else {
+      const hasHubPrecision = group.some((g) => g.precision === 'city_hub' || g.precision === 'gallery_hub');
+      const minDeg = hasHubPrecision ? 0.0025 : 0.0018;
+      const capDeg = hasHubPrecision ? 0.0095 : 0.0048;
+      const maxDegLat = Math.min(capDeg, minDeg + (capDeg - minDeg) * Math.min(1, Math.log2(count) / 5));
+      const cosLat = Math.max(0.25, Math.cos((cellLat * Math.PI) / 180));
+      const cellPhase = (hashAtlasSeed(bucket.key) % 3600) * (Math.PI / 1800);
+
+      for (let i = 0; i < count; i++) {
+        const p = group[i];
+        const h = hashAtlasSeed(p.id || `${bucket.key}:${i}`);
+        const jitterAngle = (((h & 0xff) / 255) - 0.5) * 0.44;
+        const jitterRadius = 0.90 + (((h >>> 8) & 0xff) / 255) * 0.18;
+        const frac = Math.min(1, Math.sqrt((i + 0.5) / count) * jitterRadius);
+        const angle = cellPhase + i * GOLDEN_ANGLE_RAD + jitterAngle;
+        const dLat = Math.sin(angle) * maxDegLat * frac;
+        const dLng = (Math.cos(angle) * maxDegLat * frac) / cosLat;
+        const dispLat = Math.max(-85, Math.min(85, cellLat + dLat));
+        let dispLng = cellLng + dLng;
+        while (dispLng > 180) dispLng -= 360;
+        while (dispLng < -180) dispLng += 360;
+
+        dispersedPoints.push({
+          ...p,
+          dispLat,
+          dispLng,
+          cellKey: bucket.key,
+          cellCount: count
+        });
+      }
+    }
+
+    cells.push({
+      key: bucket.key,
+      lat: cellLat,
+      lng: cellLng,
+      count,
+      color: best.color || '#007B83',
+      priority: Number(best.priority ?? 0),
+      leadPoint: { ...best, cellCount: count, dispLat: cellLat, dispLng: cellLng },
+      hasFocused
+    });
+  }
+
+  return { points: dispersedPoints, cells };
+}
+
+/**
+ * Escala suavemente el radio del punto agregado de celda según log2(count).
+ */
+export function computeClusterDotRadius(baseRadius, count = 1) {
+  const base = Number(baseRadius) || 4.2;
+  const c = Math.max(1, Math.floor(Number(count) || 1));
+  if (c <= 1) return base;
+  return Math.min(base + 3.6, Math.round((base + Math.log2(c) * 0.85) * 10) / 10);
+}
+
+/**
+ * Deduplica puntos livianos `atlasPoints` del Worker respecto al catálogo completo ya en memoria.
+ * Solo conserva puntos con coordenadas macro válidas (`geoExact: null`).
+ */
+export function mergeAtlasPointsWithCatalog(mappedEntries = [], atlasPoints = [], { localNodeId = '' } = {}) {
+  const existingIds = new Set();
+  for (const entry of Array.isArray(mappedEntries) ? mappedEntries : []) {
+    const id = entry?.item?.id || entry?.item?.idu || entry?.id;
+    if (id) existingIds.add(String(id));
+  }
+  const ownNode = String(localNodeId || '').trim();
+  const extras = [];
+  for (const pt of Array.isArray(atlasPoints) ? atlasPoints : []) {
+    if (!pt || !pt.id) continue;
+    const id = String(pt.id);
+    if (existingIds.has(id)) continue;
+    const valid = parseValidAtlasCoord(pt.lat, pt.lng);
+    if (!valid) continue;
+    existingIds.add(id);
+    const nodeId = String(pt.nodeId || '').trim();
+    extras.push({
+      id,
+      lat: valid.lat,
+      lng: valid.lng,
+      precision: pt.precision || 'macro_coords',
+      isOwn: Boolean(ownNode && nodeId && nodeId === ownNode),
+      isLive: Boolean(pt.isLive),
+      hasExif: Boolean(pt.hasExif),
+      nodeId,
+      label: String(pt.label || '').slice(0, 64),
+      isLightweightPoint: true
+    });
+  }
+  return extras;
 }

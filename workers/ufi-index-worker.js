@@ -94,7 +94,8 @@ const MAX_COLLECTION_THUMB_CHARS = 60000;
 const COLLECTION_TTL_SECONDS = 60 * 60 * 24 * 180;
 const SNAPSHOT_FICHAS_KEY = '__snapshot_fichas_v1__';
 const SNAPSHOT_ATLAS_KEY = '__snapshot_atlas_v1__';
-const MAX_SNAPSHOT_FICHAS = 500;
+const MAX_SNAPSHOT_FICHAS = 1000;
+const MAX_ATLAS_POINTS = 2000;
 const MAX_SNAPSHOT_BYTES = 18000000;
 const MAX_BATCH_FICHAS = 25;
 const UTF8_ENCODER = new TextEncoder();
@@ -622,6 +623,8 @@ function filterFeedForViewer(fichasSnap, { viewerNodeId = '', viewer, radiusKm =
   const sourceItems = Array.isArray(fichasSnap?.items) ? fichasSnap.items : [];
   let filteredLocalPeopleCount = 0;
   const items = [];
+  const atlasPoints = [];
+  const uniqueNodesSet = new Set();
 
   for (let i = 0; i < sourceItems.length; i++) {
     const it = sourceItems[i];
@@ -645,16 +648,38 @@ function filterFeedForViewer(fichasSnap, { viewerNodeId = '', viewer, radiusKm =
         continue;
       }
     }
-    items.push(it);
-    if (items.length >= limit) break;
+    if (it.nodeId) uniqueNodesSet.add(it.nodeId);
+    if (items.length < limit) {
+      items.push(it);
+    }
+    if (atlasPoints.length < MAX_ATLAS_POINTS && it.idu) {
+      const macroCoords = parseValidCoordPair(it.geografia?.macro?.lat, it.geografia?.macro?.lng);
+      const gmCoords = !macroCoords
+        ? parseValidCoordPair(it.geografia?.galleryMacro?.lat, it.geografia?.galleryMacro?.lng)
+        : null;
+      const chosen = macroCoords || gmCoords;
+      if (chosen) {
+        const srcMeta = it.sourceMetadata || {};
+        atlasPoints.push({
+          id: it.idu,
+          lat: Math.round(chosen.lat * 100) / 100,
+          lng: Math.round(chosen.lng * 100) / 100,
+          precision: macroCoords ? 'macro_coords' : 'gallery_macro',
+          isLive: Boolean(srcMeta.liveCapture || srcMeta.captureMethod === 'in_app_camera'),
+          hasExif: Boolean(srcMeta.exifPresent || srcMeta.hasExif || it.geografia?.macro?.source === 'exif_imagen'),
+          nodeId: it.nodeId || '',
+          label: [it.geografia?.macro?.ciudad, it.geografia?.macro?.pais].filter(Boolean).join(', ').slice(0, 64)
+        });
+      }
+    }
   }
 
-  const uniqueNodes = new Set(items.map((x) => x.nodeId).filter(Boolean)).size;
   return {
     items,
+    atlasPoints,
     filteredLocalPeopleCount,
     totalGlobalAd: Math.max(Number(fichasSnap?.totalGlobalAd || 0), sourceItems.length),
-    uniqueNodes
+    uniqueNodes: uniqueNodesSet.size
   };
 }
 

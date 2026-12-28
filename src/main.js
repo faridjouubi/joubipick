@@ -369,6 +369,7 @@ let tiledDeskItems = [];
 let atlasCollections = [];
 let atlasEvents = [];
 let globalUfiEvents = [];
+let globalUfiAtlasPoints = [];
 let globalUfiBillboards = [];
 let cachedLocalNodeId = '';
 let pendingEventParticipation = null;
@@ -2613,6 +2614,8 @@ const modals = new ModalManager({
       const liveAtlas = buildLiveAtlasData();
       mapExplorer.refreshAtlasData({
         allItems: baseCatalog,
+        globalAtlasPoints: globalUfiAtlasPoints,
+        localNodeId: cachedLocalNodeId || '',
         atlasCollections: liveAtlas.collections,
         atlasEvents: liveAtlas.events
       });
@@ -3192,6 +3195,8 @@ function openAtlasMode() {
   mapExplorer.open({
     mode: 'atlas',
     allItems: baseCatalog,
+    globalAtlasPoints: globalUfiAtlasPoints,
+    localNodeId: cachedLocalNodeId || '',
     savedIds: savedCpIds,
     atlasCollections: liveAtlas.collections,
     atlasEvents: liveAtlas.events,
@@ -5582,6 +5587,8 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
           const liveAtlas = buildLiveAtlasData();
           mapExplorer.refreshAtlasData({
             allItems: baseCatalog,
+            globalAtlasPoints: globalUfiAtlasPoints,
+            localNodeId: nodeIdentity?.nodeId || cachedLocalNodeId || '',
             atlasCollections: liveAtlas.collections,
             atlasEvents: liveAtlas.events
           });
@@ -5602,6 +5609,8 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
             const liveAtlas = buildLiveAtlasData();
             mapExplorer.refreshAtlasData({
               allItems: baseCatalog,
+              globalAtlasPoints: globalUfiAtlasPoints,
+              localNodeId: nodeIdentity?.nodeId || cachedLocalNodeId || '',
               atlasCollections: liveAtlas.collections,
               atlasEvents: liveAtlas.events
             });
@@ -5618,6 +5627,9 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
     let totalGlobalAdCount = Math.max(Number(syncRes.totalGlobalAd || 0), baseCatalog.length);
 
     if (!syncRes.feedUnchanged) {
+      if (Array.isArray(syncRes.atlasPoints)) {
+        globalUfiAtlasPoints = syncRes.atlasPoints;
+      }
       const liveGlobalIds = new Set(syncRes.items.map((x) => x?.id || x?.idu).filter(Boolean));
       const prunedLocalBase = baseCatalog.filter((it) => {
         if (it?.isGlobalUfi && !it?.isUserUpload) {
@@ -5633,6 +5645,16 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
         baseCatalog = mergeRes.merged;
         tiledDeskItems = buildDeskGrid(baseCatalog);
         refreshCanvas();
+      }
+      if (mapExplorer.isOpen()) {
+        const liveAtlas = buildLiveAtlasData();
+        mapExplorer.refreshAtlasData({
+          allItems: baseCatalog,
+          globalAtlasPoints: globalUfiAtlasPoints,
+          localNodeId: nodeIdentity?.nodeId || cachedLocalNodeId || '',
+          atlasCollections: liveAtlas.collections,
+          atlasEvents: liveAtlas.events
+        });
       }
       uniqueNodesCount = Math.max(syncRes.uniqueNodes, mergeRes.globalNodesCount);
       totalGlobalAdCount = Math.max(syncRes.totalGlobalAd, mergeRes.globalTotalCount);

@@ -14,7 +14,10 @@ import {
   computePresenceDotStyle,
   shouldRenderAtlasThumbnails,
   resolveGlobalViewAction,
-  computeBalancedFocusView
+  computeBalancedFocusView,
+  computeOrganicCellDispersion,
+  computeClusterDotRadius,
+  mergeAtlasPointsWithCatalog
 } from '../domain/atlasPolicy.js';
 import {
   isVisualGuideEnabled,
@@ -170,6 +173,10 @@ export class MapExplorer {
     this.ccMarkers = [];
     this.eventMarkers = [];
     this.presencePoints = [];
+    this.presenceCells = [];
+    this.globalAtlasPoints = [];
+    this.localNodeId = '';
+    this.extraLightweightPoints = [];
     this._dotsRafPending = false;
     this.dotsCanvas = null;
 
@@ -528,9 +535,13 @@ export class MapExplorer {
             if (hit) {
               if (this.hideThumbnails && zoomNow >= 12.2 && hit.item) {
                 this.onSelectIdu?.(hit.item);
+              } else if (this.hideThumbnails && zoomNow >= 12.2 && hit.isLightweightPoint) {
+                this.onShowToast?.(`UF en ${hit.label || 'UFI global'} (ubicación macro protegida)`);
               } else {
                 const nextZoom = Math.min(13.5, Math.max(10.8, zoomNow + 2.4));
-                this.map.easeTo({ center: [hit.lng, hit.lat], zoom: nextZoom, duration: 420 });
+                const targetLng = Number.isFinite(hit.dispLng) ? hit.dispLng : hit.lng;
+                const targetLat = Number.isFinite(hit.dispLat) ? hit.dispLat : hit.lat;
+                this.map.easeTo({ center: [targetLng, targetLat], zoom: nextZoom, duration: 420 });
               }
             }
           }
@@ -556,8 +567,12 @@ export class MapExplorer {
 
   syncGpuUfSource() {
     const showUf = this.mode === 'atlas' && (this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched');
-    const points = [];
+    const rawPoints = [];
     const vaultInstalledMs = getStoredVaultInstalledMs();
+
+    this.extraLightweightPoints = (this.mode === 'atlas' && this.globalAtlasPoints.length > 0)
+      ? mergeAtlasPointsWithCatalog(this.lastAtlasPartition.mapped, this.globalAtlasPoints, { localNodeId: this.localNodeId })
+      : [];
 
     if (showUf) {
       for (const { item, base } of this.lastAtlasPartition.mapped) {
@@ -565,24 +580,53 @@ export class MapExplorer {
         if (this.atlasFilter === 'own' && !isOwn) continue;
         if (this.atlasFilter === 'ufi' && isOwn) continue;
         if (this.atlasFilter === 'matched' && !(this.matchedItemIds && this.matchedItemIds.has(item.id))) continue;
+        const isFocused = this.focusedItemId === item.id;
         const style = resolveAtlasFrameStyle(item, {
-          isSelected: this.focusedItemId === item.id,
+          isSelected: isFocused,
           vaultInstalledMs
         });
-        points.push({
+        rawPoints.push({
           id: item.id,
           item,
           lng: base.lng,
           lat: base.lat,
+          precision: base.precision || 'macro_coords',
+          isFocused,
           color: style.color,
           priority: style.priority
         });
       }
+
+      if (this.atlasFilter !== 'matched' && this.extraLightweightPoints.length > 0) {
+        for (const lp of this.extraLightweightPoints) {
+          if (this.atlasFilter === 'own' && !lp.isOwn) continue;
+          if (this.atlasFilter === 'ufi' && lp.isOwn) continue;
+          const color = (lp.isLive || lp.hasExif)
+            ? '#137333'
+            : (lp.isOwn ? '#0B57D0' : '#007B83');
+          const priority = lp.isLive ? 3 : (lp.hasExif ? 2 : 0);
+          rawPoints.push({
+            id: lp.id,
+            item: null,
+            lng: lp.lng,
+            lat: lp.lat,
+            precision: lp.precision || 'macro_coords',
+            isFocused: false,
+            isLightweightPoint: true,
+            label: lp.label || '',
+            color,
+            priority
+          });
+        }
+      }
     }
 
+    const { points, cells } = computeOrganicCellDispersion(rawPoints);
     // Ordenar ascendente para pintar encima los marcos de mayor prioridad (Seleccionada, cámara en vivo, EXIF GPS...)
     points.sort((a, b) => a.priority - b.priority);
+    cells.sort((a, b) => a.priority - b.priority);
     this.presencePoints = points;
+    this.presenceCells = cells;
     this.scheduleDrawPresenceDots();
   }
 
@@ -624,34 +668,77 @@ export class MapExplorer {
     if ((!this.hideThumbnails && zoom >= 9.5) || !this.presencePoints.length) return;
 
     const { radius, strokeWidth } = computePresenceDotStyle(zoom, { dotsOnly: this.hideThumbnails });
+    const bounds = map.getBounds();
+    const padLng = Math.abs(bounds.getEast() - bounds.getWest()) * 0.12;
+    const padLat = Math.abs(bounds.getNorth() - bounds.getSouth()) * 0.12;
+    const minLng = bounds.getWest() - padLng;
+    const maxLng = bounds.getEast() + padLng;
+    const minLat = bounds.getSouth() - padLat;
+    const maxLat = bounds.getNorth() + padLat;
+    const ORGANIC_EXPAND_ZOOM = 8.5;
+
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = strokeWidth;
 
     let focusedPt = null;
-    for (const p of this.presencePoints) {
-      const pt = map.project([p.lng, p.lat]);
-      if (pt.x < -16 || pt.x > cssW + 16 || pt.y < -16 || pt.y > cssH + 16) continue;
-      if (this.hideThumbnails && this.focusedItemId && p.id === this.focusedItemId) {
-        focusedPt = { p, pt };
-        continue;
+    if (zoom < ORGANIC_EXPAND_ZOOM && this.presenceCells.length > 0) {
+      // Vista global/regional: 1 punto agregado por celda macro (60 fps y lectura clara de densidad)
+      for (const cell of this.presenceCells) {
+        if (cell.lng < minLng || cell.lng > maxLng || cell.lat < minLat || cell.lat > maxLat) continue;
+        const pt = map.project([cell.lng, cell.lat]);
+        if (pt.x < -20 || pt.x > cssW + 20 || pt.y < -20 || pt.y > cssH + 20) continue;
+        const cellR = computeClusterDotRadius(radius, cell.count);
+        if (this.hideThumbnails && cell.hasFocused) {
+          focusedPt = { pt, r: cellR };
+          continue;
+        }
+        if (cell.count >= 3) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, cellR + 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = cell.color;
+          ctx.globalAlpha = 0.22;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, cellR, 0, Math.PI * 2);
+        ctx.fillStyle = cell.color;
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = strokeWidth;
+        ctx.stroke();
       }
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = p.color;
-      ctx.fill();
-      ctx.stroke();
+    } else {
+      // Vista cercana: nube orgánica pre-calculada dentro de la celda macro de cada ficha
+      for (const p of this.presencePoints) {
+        const lng = Number.isFinite(p.dispLng) ? p.dispLng : p.lng;
+        const lat = Number.isFinite(p.dispLat) ? p.dispLat : p.lat;
+        if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) continue;
+        const pt = map.project([lng, lat]);
+        if (pt.x < -16 || pt.x > cssW + 16 || pt.y < -16 || pt.y > cssH + 16) continue;
+        if (this.hideThumbnails && this.focusedItemId && p.id === this.focusedItemId) {
+          focusedPt = { pt, r: radius };
+          continue;
+        }
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     // En modo Solo puntos, destacar el Foco Central con doble aro azul limpio (sin tarjeta gigante)
     if (focusedPt) {
+      const fr = focusedPt.r || radius;
       ctx.beginPath();
-      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, radius + 4.5, 0, Math.PI * 2);
+      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, fr + 4.5, 0, Math.PI * 2);
       ctx.strokeStyle = '#0B57D0';
       ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, radius + 1.5, 0, Math.PI * 2);
+      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, fr + 1.5, 0, Math.PI * 2);
       ctx.fillStyle = '#0B57D0';
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
@@ -662,13 +749,29 @@ export class MapExplorer {
 
   findNearestPresencePoint(point, maxDistPx = 16) {
     const map = this.map;
-    if (!map || !point || !this.presencePoints.length) return null;
+    if (!map || !point) return null;
+    const zoom = map.getZoom();
     let best = null;
     let bestDist = maxDistPx;
-    // Recorrer de mayor a menor prioridad
+    if (zoom < 8.5 && this.presenceCells.length > 0) {
+      for (let i = this.presenceCells.length - 1; i >= 0; i--) {
+        const cell = this.presenceCells[i];
+        const pt = map.project([cell.lng, cell.lat]);
+        const d = Math.hypot(pt.x - point.x, pt.y - point.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = cell.leadPoint;
+        }
+      }
+      return best;
+    }
+    if (!this.presencePoints.length) return null;
+    // Recorrer de mayor a menor prioridad usando coordenadas orgánicas dispersas
     for (let i = this.presencePoints.length - 1; i >= 0; i--) {
       const p = this.presencePoints[i];
-      const pt = map.project([p.lng, p.lat]);
+      const lng = Number.isFinite(p.dispLng) ? p.dispLng : p.lng;
+      const lat = Number.isFinite(p.dispLat) ? p.dispLat : p.lat;
+      const pt = map.project([lng, lat]);
       const d = Math.hypot(pt.x - point.x, pt.y - point.y);
       if (d <= bestDist) {
         bestDist = d;
@@ -920,6 +1023,8 @@ export class MapExplorer {
 
     if (showUf && this.hintEl && !this.activeDetail) {
       const part = this.lastAtlasPartition;
+      const extraCount = this.atlasFilter === 'matched' ? 0 : (this.extraLightweightPoints?.length || 0);
+      const totalMappedCount = part.mapped.length + extraCount;
       const unlocNote = part.unlocatedCount > 0 ? ` · ${part.unlocatedCount} sin ubicación` : '';
       if (isUnfoldMode) {
         this.hintEl.textContent = 'Fotos en su zona · toca cualquiera para ver detalles';
@@ -929,11 +1034,11 @@ export class MapExplorer {
         this.hintEl.textContent = `Grupos de galerías (G)${unlocNote} · acércate o toca uno para ver fotos`;
       } else if (isPresenceDots && this.focusedItem && !focusedEntry) {
         const focusLabel = (this.currentTextQuery || this.focusedItem.title || 'UF').slice(0, 20);
-        this.hintEl.textContent = `Foco «${focusLabel}» sin ubicación · ${part.mapped.length} fotos en el mapa`;
+        this.hintEl.textContent = `Foco «${focusLabel}» sin ubicación · ${totalMappedCount} fotos en el mapa`;
       } else if (isPresenceDots && focusedEntry && this.currentTextQuery) {
-        this.hintEl.textContent = `Foco «${this.currentTextQuery.slice(0, 18)}» centrado · ${part.mapped.length} fotos del mosaico en el mapa`;
+        this.hintEl.textContent = `Foco «${this.currentTextQuery.slice(0, 18)}» centrado · ${totalMappedCount} fotos del mosaico en el mapa`;
       } else {
-        this.hintEl.textContent = `${part.mapped.length} fotos en el mapa${unlocNote} · acércate para ver grupos`;
+        this.hintEl.textContent = `${totalMappedCount} fotos en el mapa${unlocNote} · acércate para ver grupos`;
       }
     }
 
@@ -1042,16 +1147,25 @@ export class MapExplorer {
       return;
     }
     const part = this.lastAtlasPartition;
+    const extras = this.globalAtlasPoints.length > 0
+      ? mergeAtlasPointsWithCatalog(part.mapped, this.globalAtlasPoints, { localNodeId: this.localNodeId })
+      : [];
+    let extraOwn = 0;
+    let extraUfi = 0;
+    for (const lp of extras) {
+      if (lp.isOwn) extraOwn++;
+      else extraUfi++;
+    }
     const filters = [
-      { id: 'all', icon: 'globe', label: t('atlas.filterAll', { count: part.mapped.length }) }
+      { id: 'all', icon: 'globe', label: t('atlas.filterAll', { count: part.mapped.length + extras.length }) }
     ];
     if (this.searchActive && this.matchedItemIds && this.matchedItemIds.size > 0) {
       const matchedMappedCount = part.mapped.filter((e) => this.matchedItemIds.has(e.item?.id)).length;
       filters.push({ id: 'matched', icon: 'search', label: `Coincidencias (${matchedMappedCount})` });
     }
     filters.push(
-      { id: 'own', icon: 'camera', label: t('atlas.filterOwn', { count: part.ownCount }) },
-      { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount})` },
+      { id: 'own', icon: 'camera', label: t('atlas.filterOwn', { count: part.ownCount + extraOwn }) },
+      { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount + extraUfi})` },
       { id: 'cc', icon: 'layers', label: t('atlas.filterCols', { count: this.atlasCollections.length }) },
       { id: 'events', icon: 'trophy', label: t('atlas.filterEvents', { count: this.atlasEvents.length }) }
     );
@@ -1385,6 +1499,11 @@ export class MapExplorer {
     for (const entry of sourceEntries) {
       pts.push([entry.base.lng, entry.base.lat]);
     }
+    if (this.atlasFilter !== 'matched' && this.presenceCells?.length > 0) {
+      for (const cell of this.presenceCells) {
+        pts.push([cell.lng, cell.lat]);
+      }
+    }
     if (pts.length === 0) {
       for (const ev of this.atlasEvents || []) {
         const c = parseValidAtlasCoord(ev?.macro?.lat, ev?.macro?.lng);
@@ -1418,6 +1537,8 @@ export class MapExplorer {
   open({
     mode = 'search',
     allItems = [],
+    globalAtlasPoints = null,
+    localNodeId = '',
     savedIds = new Set(),
     atlasCollections = [],
     atlasEvents = [],
@@ -1431,6 +1552,8 @@ export class MapExplorer {
   }) {
     this.mode = mode;
     this.allItems = allItems;
+    if (Array.isArray(globalAtlasPoints)) this.globalAtlasPoints = globalAtlasPoints;
+    if (localNodeId !== undefined && localNodeId !== null) this.localNodeId = String(localNodeId);
     this.savedIds = savedIds;
     this.atlasCollections = atlasCollections;
     this.atlasEvents = atlasEvents;
@@ -1518,11 +1641,13 @@ export class MapExplorer {
     this.renderChipsAndSummary();
   }
 
-  refreshAtlasData({ allItems, atlasCollections, atlasEvents } = {}) {
+  refreshAtlasData({ allItems, globalAtlasPoints, localNodeId, atlasCollections, atlasEvents } = {}) {
     if (Array.isArray(allItems)) {
       this.allItems = allItems;
       this.recomputePartition();
     }
+    if (Array.isArray(globalAtlasPoints)) this.globalAtlasPoints = globalAtlasPoints;
+    if (localNodeId !== undefined && localNodeId !== null) this.localNodeId = String(localNodeId);
     if (Array.isArray(atlasCollections)) this.atlasCollections = atlasCollections;
     if (Array.isArray(atlasEvents)) this.atlasEvents = atlasEvents;
     if (this.mode === 'atlas' && this.isOpenFlag) {
