@@ -3,7 +3,7 @@
  * Transmite y consulta ÚNICAMENTE fichas JSON firmadas (ECDSA P-256) + miniatura
  * optimizada (<= 50 KB WebP) con `geoExact: null`. Jamás envía originales HD.
  */
-import { verifyPortableFicha } from './signedFicha.js';
+import { verifyPortableFicha, signNodeActionPayload } from './signedFicha.js';
 import { classifyDuplicateOrBurst } from './identity.js';
 import { evaluateUfiPublicationEligibility } from '../domain/ufiPrivacyPolicy.js';
 import { getPolicyParam } from '../domain/ownerGovernance.js';
@@ -546,6 +546,60 @@ export async function publishUfiCollection(colPayload, nodeUrl = '') {
     };
   } catch (err) {
     return { success: false, error: err?.message || 'network_error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Solicita el retiro firmado (ECDSA P-256 del nodo propietario) de una o varias fichas
+ * del Índice Global UFI y actualiza el snapshot coalescido en una sola escritura KV.
+ */
+export async function withdrawSignedFichasFromUfi(iduIds = [], nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  const idus = Array.from(new Set(
+    (Array.isArray(iduIds) ? iduIds : [iduIds])
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+  )).slice(0, 50);
+  if (idus.length === 0 || !base) {
+    return { success: false, skipped: true, removed: [], notFound: [], forbidden: [] };
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
+  try {
+    const signed = await signNodeActionPayload({ action: 'withdraw_fichas', idus });
+    const res = await fetch(`${base}/api/ufi/fichas/withdraw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signed),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        error: data?.error || `http_${res.status}`,
+        removed: [],
+        notFound: [],
+        forbidden: []
+      };
+    }
+    return {
+      success: true,
+      removed: Array.isArray(data.removed) ? data.removed : [],
+      notFound: Array.isArray(data.notFound) ? data.notFound : [],
+      forbidden: Array.isArray(data.forbidden) ? data.forbidden : [],
+      totalGlobalAd: Number(data.totalGlobalAd ?? 0)
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err?.message || 'network_error',
+      removed: [],
+      notFound: [],
+      forbidden: []
+    };
   } finally {
     if (timer) clearTimeout(timer);
   }

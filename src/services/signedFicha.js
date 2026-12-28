@@ -258,3 +258,36 @@ export async function verifyPortableFicha(signedFicha) {
     return { valid: false, reason: 'error_verificacion' };
   }
 }
+
+function canonicalStringifyNoUndef(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalStringifyNoUndef).join(',')}]`;
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringifyNoUndef(value[k])}`).join(',')}}`;
+}
+
+export async function signNodeActionPayload(payloadFields = {}, nodeIdentity = null) {
+  const identity = nodeIdentity || await getOrCreateLocalNodeIdentity();
+  const payload = {
+    ...payloadFields,
+    nodeId: identity.nodeId,
+    issuedAt: new Date().toISOString()
+  };
+  const privKey = await globalThis.crypto.subtle.importKey(
+    'jwk',
+    identity.privateKeyJwk,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    privKey,
+    new TextEncoder().encode(canonicalStringifyNoUndef(payload))
+  );
+  return {
+    payload,
+    signature: bytesToBase64(new Uint8Array(sigBuf)),
+    publicKeyJwk: identity.publicKeyJwk
+  };
+}

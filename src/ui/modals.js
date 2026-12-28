@@ -140,6 +140,12 @@ import {
   buildIndividualLicenseConfirmation,
   buildClearGalleryConfirmation
 } from '../domain/purchaseConfirmation.js';
+import {
+  evaluatePhotoRemovalEligibility,
+  collectRemovableBlockedItems,
+  buildRemoveSinglePhotoConfirmation,
+  buildCleanBlockedPhotosConfirmation
+} from '../domain/photoRemovalPolicy.js';
 import { paymentService } from '../services/payments.js';
 import {
   PAYMENT_NETWORKS,
@@ -247,6 +253,8 @@ export class ModalManager {
     onDownloadEconomySlidesPng,
     onDownloadPonderSlidesPng,
     onPurgePlaceholderItems,
+    onDeleteOwnPhoto,
+    onCleanBlockedPhotos,
     onClearUserBatch,
     onSaveCameraConfig,
     onLinkDirectory,
@@ -331,6 +339,8 @@ export class ModalManager {
     this.onDownloadEconomySlidesPng = onDownloadEconomySlidesPng;
     this.onDownloadPonderSlidesPng = onDownloadPonderSlidesPng;
     this.onPurgePlaceholderItems = onPurgePlaceholderItems;
+    this.onDeleteOwnPhoto = onDeleteOwnPhoto;
+    this.onCleanBlockedPhotos = onCleanBlockedPhotos;
     this.onClearUserBatch = onClearUserBatch;
     this.onSaveCameraConfig = onSaveCameraConfig;
     this.onLinkDirectory = onLinkDirectory;
@@ -757,6 +767,7 @@ export class ModalManager {
     else if (this.activeOverlay === 'notifCenter') this.renderNotificationsCenterOverlay();
     else if (this.activeOverlay === 'account') this.renderAccountOverlay();
     else if (this.activeOverlay === 'confirmClearGallery') this.renderClearGalleryConfirmOverlay();
+    else if (this.activeOverlay === 'confirmCleanBlocked') this.renderCleanBlockedConfirmOverlay();
     else if (this.activeOverlay === 'share') this.renderShareOverlay();
     else if (this.activeOverlay === 'auth') this.renderAuthOverlay();
     else if (this.activeOverlay === 'vault') this.renderVaultOverlay();
@@ -1018,6 +1029,10 @@ export class ModalManager {
 
   renderVaultOverlay() {
     const userItems = this.state.allItems.filter((it) => Boolean(it.isUserUpload));
+    const blockedInfo = collectRemovableBlockedItems(userItems, {
+      activeCollections: loadCommercialCollections(),
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
     const cfg = this.state.cameraConfig || {
       directToVault: true,
       autoAnalyze6D: true,
@@ -1085,6 +1100,13 @@ export class ModalManager {
           <span class="jp-btn-ic">${this.ic('ai')}<span>${userItems.length} fotos guardadas · Ver análisis e IA</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
+
+        ${blockedInfo.removable.length > 0 ? `
+          <button type="button" class="sub-fn-btn" id="vault-clean-blocked-btn" style="color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:700;">
+            <span class="jp-btn-ic">${this.ic('shield', { size: 14, color: '#B3261E' })}<span>Limpiar bloqueadas (${blockedInfo.removable.length})</span></span>
+            <span style="color:#B3261E;font-weight:700;">›</span>
+          </button>
+        ` : ''}
 
         ${(() => {
           const localStPeek = this.state.localContinuityStatus || {};
@@ -1379,6 +1401,10 @@ export class ModalManager {
       e.stopPropagation();
       this.openAiHub('ad');
     });
+    document.getElementById('vault-clean-blocked-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.requestCleanBlockedPhotos();
+    });
     document.getElementById('vault-toggle-backup-panel')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.vaultBackupOpen = !this.vaultBackupOpen;
@@ -1502,6 +1528,10 @@ export class ModalManager {
     const userItems = allItems.filter(
       (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
     );
+    const blockedInfo = collectRemovableBlockedItems(userItems, {
+      activeCollections: loadCommercialCollections(),
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
     const userSummary = buildAtomicTaxonomySummary(userItems);
     const aiCfg = this.state.aiConfig || {};
     const aiSt = this.state.aiStatus || {};
@@ -1638,6 +1668,7 @@ export class ModalManager {
                   <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">Ver ficha</button>
                   ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">Más datos</button>` : ''}
                   ${!hasAi ? `<button type="button" class="vault-mini-btn" data-aihub-run-ai="${it.id}">Analizar IA</button>` : ''}
+                  <button type="button" class="vault-mini-btn secondary" data-aihub-del="${this.escAttr(it.id)}" title="Eliminar foto" style="color:#B3261E;border-color:#F2B8B5;background:#FEF2F2;">Eliminar</button>
                 </div>
               </div>
             `;
@@ -1718,6 +1749,12 @@ export class ModalManager {
             <button type="button" class="vault-mini-btn" id="aihub-purge-placeholders" style="flex-shrink:0;">Limpiar</button>
           </div>
         ` : ''}
+        ${blockedInfo.removable.length > 0 ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.70rem;background:#FEF2F2;color:#7F1D1D;border:1px solid #F2B8B5;border-radius:10px;padding:6px 9px;">
+            <span><strong>${blockedInfo.removable.length}</strong> foto(s) bloqueada(s) por seguridad o privacidad en tu galería.</span>
+            <button type="button" class="vault-mini-btn" id="aihub-clean-blocked" style="flex-shrink:0;background:#B3261E;border-color:#B3261E;color:#FFFFFF;">Limpiar bloqueadas</button>
+          </div>
+        ` : ''}
 
         <div class="aihub-tabs" role="tablist" aria-label="Secciones de Asistente IA">
           <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Activar IA</button>
@@ -1740,6 +1777,10 @@ export class ModalManager {
       e.stopPropagation();
       await this.onPurgePlaceholderItems?.();
       this.render();
+    });
+    document.getElementById('aihub-clean-blocked')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.requestCleanBlockedPhotos();
     });
 
     stack.querySelectorAll('[data-aihub-tab]').forEach((btn) => {
@@ -1828,6 +1869,23 @@ export class ModalManager {
         e.stopPropagation();
         const found = userItems.find((x) => x.id === btn.dataset.aihubRunAi);
         if (found) this.onAnalyzeItemWithAi?.(found);
+      });
+    });
+    stack.querySelectorAll('[data-aihub-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = userItems.find((x) => x.id === btn.dataset.aihubDel);
+        if (!found) return;
+        const elig = evaluatePhotoRemovalEligibility(found, { activeCollections: loadCommercialCollections() });
+        if (!elig.allowed) {
+          this.onShowToast?.(elig.message);
+          return;
+        }
+        this.pendingConfirm = buildRemoveSinglePhotoConfirmation({
+          item: found,
+          wasPublishedToUfi: elig.wasPublishedToUfi
+        });
+        this.open('6d', null, found);
       });
     });
     stack.querySelectorAll('[data-aihub-open-col]').forEach((btn) => {
@@ -2324,6 +2382,69 @@ export class ModalManager {
     this.open('confirmClearGallery');
   }
 
+  requestCleanBlockedPhotos() {
+    const blockedInfo = collectRemovableBlockedItems(this.state.allItems || [], {
+      activeCollections: loadCommercialCollections(),
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
+    if (blockedInfo.removable.length === 0) {
+      this.onShowToast?.('No hay fotos bloqueadas pendientes de limpiar');
+      return;
+    }
+    this.open('confirmCleanBlocked');
+  }
+
+  renderCleanBlockedConfirmOverlay() {
+    const blockedInfo = collectRemovableBlockedItems(this.state.allItems || [], {
+      activeCollections: loadCommercialCollections(),
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
+    const spec = buildCleanBlockedPhotosConfirmation({
+      count: blockedInfo.removable.length,
+      skippedProtectedCount: blockedInfo.skippedProtectedCount
+    });
+    if (!spec) {
+      this.close();
+      return;
+    }
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+    stack.innerHTML = `
+      <div class="jp-detail-card" style="border:1px solid #F2B8B5;background:#FFFFFF;">
+        <div class="auth-badge" style="background:#FCE8E6;color:#B3261E;display:inline-flex;align-items:center;gap:6px;">
+          ${this.ic('shield', { size: 15, color: '#B3261E' })}
+          <span>Limpiar bloqueadas</span>
+        </div>
+        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(spec.title)}</div>
+
+        <div class="jp-section" style="background:#FEF2F2;border:1px solid #FECACA;display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:0.78rem;color:#1F2937;font-weight:700;line-height:1.4;">${this.escAttr(spec.summaryLine)}</div>
+          <div style="font-size:0.73rem;color:#374151;line-height:1.42;">${this.escAttr(spec.rightsLine)}</div>
+          <div style="font-size:0.70rem;color:#7F1D1D;line-height:1.38;">${this.escAttr(spec.billingNote)}</div>
+        </div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="sub-fn-btn" id="clean-blocked-cancel" style="flex:1;justify-content:center;">${this.escAttr(spec.cancelLabel)}</button>
+          <button type="button" class="sub-fn-btn" id="clean-blocked-exec" style="flex:1;justify-content:center;background:#B3261E;border-color:#B3261E;color:#FFFFFF;font-weight:700;">${this.escAttr(spec.confirmLabel)}</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
+
+    document.getElementById('clean-blocked-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+    document.getElementById('clean-blocked-exec')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const btn = document.getElementById('clean-blocked-exec');
+      if (btn) btn.disabled = true;
+      await this.onCleanBlockedPhotos?.();
+      this.close();
+    });
+  }
+
   renderClearGalleryConfirmOverlay() {
     const spec = buildClearGalleryConfirmation({ photoCount: this.state.userUploadCount || 0 });
     if (!spec) {
@@ -2498,6 +2619,17 @@ export class ModalManager {
           <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:8px;">
             <div>${gpCount} foto${gpCount === 1 ? '' : 's'} en tu galería · ${usageDetail}</div>
             <div>Saldo PP: <strong>$${ppBalance.toFixed(2)}</strong> · Retirable: <strong>$${withdrawableUsd.toFixed(2)}</strong></div>
+            ${(() => {
+              const blockedAcct = collectRemovableBlockedItems(this.state.allItems || [], {
+                activeCollections: loadCommercialCollections(),
+                blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+              });
+              return blockedAcct.removable.length > 0 ? `
+                <button type="button" class="sub-fn-btn" id="g1-clean-blocked-btn" style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:700;">
+                  Limpiar bloqueadas (${blockedAcct.removable.length})
+                </button>
+              ` : '';
+            })()}
             ${userCount > 0 ? `
               <button type="button" class="sub-fn-btn" id="g1-clear-gallery-btn" style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:600;">
                 Borrar galería completa…
@@ -2561,6 +2693,10 @@ export class ModalManager {
         return;
       }
       this.runAuthorizedDataTransfer('export', () => this.onExportVaultBackup?.());
+    });
+    document.getElementById('g1-clean-blocked-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.requestCleanBlockedPhotos();
     });
     document.getElementById('g1-clear-gallery-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4624,6 +4760,32 @@ export class ModalManager {
         ` : ''}
       `;
       })()}
+      ${item.isUserUpload ? (() => {
+        const removalCheck = evaluatePhotoRemovalEligibility(item, { activeCollections: loadCommercialCollections() });
+        const confirmOpen = this.pendingConfirm?.kind === 'delete_photo' && this.pendingConfirm.itemId === item.id;
+        if (confirmOpen) {
+          return `
+            <div class="jp-confirm-box" id="del-photo-confirm-box" style="background:#FEF2F2;border-color:#B3261E;margin-top:8px;">
+              <div class="jp-confirm-title" style="color:#B3261E;">${this.escAttr(this.pendingConfirm.title)}</div>
+              <div class="jp-confirm-summary">${this.escAttr(this.pendingConfirm.summaryLine)}</div>
+              <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.rightsLine)}</div>
+              <div class="jp-confirm-note">${this.escAttr(this.pendingConfirm.billingNote)}</div>
+              <div class="jp-confirm-actions">
+                <button type="button" class="vault-mini-btn secondary" id="del-photo-cancel">${this.escAttr(this.pendingConfirm.cancelLabel)}</button>
+                <button type="button" class="vault-mini-btn jp-confirm-exec" id="del-photo-exec" style="background:#B3261E;border-color:#B3261E;color:#FFFFFF;">${this.escAttr(this.pendingConfirm.confirmLabel)}</button>
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div style="margin-top:8px;">
+            <button type="button" class="sub-fn-btn" id="btn-6d-delete-photo" ${removalCheck.allowed ? '' : 'disabled'} style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:600;${removalCheck.allowed ? '' : 'opacity:0.55;cursor:not-allowed;'}">
+              <span class="jp-btn-ic">${this.ic('close', { size: 13, color: '#B3261E' })}<span>Eliminar foto de JoubiPick</span></span>
+            </button>
+            ${!removalCheck.allowed ? `<div style="font-size:0.66rem;color:#7F1D1D;margin-top:3px;line-height:1.3;">${this.escAttr(removalCheck.message)}</div>` : ''}
+          </div>
+        `;
+      })() : ''}
       ${this.renderFichaVisualFooter(item)}
       ${this.renderCardNavBar(item)}
     `;
@@ -4686,6 +4848,39 @@ export class ModalManager {
       if (!pending || pending.kind !== 'license' || pending.itemId !== item.id) return;
       this.pendingConfirm = null;
       this.onSelectLicense?.(item, pending.licenseType);
+    });
+    document.getElementById('btn-6d-delete-photo')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const removalCheck = evaluatePhotoRemovalEligibility(item, { activeCollections: loadCommercialCollections() });
+      if (!removalCheck.allowed) {
+        this.onShowToast?.(removalCheck.message);
+        return;
+      }
+      this.pendingConfirm = buildRemoveSinglePhotoConfirmation({
+        item,
+        wasPublishedToUfi: removalCheck.wasPublishedToUfi
+      });
+      this.render();
+      document.getElementById('del-photo-confirm-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    document.getElementById('del-photo-cancel')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.pendingConfirm = null;
+      this.render();
+    });
+    document.getElementById('del-photo-exec')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const pending = this.pendingConfirm;
+      if (!pending || pending.kind !== 'delete_photo' || pending.itemId !== item.id) return;
+      const execBtn = document.getElementById('del-photo-exec');
+      if (execBtn) execBtn.disabled = true;
+      const res = await this.onDeleteOwnPhoto?.(item);
+      if (res?.ok) {
+        this.pendingConfirm = null;
+        this.close();
+      } else if (execBtn) {
+        execBtn.disabled = false;
+      }
     });
   }
 

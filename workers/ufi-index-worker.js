@@ -1311,6 +1311,75 @@ export default {
       }, 201);
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/ufi/fichas/withdraw') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) {
+        return jsonResponse({ success: false, error: auth.error }, auth.status);
+      }
+      if (auth.payload.action !== 'withdraw_fichas') {
+        return jsonResponse({ success: false, error: 'invalid_withdraw_action' }, 400);
+      }
+      const rawIdus = Array.isArray(auth.payload.idus)
+        ? auth.payload.idus
+        : (auth.payload.idu ? [auth.payload.idu] : []);
+      const idus = Array.from(new Set(
+        rawIdus.map((x) => String(x || '').trim()).filter((x) => x.length >= 3 && x.length <= 120)
+      )).slice(0, 50);
+      if (idus.length === 0) {
+        return jsonResponse({ success: false, error: 'invalid_withdraw_idus' }, 400);
+      }
+
+      const fichasSnap = await loadFichasSnapshot(env);
+      const snapByIdu = new Map();
+      for (const it of fichasSnap.items) {
+        if (it?.idu) snapByIdu.set(it.idu, it);
+      }
+
+      const removed = [];
+      const notFound = [];
+      const forbidden = [];
+
+      for (const idu of idus) {
+        const existing = await env.UFI_INDEX.get(`ficha:${idu}`, { type: 'json' });
+        const ownerNodeId = existing?.nodeId || snapByIdu.get(idu)?.nodeId || '';
+        if (!ownerNodeId) {
+          notFound.push(idu);
+          continue;
+        }
+        if (ownerNodeId !== auth.nodeId) {
+          forbidden.push(idu);
+          continue;
+        }
+        if (existing) {
+          await env.UFI_INDEX.delete(`ficha:${idu}`);
+        }
+        snapByIdu.delete(idu);
+        removed.push(idu);
+      }
+
+      let totalGlobalAd = Math.max(0, snapByIdu.size);
+      if (removed.length > 0) {
+        const nextItems = trimFichasForSnapshot(Array.from(snapByIdu.values()));
+        totalGlobalAd = nextItems.length;
+        await env.UFI_INDEX.put(SNAPSHOT_FICHAS_KEY, JSON.stringify({
+          version: `f-${Date.now().toString(36)}-${nextItems.length}`,
+          updatedAt: new Date().toISOString(),
+          totalGlobalAd,
+          items: nextItems
+        }));
+      }
+
+      return jsonResponse({
+        success: true,
+        nodeVersion: 'ufi-index-v7',
+        removed,
+        notFound,
+        forbidden,
+        totalGlobalAd
+      });
+    }
+
     // Nivel 2: Control centralizado de solicitudes de exportación/importación de data AD
     if (request.method === 'POST' && url.pathname === '/api/ufi/data-requests') {
       const body = await request.json().catch(() => null);

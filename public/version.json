@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v54",
-  "apkVersionCode": 19,
-  "apkVersionName": "1.18",
+  "pwaVersion": "v55",
+  "apkVersionCode": 20,
+  "apkVersionName": "1.19",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Mosaico estricto de convocatorias (solo UF participantes/temáticas sin relleno ajeno), pastilla inferior sólida legible y ordenamiento temático más preciso.",
+  "notes": "Eliminación individual de fotos propias (local y retiro firmado del Índice Global UFI) y botón Limpiar bloqueadas para desincorporar UF bloqueadas por seguridad o privacidad.",
   "releasedAt": "2026-12-28"
 }

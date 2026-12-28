@@ -82,6 +82,7 @@ import {
   publishUfiCollection,
   publishSignedFichaToUfi,
   publishSignedFichasBatchToUfi,
+  withdrawSignedFichasFromUfi,
   mergeLocalAndGlobalCatalog
 } from './services/ufiIndex.js';
 import {
@@ -98,6 +99,7 @@ import {
   isWhatsAppOrDownloadedFilename
 } from './domain/atlasPolicy.js';
 import { filterItemsForContestMosaic } from './domain/contestPolicy.js';
+import { evaluatePhotoRemovalEligibility, collectRemovableBlockedItems } from './domain/photoRemovalPolicy.js';
 import {
   getCachedQueryTranslation,
   translateQueryUniversal
@@ -887,6 +889,55 @@ function getFullVisualUniverse() {
   const combined = [...sharedFirst, ...userFirst, ...rest];
   const collapsed = applyBurstCollapseForMosaic(combined);
   return collapsed.length > 0 ? collapsed : baseCatalog;
+}
+
+async function removeOwnPhotosLocallyAndFromUfi(targetItems = []) {
+  const ids = Array.from(new Set(
+    (Array.isArray(targetItems) ? targetItems : [])
+      .map((it) => String(it?.id || '').trim())
+      .filter(Boolean)
+  ));
+  if (ids.length === 0) {
+    return { removedLocalCount: 0, withdrawnCount: 0, withdrawnError: null };
+  }
+  const idSet = new Set(ids);
+  try {
+    if (typeof aiQueue?.removeByIds === 'function') aiQueue.removeByIds(ids);
+  } catch {}
+  await deleteVaultItemsByIds(ids);
+  baseCatalog = baseCatalog.filter((it) => !idSet.has(it.id));
+  ids.forEach((id) => savedCpIds.delete(id));
+  persistSavedCpIds(savedCpIds);
+  if (lastSelectedMosaicItem && idSet.has(lastSelectedMosaicItem.id)) {
+    lastSelectedMosaicItem = null;
+  }
+  if (baseCatalog.length === 0) {
+    baseCatalog = SEED_DATA.map((raw) => new IDU(raw));
+  }
+  tiledDeskItems = buildDeskGrid(baseCatalog);
+  modals.setState({ allItems: baseCatalog, gpCount: savedCpIds.size });
+  refreshCanvas();
+  saveSessionNow();
+  syncAtlasFabVisibility();
+
+  let withdrawnCount = 0;
+  let withdrawnError = null;
+  const ufiCfg = getUfiNodeConfig();
+  if (ufiCfg?.nodeUrl) {
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const wRes = await withdrawSignedFichasFromUfi(chunk, ufiCfg.nodeUrl);
+      if (wRes?.success) {
+        withdrawnCount += Array.isArray(wRes.removed) ? wRes.removed.length : 0;
+      } else if (!wRes?.skipped) {
+        withdrawnError = wRes?.error || 'withdraw_failed';
+      }
+    }
+    if (withdrawnCount > 0) {
+      ufiSyncVersionState.vf = '';
+    }
+  }
+  return { removedLocalCount: ids.length, withdrawnCount, withdrawnError };
 }
 
 function getActiveBasePool() {
@@ -2141,6 +2192,39 @@ const modals = new ModalManager({
     saveSessionNow();
     showToast(`Se limpiaron ${badIds.length} archivo(s) sin imagen real (.HEIC / ilegibles)`);
     return badIds.length;
+  },
+  onDeleteOwnPhoto: async (item) => {
+    const elig = evaluatePhotoRemovalEligibility(item, { activeCollections: loadCommercialCollections() });
+    if (!elig.allowed) {
+      showToast(elig.message);
+      return { ok: false, error: elig.reason };
+    }
+    const res = await removeOwnPhotosLocallyAndFromUfi([item]);
+    if (res.withdrawnError) {
+      showToast('Eliminada de tu galería local (retiro UFI pendiente por red)');
+    } else if (res.withdrawnCount > 0) {
+      showToast('Foto eliminada de tu galería y retirada del Índice Global UFI');
+    } else {
+      showToast('Foto eliminada de JoubiPick (tu original HD sigue en tu dispositivo)');
+    }
+    return { ok: true, ...res };
+  },
+  onCleanBlockedPhotos: async () => {
+    const blockMinorsInUfi = Boolean(getPolicyParam('blockMinorsInUfi'));
+    const info = collectRemovableBlockedItems(baseCatalog, {
+      activeCollections: loadCommercialCollections(),
+      blockMinorsInUfi
+    });
+    if (info.removable.length === 0) {
+      showToast('No hay fotos bloqueadas pendientes de desincorporar');
+      return { ok: true, removedCount: 0, skippedProtectedCount: info.skippedProtectedCount };
+    }
+    const res = await removeOwnPhotosLocallyAndFromUfi(info.removable);
+    const suffix = info.skippedProtectedCount > 0
+      ? ` · ${info.skippedProtectedCount} protegida(s) por venta/colección`
+      : '';
+    showToast(`Se desincorporaron ${info.removable.length} foto(s) bloqueada(s)${suffix}`);
+    return { ok: true, removedCount: info.removable.length, skippedProtectedCount: info.skippedProtectedCount, ...res };
   },
   onClearUserBatch: async () => {
     vaultClearEpoch++;
