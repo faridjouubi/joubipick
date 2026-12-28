@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v53",
-  "apkVersionCode": 18,
-  "apkVersionName": "1.17",
+  "pwaVersion": "v54",
+  "apkVersionCode": 19,
+  "apkVersionName": "1.18",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Concursos y Eventos: filtros siempre visibles, tarjeta más amplia con flechas sobre portada, franja de 4 botones, fix pastilla de colecciones en búsquedas sin resultados y Ver mosaico por convocatoria.",
+  "notes": "Mosaico estricto de convocatorias (solo UF participantes/temáticas sin relleno ajeno), pastilla inferior sólida legible y ordenamiento temático más preciso.",
   "releasedAt": "2026-12-28"
 }

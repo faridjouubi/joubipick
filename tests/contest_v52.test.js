@@ -242,15 +242,17 @@ test('atlasPolicy y signedFicha v52: conservan metadatos de convocatoria y event
   assert.equal(ficha.reservedData?.geoExact, null);
 });
 
-test('filterItemsForContestMosaic v53: prioriza participantes directos, acepta plural/singular y evita falso positivo', () => {
-  const contest = { id: 'cmp_huecos', keywords: 'hueco, calle' };
+test('filterItemsForContestMosaic v53/v54: prioriza participantes directos, coincidencias/peso, singular-plural seguro y evita falso positivo', () => {
+  const contest = { id: 'cmp_agua', keywords: 'agua, rio, lago, costa' };
   const catalog = [
-    { id: 'IDU-direct', title: 'Sin tag exacto', omega: 0.3, tags: [], sourceMetadata: { eventId: 'cmp_huecos' } },
-    { id: 'IDU-plural', title: 'Baches y huecos', omega: 0.8, tags: [{ termino: 'huecos' }] },
-    { id: 'IDU-other', title: 'Oficina', omega: 0.99, tags: [{ termino: 'escritorio' }] }
+    { id: 'IDU-direct', title: 'Sin tag exacto', omega: 0.3, tags: [], sourceMetadata: { eventId: 'cmp_agua' } },
+    { id: 'IDU-portrait', title: 'Selfie mar', omega: 0.99, tags: [{ termino: 'agua', peso: 0.4 }] },
+    { id: 'IDU-lake', title: 'Lago y rio', omega: 0.65, tags: [{ termino: 'lagos', peso: 0.9 }, { termino: 'agua', peso: 0.8 }, { termino: 'rio', peso: 0.9 }] },
+    { id: 'IDU-false-1', title: 'Aguacate fresco', omega: 0.95, tags: [{ termino: 'aguacate', peso: 1 }] },
+    { id: 'IDU-false-2', title: 'Vista de costado', omega: 0.95, tags: [{ termino: 'costado', peso: 1 }] }
   ];
   const hits = filterItemsForContestMosaic(contest, catalog);
-  assert.deepEqual(hits.map((x) => x.id), ['IDU-direct', 'IDU-plural']);
+  assert.deepEqual(hits.map((x) => x.id), ['IDU-direct', 'IDU-lake', 'IDU-portrait']);
 
   const none = filterItemsForContestMosaic({ id: 'cmp_none', keywords: 'volcan' }, catalog);
   assert.equal(none.length, 0);

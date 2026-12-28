@@ -654,6 +654,7 @@ body {
   padding: 5px 6px 5px 12px;
   border-radius: 999px;
   border: 2px solid #FFFFFF;
+  background: #0B57D0;
   color: #FFFFFF;
   font-size: 0.72rem;
   font-weight: 700;
@@ -675,6 +676,11 @@ body {
 
 .mosaic-view-pill.is-date {
   background: #1E40AF;
+}
+
+.mosaic-view-pill.is-contest {
+  background: #7C3AED;
+  color: #FFFFFF;
 }
 
 .collection-suggest-pill {
@@ -779,6 +785,10 @@ body {
 
 .mosaic-view-pill.is-date .mvp-reset-btn {
   color: #1E40AF;
+}
+
+.mosaic-view-pill.is-contest .mvp-reset-btn {
+  color: #7C3AED;
 }
 
 .mosaic-view-pill.is-empty-search .mvp-reset-btn {

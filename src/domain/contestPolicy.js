@@ -293,6 +293,17 @@ export function evaluateContestCloseAction({
   };
 }
 
+function matchesContestKeyword(term = '', kw = '') {
+  if (!term || !kw) return false;
+  return (
+    term === kw ||
+    term === `${kw}s` ||
+    term === `${kw}es` ||
+    kw === `${term}s` ||
+    kw === `${term}es`
+  );
+}
+
 export function filterItemsForContestMosaic(contest = {}, catalog = []) {
   const contestId = String(contest?.id || '').trim();
   const keywords = parseKeywords(contest?.keywords ?? contest?.tags ?? '');
@@ -311,33 +322,58 @@ export function filterItemsForContestMosaic(contest = {}, catalog = []) {
       continue;
     }
     if (keywords.length === 0) continue;
-    const itemTerms = new Set(
-      (Array.isArray(item.tags) ? item.tags : [])
-        .map((t) => normalizeText(typeof t === 'string' ? t : t?.termino))
-        .filter(Boolean)
-    );
-    for (const tok of parseKeywords(item.title || '')) itemTerms.add(tok);
-    let matched = false;
+
+    const tagWeightMap = new Map();
+    for (const rawTag of (Array.isArray(item.tags) ? item.tags : [])) {
+      const term = normalizeText(typeof rawTag === 'string' ? rawTag : rawTag?.termino);
+      if (!term) continue;
+      const peso = typeof rawTag === 'object' && Number.isFinite(Number(rawTag?.peso))
+        ? Math.max(0.1, Number(rawTag.peso))
+        : 1;
+      const prev = tagWeightMap.get(term) || 0;
+      if (peso > prev) tagWeightMap.set(term, peso);
+    }
+    const titleTokens = parseKeywords(item.title || '');
+
+    let tagHits = 0;
+    let tagWeightSum = 0;
     for (const kw of keywords) {
-      for (const term of itemTerms) {
-        if (
-          term === kw ||
-          (kw.length >= 4 && term.startsWith(kw)) ||
-          (term.length >= 4 && kw.startsWith(term))
-        ) {
-          matched = true;
-          break;
+      let bestWeight = 0;
+      for (const [term, peso] of tagWeightMap.entries()) {
+        if (matchesContestKeyword(term, kw) && peso > bestWeight) {
+          bestWeight = peso;
         }
       }
-      if (matched) break;
+      if (bestWeight === 0) {
+        for (const tok of titleTokens) {
+          if (matchesContestKeyword(tok, kw)) {
+            bestWeight = 0.5;
+            break;
+          }
+        }
+      }
+      if (bestWeight > 0) {
+        tagHits++;
+        tagWeightSum += bestWeight;
+      }
     }
-    if (matched) {
+
+    if (tagHits > 0) {
       seen.add(item.id);
-      byKeyword.push(item);
+      byKeyword.push({
+        item,
+        tagHits,
+        tagWeightSum,
+        omega: Number(item.omega) || 0
+      });
     }
   }
 
   direct.sort((a, b) => (Number(b.omega) || 0) - (Number(a.omega) || 0));
-  byKeyword.sort((a, b) => (Number(b.omega) || 0) - (Number(a.omega) || 0));
-  return [...direct, ...byKeyword];
+  byKeyword.sort((a, b) => {
+    if (b.tagHits !== a.tagHits) return b.tagHits - a.tagHits;
+    if (Math.abs(b.tagWeightSum - a.tagWeightSum) > 1e-6) return b.tagWeightSum - a.tagWeightSum;
+    return b.omega - a.omega;
+  });
+  return [...direct, ...byKeyword.map((entry) => entry.item)];
 }

@@ -1200,7 +1200,7 @@ function getFilterResult() {
     if (contestHits.length > 0) {
       lastMatchedPool = contestHits;
       return {
-        items: buildDeskGridFromPool(contestHits, fullUniverse),
+        items: buildDeskGridFromPool(contestHits, null),
         matchedCount: contestHits.length,
         broadenedLabel: null
       };
@@ -2919,6 +2919,7 @@ function syncAtlasFabVisibility() {
     const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive || contestActive || zeroSearchMatch) && !baseBlocked && !focusedCollectionId;
     mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
     mosaicViewPillEl.classList.toggle('is-empty-search', zeroSearchMatch);
+    mosaicViewPillEl.classList.toggle('is-contest', Boolean(contestActive) && !zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-gp', Boolean(onlyMyGallery) && !zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-collections', Boolean(onlyCollectionsMode) && !onlyMyGallery && !zeroSearchMatch);
     mosaicViewPillEl.classList.toggle('is-date', Boolean(dateActive) && !onlyMyGallery && !onlyCollectionsMode && !zeroSearchMatch);
