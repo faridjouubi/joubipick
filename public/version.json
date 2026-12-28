@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v60",
-  "apkVersionCode": 25,
-  "apkVersionName": "1.24",
+  "pwaVersion": "v61",
+  "apkVersionCode": 26,
+  "apkVersionName": "1.25",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Fix de aislamiento geográfico: el filtro del mapa/Atlas (selectedLocation) ya nunca contamina la ubicación de fotos subidas sin EXIF GPS (quedan como sin_gps_propio); tocar el fondo del Atlas no fija ubicación global.",
+  "notes": "Atlas mejorado: modo Solo puntos sin miniaturas en todos los zooms, desmarcado de pines de ubicación en 1 toque, y riel vertical MD3 unificado (+, −, Mi ubicación, Visión global en 2 tiempos, Solo puntos).",
   "releasedAt": "2026-12-28"
 }

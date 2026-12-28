@@ -11,6 +11,9 @@ import {
   clusterPointsByScreenGrid,
   countUniqueGalleries,
   computePresenceDotRadius,
+  computePresenceDotStyle,
+  shouldRenderAtlasThumbnails,
+  resolveGlobalViewAction,
   computeBalancedFocusView
 } from '../domain/atlasPolicy.js';
 import {
@@ -195,6 +198,8 @@ export class MapExplorer {
     this.focusedItemId = null;
     this.matchedItemIds = null;
     this._piCenteredFocus = false;
+    this.hideThumbnails = false;
+    this._fittedAllOnce = false;
 
     this.buildDom();
   }
@@ -202,6 +207,19 @@ export class MapExplorer {
   applyI18n() {
     if (this.searchInput) this.searchInput.setAttribute('placeholder', t('atlas.searchPlaceholder'));
     if (this.clearInputBtn) this.clearInputBtn.setAttribute('aria-label', t('atlas.clearSearch'));
+    if (this.toggleThumbsBtn) {
+      const tip = this.hideThumbnails ? t('atlas.dotsOnlyOff') : t('atlas.dotsOnlyOn');
+      this.toggleThumbsBtn.setAttribute('title', tip);
+      this.toggleThumbsBtn.setAttribute('aria-label', tip);
+    }
+    if (this.zoomInBtn) {
+      this.zoomInBtn.setAttribute('title', t('atlas.zoomIn'));
+      this.zoomInBtn.setAttribute('aria-label', t('atlas.zoomIn'));
+    }
+    if (this.zoomOutBtn) {
+      this.zoomOutBtn.setAttribute('title', t('atlas.zoomOut'));
+      this.zoomOutBtn.setAttribute('aria-label', t('atlas.zoomOut'));
+    }
     if (this.fitAllBtn) {
       this.fitAllBtn.setAttribute('title', t('atlas.fitAllTitle'));
       this.fitAllBtn.setAttribute('aria-label', t('atlas.fitAllTitle'));
@@ -210,11 +228,15 @@ export class MapExplorer {
       this.locateBtn.setAttribute('title', t('atlas.locateTitle'));
       this.locateBtn.setAttribute('aria-label', t('atlas.locateTitle'));
     }
+    if (this.clearPinBtn) {
+      this.clearPinBtn.setAttribute('title', t('atlas.clearPin'));
+      this.clearPinBtn.setAttribute('aria-label', t('atlas.clearPin'));
+    }
     if (this.backBtn) this.backBtn.textContent = t('atlas.backToMosaic');
     if (this.mode !== 'atlas' && this.applyBtn) this.applyBtn.textContent = t('atlas.viewMosaic');
     if (this.mode === 'atlas') {
       if (typeof this.renderAtlasFilters === 'function') this.renderAtlasFilters();
-      if (typeof this.renderChips === 'function') this.renderChips();
+      if (typeof this.renderChipsAndSummary === 'function') this.renderChipsAndSummary();
     }
   }
 
@@ -238,12 +260,29 @@ export class MapExplorer {
 
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
-      <button type="button" class="map-locate-btn map-fitall-btn" id="jp-map-fit-all" title="${t('atlas.fitAllTitle')}" aria-label="${t('atlas.fitAllTitle')}">
-        ${renderInlineIcon('globe', { size: 17, color: 'currentColor' })}
-      </button>
-      <button type="button" class="map-locate-btn" id="jp-map-locate" title="${t('atlas.locateTitle')}" aria-label="${t('atlas.locateTitle')}">
-        ${renderInlineIcon('target', { size: 18, color: 'currentColor' })}
-      </button>
+      <div class="jp-map-controls-rail" id="jp-map-controls-rail" role="group" aria-label="Atlas controls">
+        <button type="button" class="jp-map-ctrl-btn" id="jp-map-toggle-thumbs" aria-pressed="false" title="${t('atlas.dotsOnlyOn')}" aria-label="${t('atlas.dotsOnlyOn')}">
+          ${renderInlineIcon('eye', { size: 17, color: 'currentColor' })}
+        </button>
+        <div class="jp-map-zoom-group">
+          <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-in" title="${t('atlas.zoomIn')}" aria-label="${t('atlas.zoomIn')}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <div class="jp-map-zoom-divider"></div>
+          <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-out" title="${t('atlas.zoomOut')}" aria-label="${t('atlas.zoomOut')}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
+          </button>
+        </div>
+        <button type="button" class="jp-map-ctrl-btn" id="jp-map-locate" title="${t('atlas.locateTitle')}" aria-label="${t('atlas.locateTitle')}">
+          ${renderInlineIcon('target', { size: 17, color: 'currentColor' })}
+        </button>
+        <button type="button" class="jp-map-ctrl-btn" id="jp-map-fit-all" title="${t('atlas.fitAllTitle')}" aria-label="${t('atlas.fitAllTitle')}">
+          ${renderInlineIcon('globe', { size: 17, color: 'currentColor' })}
+        </button>
+        <button type="button" class="jp-map-ctrl-btn is-danger" id="jp-map-clear-pin" title="${t('atlas.clearPin')}" aria-label="${t('atlas.clearPin')}" style="display:none;">
+          ${renderInlineIcon('close', { size: 16, color: 'currentColor' })}
+        </button>
+      </div>
 
       <div class="map-bottom-panel" id="jp-map-bottom">
         <div class="map-hint" id="jp-map-hint">${t('atlas.loading')}</div>
@@ -266,16 +305,63 @@ export class MapExplorer {
     this.hintEl = this.layerEl.querySelector('#jp-map-hint');
     this.applyBtn = this.layerEl.querySelector('#jp-map-apply');
     this.backBtn = this.layerEl.querySelector('#jp-map-back');
+    this.toggleThumbsBtn = this.layerEl.querySelector('#jp-map-toggle-thumbs');
+    this.zoomInBtn = this.layerEl.querySelector('#jp-map-zoom-in');
+    this.zoomOutBtn = this.layerEl.querySelector('#jp-map-zoom-out');
     this.fitAllBtn = this.layerEl.querySelector('#jp-map-fit-all');
     this.locateBtn = this.layerEl.querySelector('#jp-map-locate');
+    this.clearPinBtn = this.layerEl.querySelector('#jp-map-clear-pin');
 
+    this.toggleThumbsBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideThumbnails = !this.hideThumbnails;
+      this.toggleThumbsBtn.classList.toggle('is-active', this.hideThumbnails);
+      this.toggleThumbsBtn.setAttribute('aria-pressed', String(this.hideThumbnails));
+      const tip = this.hideThumbnails ? t('atlas.dotsOnlyOff') : t('atlas.dotsOnlyOn');
+      this.toggleThumbsBtn.setAttribute('title', tip);
+      this.toggleThumbsBtn.setAttribute('aria-label', tip);
+      this.renderAtlasOverlays();
+      this.scheduleDrawPresenceDots();
+      this.renderChipsAndSummary();
+      this.onShowToast?.(this.hideThumbnails ? t('atlas.dotsOnlyToastOn') : t('atlas.dotsOnlyToastOff'));
+    });
+    this.zoomInBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._fittedAllOnce = false;
+      this.map?.zoomIn({ duration: 220 });
+    });
+    this.zoomOutBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._fittedAllOnce = false;
+      this.map?.zoomOut({ duration: 220 });
+    });
     this.fitAllBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.fitAllMappedItems({ animate: true });
+      if (this.selectedMarker) this.clearSelectionMarker({ notify: true });
+      const visibleCount = this.getVisibleFilteredMappedEntries().length;
+      const action = resolveGlobalViewAction({
+        alreadyFittedAll: this._fittedAllOnce,
+        hasPoints: visibleCount > 0
+      });
+      if (action === 'world_overview' && this.map) {
+        this._fittedAllOnce = false;
+        this.map.flyTo({ center: [-25, 18], zoom: 1.6, duration: 550 });
+        this.onShowToast?.(t('atlas.worldViewToast'));
+      } else {
+        this._fittedAllOnce = true;
+        this.fitAllMappedItems({ animate: true });
+        this.onShowToast?.(t('atlas.fitAllToast', { count: visibleCount }));
+      }
     });
     this.locateBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
+      this._fittedAllOnce = false;
       this.locateUser();
+    });
+    this.clearPinBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.clearSelectionMarker({ notify: true });
+      this.onShowToast?.(t('atlas.pinClearedToast'));
     });
 
     this.searchInput.addEventListener('input', () => {
@@ -300,6 +386,10 @@ export class MapExplorer {
       this.searchInput.value = '';
       this.clearInputBtn.style.display = 'none';
       this.suggestionsEl.style.display = 'none';
+      if (this.selectedMarker) {
+        this.clearSelectionMarker({ notify: true });
+        this.onShowToast?.(t('atlas.pinClearedToast'));
+      }
       this.searchInput.focus();
     });
 
@@ -369,7 +459,10 @@ export class MapExplorer {
       });
 
       this.map = map;
-      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+
+      map.on('movestart', (ev) => {
+        if (ev?.originalEvent) this._fittedAllOnce = false;
+      });
 
       map.on('error', () => {
         if (!this.mapReady && !this.usedFallbackStyle && this.map) {
@@ -415,8 +508,8 @@ export class MapExplorer {
       });
 
       map.on('mousemove', (e) => {
-        if (this.mode === 'atlas' && this.map && this.map.getZoom() < 9.5) {
-          const hit = this.findNearestPresencePoint(e.point, 14);
+        if (this.mode === 'atlas' && this.map && (this.hideThumbnails || this.map.getZoom() < 9.5)) {
+          const hit = this.findNearestPresencePoint(e.point, 18);
           this.map.getCanvas().style.cursor = hit ? 'pointer' : '';
         }
       });
@@ -429,10 +522,16 @@ export class MapExplorer {
         }
         // En modo Atlas (exploración visual), no fijar un selectedLocation global por tocar el fondo
         if (this.mode === 'atlas') {
-          if (this.map && this.map.getZoom() < 9.5) {
-            const hit = this.findNearestPresencePoint(e.point, 16);
+          const zoomNow = this.map ? this.map.getZoom() : 0;
+          if (this.map && (this.hideThumbnails || zoomNow < 9.5)) {
+            const hit = this.findNearestPresencePoint(e.point, 18);
             if (hit) {
-              this.map.easeTo({ center: [hit.lng, hit.lat], zoom: 10.6, duration: 450 });
+              if (this.hideThumbnails && zoomNow >= 12.2 && hit.item) {
+                this.onSelectIdu?.(hit.item);
+              } else {
+                const nextZoom = Math.min(13.5, Math.max(10.8, zoomNow + 2.4));
+                this.map.easeTo({ center: [hit.lng, hit.lat], zoom: nextZoom, duration: 420 });
+              }
             }
           }
           return;
@@ -472,6 +571,7 @@ export class MapExplorer {
         });
         points.push({
           id: item.id,
+          item,
           lng: base.lng,
           lat: base.lat,
           color: style.color,
@@ -521,19 +621,41 @@ export class MapExplorer {
     const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched';
     if (!this.isOpenFlag || this.mode !== 'atlas' || !map || !this.mapReady || !showUf) return;
     const zoom = map.getZoom();
-    if (zoom >= 9.5 || !this.presencePoints.length) return;
+    if ((!this.hideThumbnails && zoom >= 9.5) || !this.presencePoints.length) return;
 
-    const { radius, strokeWidth } = computePresenceDotRadius(zoom);
+    const { radius, strokeWidth } = computePresenceDotStyle(zoom, { dotsOnly: this.hideThumbnails });
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = strokeWidth;
 
+    let focusedPt = null;
     for (const p of this.presencePoints) {
       const pt = map.project([p.lng, p.lat]);
-      if (pt.x < -12 || pt.x > cssW + 12 || pt.y < -12 || pt.y > cssH + 12) continue;
+      if (pt.x < -16 || pt.x > cssW + 16 || pt.y < -16 || pt.y > cssH + 16) continue;
+      if (this.hideThumbnails && this.focusedItemId && p.id === this.focusedItemId) {
+        focusedPt = { p, pt };
+        continue;
+      }
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
+      ctx.stroke();
+    }
+
+    // En modo Solo puntos, destacar el Foco Central con doble aro azul limpio (sin tarjeta gigante)
+    if (focusedPt) {
+      ctx.beginPath();
+      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, radius + 4.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0B57D0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(focusedPt.pt.x, focusedPt.pt.y, radius + 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0B57D0';
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
   }
@@ -611,13 +733,14 @@ export class MapExplorer {
     const showUf = this.atlasFilter === 'all' || this.atlasFilter === 'own' || this.atlasFilter === 'ufi' || this.atlasFilter === 'matched';
     const showCc = this.atlasFilter === 'all' || this.atlasFilter === 'cc';
     const showEvents = this.atlasFilter === 'all' || this.atlasFilter === 'events';
-    const isPresenceDots = showUf && zoom < 9.5;
-    const isGalleryTotals = showUf && zoom >= 9.5 && zoom < 12.2;
-    const isPhotoTotals = showUf && zoom >= 12.2 && zoom < 14.2;
-    const isUnfoldMode = showUf && zoom >= 14.2;
+    const isPresenceDots = showUf && (this.hideThumbnails || zoom < 9.5);
+    const renderThumbs = shouldRenderAtlasThumbnails({ mode: this.mode, hideThumbnails: this.hideThumbnails });
+    const isGalleryTotals = renderThumbs && showUf && zoom >= 9.5 && zoom < 12.2;
+    const isPhotoTotals = renderThumbs && showUf && zoom >= 12.2 && zoom < 14.2;
+    const isUnfoldMode = renderThumbs && showUf && zoom >= 14.2;
     const vaultInstalledMs = getStoredVaultInstalledMs();
 
-    // Niveles 1 y 2 (< 9.5): puntos pequeños de presencia sin números sobre lienzo 2D DPR-aware
+    // Puntos de presencia sobre lienzo 2D DPR-aware (< 9.5 en vista normal; todos los zooms en Solo puntos)
     this.scheduleDrawPresenceDots();
 
     const focusedEntry = this.focusedItemId
@@ -631,8 +754,8 @@ export class MapExplorer {
         })
       : null;
 
-    // Foco Central persistente en vista regional/global (< 9.5) para nunca perderlo al alejar
-    if (isPresenceDots && focusedEntry) {
+    // Foco Central persistente en vista regional/global solo cuando se permiten miniaturas
+    if (renderThumbs && isPresenceDots && focusedEntry) {
       const fItem = focusedEntry.item;
       const thumb = fItem.thumbnailUrl || fItem.mediaUrl || '';
       const rawTag = this.currentTextQuery
@@ -1174,17 +1297,49 @@ export class MapExplorer {
   placeSelectionMarker(lat, lng) {
     const valid = parseValidAtlasCoord(lat, lng);
     if (!this.map || !this.maplibregl || !valid) return;
+    if (this.clearPinBtn) this.clearPinBtn.style.display = 'inline-flex';
     if (this.selectedMarker) {
       this.selectedMarker.setLngLat([valid.lng, valid.lat]);
       return;
     }
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
     el.className = 'atlas-icon-pin';
-    el.style.cssText = 'width:30px;height:30px;border-radius:50%;background:#D93025;';
+    el.title = t('atlas.clearPin');
+    el.setAttribute('aria-label', t('atlas.clearPin'));
+    el.style.cssText = 'width:30px;height:30px;border-radius:50%;background:#D93025;cursor:pointer;border:2px solid #FFFFFF;';
     el.innerHTML = renderInlineIcon('pin', { size: 15, color: '#FFFFFF' });
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.clearSelectionMarker({ notify: true });
+      this.onShowToast?.(t('atlas.pinClearedToast'));
+    });
     this.selectedMarker = new this.maplibregl.Marker({ element: el })
       .setLngLat([valid.lng, valid.lat])
       .addTo(this.map);
+  }
+
+  clearSelectionMarker({ notify = true } = {}) {
+    if (this.selectedMarker) {
+      try { this.selectedMarker.remove(); } catch {}
+      this.selectedMarker = null;
+    }
+    this.currentLocation = null;
+    if (this.clearPinBtn) this.clearPinBtn.style.display = 'none';
+    if (notify) {
+      this.onClearLocation?.();
+    }
+    if (typeof this.renderChipsAndSummary === 'function') this.renderChipsAndSummary();
+  }
+
+  getVisibleFilteredMappedEntries() {
+    const mapped = this.lastAtlasPartition?.mapped || [];
+    if (this.atlasFilter === 'own') return mapped.filter((e) => Boolean(e.item?.isUserUpload));
+    if (this.atlasFilter === 'ufi') return mapped.filter((e) => !e.item?.isUserUpload);
+    if (this.atlasFilter === 'matched' && this.matchedItemIds) {
+      return mapped.filter((e) => this.matchedItemIds.has(e.item?.id));
+    }
+    return mapped;
   }
 
   locateUser() {
@@ -1224,8 +1379,10 @@ export class MapExplorer {
 
   fitAllMappedItems({ animate = true } = {}) {
     if (!this.map) return;
+    const filteredEntries = this.getVisibleFilteredMappedEntries();
+    const sourceEntries = filteredEntries.length > 0 ? filteredEntries : (this.lastAtlasPartition?.mapped || []);
     const pts = [];
-    for (const entry of this.lastAtlasPartition?.mapped || []) {
+    for (const entry of sourceEntries) {
       pts.push([entry.base.lng, entry.base.lat]);
     }
     if (pts.length === 0) {
@@ -1247,7 +1404,7 @@ export class MapExplorer {
     }
     if (maxLng - minLng > 0.005 || maxLat - minLat > 0.005) {
       this.map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
-        padding: { top: 120, bottom: 140, left: 46, right: 56 },
+        padding: { top: 124, bottom: 146, left: 40, right: 64 },
         maxZoom: 8.8,
         duration: animate ? 500 : 0
       });
@@ -1306,10 +1463,12 @@ export class MapExplorer {
       this.syncGpuUfSource();
 
       const validLoc = parseValidAtlasCoord(this.currentLocation?.lat, this.currentLocation?.lng);
-      if (validLoc) {
+      const shouldShowPin = Boolean(validLoc && (this.mode === 'search' || this.searchActive));
+      if (shouldShowPin) {
         this.placeSelectionMarker(validLoc.lat, validLoc.lng);
         this.map.jumpTo({ center: [validLoc.lng, validLoc.lat], zoom: 11 });
       } else if (this.mode === 'atlas') {
+        this.clearSelectionMarker({ notify: false });
         const focusedEntry = this.focusedItemId
           ? this.lastAtlasPartition.mapped.find((e) => e.item?.id === this.focusedItemId)
           : null;
@@ -1376,7 +1535,9 @@ export class MapExplorer {
   renderChipsAndSummary() {
     if (this.mode === 'atlas') {
       this.chipsEl.innerHTML = '';
-      this.hintEl.textContent = 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CP/CC o Evento para participar';
+      this.hintEl.textContent = this.hideThumbnails
+        ? t('atlas.dotsHint')
+        : 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CP/CC o Evento para participar';
       const hasFocusedOnMap = Boolean(
         this.focusedItemId && this.lastAtlasPartition?.mapped?.some((e) => e.item?.id === this.focusedItemId)
       );

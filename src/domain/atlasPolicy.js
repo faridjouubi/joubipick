@@ -517,3 +517,38 @@ export function computePresenceDotRadius(zoom) {
     strokeWidth: Math.round((0.8 + t * 0.5) * 10) / 10
   };
 }
+
+/**
+ * Determina si el Atlas debe renderizar miniaturas fotográficas o solo puntos limpios.
+ */
+export function shouldRenderAtlasThumbnails({ mode = 'atlas', hideThumbnails = false } = {}) {
+  return mode === 'atlas' && !hideThumbnails;
+}
+
+/**
+ * Calcula radio y halo blanco (px CSS) para puntos de presencia en Atlas.
+ * En modo `dotsOnly`, mantiene legibilidad alta en todos los niveles de zoom (1.5 -> 18).
+ */
+export function computePresenceDotStyle(zoom, { dotsOnly = false } = {}) {
+  const base = computePresenceDotRadius(zoom);
+  if (dotsOnly) {
+    return {
+      radius: Math.max(5.5, Math.round((base.radius + 2.2) * 10) / 10),
+      strokeWidth: Math.max(2, Math.round((base.strokeWidth + 0.5) * 10) / 10)
+    };
+  }
+  return {
+    radius: Math.max(4.2, base.radius),
+    strokeWidth: Math.max(1.6, base.strokeWidth)
+  };
+}
+
+/**
+ * Decide la acción del botón Visión Global en 2 tiempos:
+ *   1er toque -> encuadrar todas las UF visibles (`fit_all`).
+ *   2do toque consecutivo (o sin puntos) -> vista planetaria completa (`world_overview`).
+ */
+export function resolveGlobalViewAction({ alreadyFittedAll = false, hasPoints = false } = {}) {
+  if (!hasPoints || alreadyFittedAll) return 'world_overview';
+  return 'fit_all';
+}
