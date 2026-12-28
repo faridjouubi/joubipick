@@ -2947,3 +2947,233 @@ label.jp-guide-final {
   flex-shrink: 0;
   background: #E8EAED;
 }
+
+/* Centro de Analítica de Datos & Centro de Datos CIP (v57) — MD3 sólido sin degradados */
+.jp-analytics-modal {
+  width: min(94vw, 460px);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: #FFFFFF;
+  color: #1E293B;
+  border: 1px solid #CBD5E1;
+  border-radius: 18px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.jp-analytics-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jp-analytics-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0F172A;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jp-analytics-sub {
+  font-size: 0.7rem;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.jp-analytics-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: #F1F5F9;
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.jp-analytics-tab {
+  border: none;
+  border-radius: 9px;
+  padding: 7px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+}
+
+.jp-analytics-tab.is-active {
+  background: #0B57D0;
+  color: #FFFFFF;
+}
+
+.jp-analytics-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.jp-analytics-kpi-grid.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.jp-analytics-kpi {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jp-analytics-kpi-label {
+  font-size: 0.66rem;
+  color: #64748B;
+  font-weight: 600;
+}
+
+.jp-analytics-kpi-val {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.jp-analytics-kpi-meta {
+  font-size: 0.62rem;
+  color: #475569;
+}
+
+.jp-analytics-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.jp-analytics-card-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0F172A;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.jp-analytics-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.jp-analytics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.65rem;
+  color: #334155;
+}
+
+.jp-analytics-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.jp-analytics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 0.7rem;
+}
+
+.jp-analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.65rem;
+}
+
+.jp-analytics-table th,
+.jp-analytics-table td {
+  text-align: left;
+  padding: 4px 5px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.jp-analytics-table th {
+  color: #475569;
+  font-weight: 700;
+}
+
+.jp-analytics-table td.num,
+.jp-analytics-table th.num {
+  text-align: right;
+}
+
+.jp-analytics-horizon {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.jp-analytics-chip {
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jp-analytics-chip.is-active {
+  background: #0B57D0;
+  border-color: #0B57D0;
+  color: #FFFFFF;
+}
+
+.jp-lang-switch {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.jp-lang-btn {
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+  border-radius: 8px;
+  padding: 5px 4px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jp-lang-btn.is-active {
+  background: #0B57D0;
+  border-color: #0B57D0;
+  color: #FFFFFF;
+}

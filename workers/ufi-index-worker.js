@@ -784,6 +784,226 @@ async function verifySignedFicha(ficha) {
   }
 }
 
+// --- Centro de Datos CIP (v57): Corte diario inmutable ($0, 1 write/día) ---
+const ANALYTICS_DAILY_KEY = '__analytics_daily_v1__';
+const ANALYTICS_MAX_DAILY_SNAPSHOTS = 365;
+const ANALYTICS_DICT_VERSION = 'jp-dict-v1.0';
+const ANALYTICS_OPOND_VERSION = 'opond-v1.0';
+const ANALYTICS_K_MIN_UF = 5;
+const ANALYTICS_K_MIN_NODES = 3;
+const ANALYTICS_CANONICAL_WEIGHTS = {
+  social: 0.15,
+  tecnica: 0.25,
+  artistica: 0.25,
+  comercial: 0.15,
+  cultural: 0.20,
+  opondPenalty: -2.0
+};
+
+function computeCipWeightsHash() {
+  const input = canonicalStringify({
+    dictionaryVersion: ANALYTICS_DICT_VERSION,
+    opondRuleVersion: ANALYTICS_OPOND_VERSION,
+    weights: ANALYTICS_CANONICAL_WEIGHTS
+  });
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `w6d-${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function classifyAnalyticsFrameWorker(it) {
+  const kind = String(it?.kind || it?.type || '').toLowerCase();
+  if (it?.isCollection || it?.isGuide || kind === 'collection' || kind === 'coleccion' || it?.frameColor === 'green') {
+    return 'green';
+  }
+  const src = it?.sourceMetadata || {};
+  const fromCamera = src.fromCamera === true || it?.fromCamera === true;
+  const hasGps = Boolean(
+    src.hasGps === true ||
+    src.geoOrigin === 'gps_dispositivo' ||
+    src.geoOrigin === 'exif_gps' ||
+    src.gpsPostInstall === true ||
+    it?.geoVerified === true ||
+    (it?.frameColor === 'yellow' && fromCamera) ||
+    it?.frameColor === 'red'
+  );
+  const nameRaw = String(src.originalFilename || it?.fileName || it?.title || '');
+  const looksWa = /(-wa\d+|whatsapp|screenshot|captura)/i.test(nameRaw);
+  if (fromCamera && !looksWa && hasGps) return 'yellow';
+  if (hasGps) return 'red';
+  return 'white';
+}
+
+function classifyAnalyticsQualityWorker(it) {
+  const raw = String(it?.qualityLabel || it?.sourceMetadata?.qualityLabel || it?.quality || '').trim().toUpperCase();
+  if (raw === 'HD+' || raw === 'HDPLUS' || raw === '4K') return 'HD+';
+  if (raw === 'HD') return 'HD';
+  if (raw === 'REG' || raw === 'STANDARD' || raw === 'LOW') return 'REG';
+  const maxDim = Math.max(Number(it?.sourceMetadata?.width || it?.width || 0), Number(it?.sourceMetadata?.height || it?.height || 0));
+  if (maxDim >= 2400) return 'HD+';
+  if (maxDim >= 1200) return 'HD';
+  return 'REG';
+}
+
+async function computeDailyCipSnapshot(env, { dateKeyUtc = null, refreshToday = false, persist = true } = {}) {
+  const nowIso = new Date().toISOString();
+  const dateKey = dateKeyUtc && /^\d{4}-\d{2}-\d{2}$/.test(dateKeyUtc) ? dateKeyUtc : nowIso.slice(0, 10);
+
+  const [rawFichasSnap, rawAtlasSnap, rawPayQueue, existingDaily] = await Promise.all([
+    env.UFI_INDEX.get(SNAPSHOT_FICHAS_KEY, { type: 'json' }),
+    env.UFI_INDEX.get(SNAPSHOT_ATLAS_KEY, { type: 'json' }),
+    env.UFI_INDEX.get('pay:queue', { type: 'json' }),
+    env.UFI_INDEX.get(ANALYTICS_DAILY_KEY, { type: 'json' })
+  ]);
+
+  const historyList = Array.isArray(existingDaily?.snapshots) ? [...existingDaily.snapshots] : [];
+  const existingIdx = historyList.findIndex((s) => s && s.date === dateKey);
+  if (persist && existingIdx >= 0 && !refreshToday) {
+    return { snapshot: historyList[existingIdx], alreadySealed: true, totalSnapshots: historyList.length };
+  }
+
+  const rawItems = Array.isArray(rawFichasSnap?.items) ? rawFichasSnap.items : [];
+  const snapshotFichasBytes = rawFichasSnap ? UTF8_ENCODER.encode(JSON.stringify(rawFichasSnap)).length : 0;
+  const nodesSet = new Set();
+  const byFrame = { yellow: 0, red: 0, white: 0, green: 0 };
+  const byQuality = { 'HD+': 0, HD: 0, REG: 0 };
+  const regionMap = new Map();
+  const tagCounts = new Map();
+  let opondBlockedCount = 0;
+  let safeUfCount = 0;
+
+  for (const it of rawItems) {
+    if (!it || typeof it !== 'object') continue;
+    const opondScore = Number(it.opondScore ?? it.dimensions?.opond ?? it.sourceMetadata?.opondScore ?? 0);
+    const blocked = (Number.isFinite(opondScore) && opondScore > 0.5)
+      || it.sourceMetadata?.isSensitiveDocument === true
+      || it.isSensitiveDocument === true
+      || it.sourceMetadata?.containsMinor === true
+      || it.containsMinor === true
+      || it.blockedForThirdParties === true;
+    if (blocked) {
+      opondBlockedCount++;
+      continue;
+    }
+    safeUfCount++;
+    const nk = String(it.nodeId || it.ownerNodeId || it.ownerId || '').trim();
+    if (nk) nodesSet.add(nk);
+    const fr = classifyAnalyticsFrameWorker(it);
+    const ql = classifyAnalyticsQualityWorker(it);
+    byFrame[fr] = (byFrame[fr] || 0) + 1;
+    byQuality[ql] = (byQuality[ql] || 0) + 1;
+
+    const reg = String(it.sourceMetadata?.macroRegion || it.macroRegion || it.sourceMetadata?.city || it.city || it.country || 'Sin región').trim().slice(0, 42) || 'Sin región';
+    let rb = regionMap.get(reg);
+    if (!rb) { rb = { regionKey: reg, ufCount: 0, nodes: new Set() }; regionMap.set(reg, rb); }
+    rb.ufCount++;
+    if (nk) rb.nodes.add(nk);
+
+    const tagArr = []
+      .concat(Array.isArray(it.tags) ? it.tags : [])
+      .concat(Array.isArray(it.sourceMetadata?.aiTags) ? it.sourceMetadata.aiTags : []);
+    const seenTags = new Set();
+    for (const rawTag of tagArr) {
+      const clean = normLoc(rawTag).replace(/[^a-z0-9_]+/g, ' ').trim();
+      if (clean && clean.length >= 2 && clean.length <= 28 && !seenTags.has(clean)) {
+        seenTags.add(clean);
+        tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+      }
+    }
+  }
+
+  const collections = Array.isArray(rawAtlasSnap?.collections) ? rawAtlasSnap.collections : [];
+  let cpCount = 0;
+  let ccCount = 0;
+  for (const c of collections) {
+    const kind = String(c?.kind || '').toUpperCase();
+    if (kind === 'CC') ccCount++;
+    else if (kind === 'CP') cpCount++;
+  }
+  const eventsCount = Array.isArray(rawAtlasSnap?.events) ? rawAtlasSnap.events.length : 0;
+  const billboardsCount = Array.isArray(rawAtlasSnap?.billboards) ? rawAtlasSnap.billboards.length : 0;
+  const payPendingQueueCount = Array.isArray(rawPayQueue?.items)
+    ? rawPayQueue.items.length
+    : (Array.isArray(rawPayQueue) ? rawPayQueue.length : 0);
+
+  const macroRegions = [];
+  let suppressedCellsCount = 0;
+  let suppressedUfCount = 0;
+  const totalDenom = Math.max(1, safeUfCount);
+  for (const rb of regionMap.values()) {
+    if (rb.ufCount >= ANALYTICS_K_MIN_UF && rb.nodes.size >= ANALYTICS_K_MIN_NODES) {
+      macroRegions.push({
+        regionKey: rb.regionKey,
+        ufCount: rb.ufCount,
+        uniqueNodesCount: rb.nodes.size,
+        sharePct: Number(((rb.ufCount / totalDenom) * 100).toFixed(1)),
+        suppressed: false
+      });
+    } else {
+      suppressedCellsCount++;
+      suppressedUfCount += rb.ufCount;
+    }
+  }
+  macroRegions.sort((a, b) => b.ufCount - a.ufCount);
+  if (suppressedUfCount > 0) {
+    macroRegions.push({
+      regionKey: '__other__',
+      ufCount: suppressedUfCount,
+      uniqueNodesCount: null,
+      sharePct: Number(((suppressedUfCount / totalDenom) * 100).toFixed(1)),
+      suppressed: true,
+      suppressedCellsCount
+    });
+  }
+
+  const topTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 20)
+    .map(([term, count]) => ({ term, count }));
+
+  const coreSnapshot = {
+    date: dateKey,
+    capturedAt: nowIso,
+    usersCount: nodesSet.size,
+    ufCount: safeUfCount,
+    cpCount,
+    ccCount,
+    eventsCount,
+    billboardsCount,
+    snapshotFichasBytes,
+    byFrame,
+    byQuality,
+    opondBlockedCount,
+    payPendingQueueCount,
+    topTags,
+    macroRegions,
+    weightsHash: computeCipWeightsHash(),
+    opondRuleVersion: ANALYTICS_OPOND_VERSION,
+    dictionaryVersion: ANALYTICS_DICT_VERSION,
+    geoExact: null
+  };
+  const manifestHash = await sha256Hex(canonicalStringify(coreSnapshot));
+  const snapshot = { ...coreSnapshot, manifestHash };
+
+  if (persist) {
+    if (existingIdx >= 0) historyList[existingIdx] = snapshot;
+    else historyList.push(snapshot);
+    historyList.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const trimmed = historyList.slice(-ANALYTICS_MAX_DAILY_SNAPSHOTS);
+    await env.UFI_INDEX.put(ANALYTICS_DAILY_KEY, JSON.stringify({
+      version: 'cip-daily-v1',
+      updatedAt: nowIso,
+      snapshots: trimmed
+    }));
+    return { snapshot, alreadySealed: false, totalSnapshots: trimmed.length };
+  }
+
+  return { snapshot, alreadySealed: false, totalSnapshots: historyList.length };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -2344,6 +2564,56 @@ export default {
       return jsonResponse({ success: false, error: 'unknown_admin_action' }, 400);
     }
 
+    // --- Centro de Datos CIP (v57): Historial y corte diario bajo firma OWNER/ADMIN ---
+    if (request.method === 'POST' && url.pathname === '/api/analytics/cip/history') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyOwnerPayAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const [existingDaily, liveRes] = await Promise.all([
+        env.UFI_INDEX.get(ANALYTICS_DAILY_KEY, { type: 'json' }),
+        computeDailyCipSnapshot(env, { persist: false })
+      ]);
+      const snapshots = Array.isArray(existingDaily?.snapshots) ? existingDaily.snapshots : [];
+      return jsonResponse({
+        success: true,
+        snapshots,
+        latest: snapshots.length > 0 ? snapshots[snapshots.length - 1] : null,
+        liveEstimate: liveRes.snapshot,
+        dictionaryVersion: ANALYTICS_DICT_VERSION,
+        opondRuleVersion: ANALYTICS_OPOND_VERSION,
+        geoExact: null
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/analytics/cip/snapshot') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyOwnerPayAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const requestedDate = typeof auth.envelope?.date === 'string' ? auth.envelope.date.trim() : null;
+      const result = await computeDailyCipSnapshot(env, {
+        dateKeyUtc: requestedDate,
+        refreshToday: true,
+        persist: true
+      });
+      return jsonResponse({
+        success: true,
+        snapshot: result.snapshot,
+        totalSnapshots: result.totalSnapshots,
+        alreadySealed: result.alreadySealed
+      });
+    }
+
     return jsonResponse({ success: false, error: 'not_found' }, 404);
+  },
+
+  async scheduled(event, env, ctx) {
+    const work = computeDailyCipSnapshot(env, { refreshToday: false, persist: true });
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(work);
+    } else {
+      await work;
+    }
   }
 };

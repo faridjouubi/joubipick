@@ -1,0 +1,9 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self' https://joubipick-ufi-index.centro-integrado-pensamiento.workers.dev https://generativelanguage.googleapis.com https://api.mymemory.translated.net https://server.arcgisonline.com https://tile.openstreetmap.org https://polygon-bor-rpc.publicnode.com https://rpc.ankr.com https://bsc-dataseed.binance.org https://api.github.com https://www.googleapis.com https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
+
+/version.json
+  Cache-Control: no-store, max-age=0

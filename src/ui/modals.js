@@ -16,7 +16,28 @@ import {
   downloadSignedCertificateJson,
   downloadSignedCertificatePng
 } from '../services/iduCertificate.js';
-import { getUfiNodeConfig } from '../services/ufiIndex.js';
+import {
+  getUfiNodeConfig,
+  fetchCipAnalyticsHistoryFromUfi,
+  captureCipAnalyticsSnapshotOnUfi
+} from '../services/ufiIndex.js';
+import { t, getLang, setLang, SUPPORTED_LANGS, formatNumber, formatPercent, formatDate } from '../i18n/index.js';
+import { translateCanonicalTag } from '../i18n/tagGlossary.js';
+import {
+  ANALYTICS_OTHER_REGION_KEY,
+  buildUserPortfolioAnalytics,
+  buildOpportunityRadarAnalytics,
+  buildCommercialAnalytics,
+  buildCipSystemAnalytics,
+  buildVerifiableAnalyticsExport
+} from '../domain/analyticsEngine.js';
+import {
+  renderSegmentedBarSvg,
+  renderHorizontalBarsSvg,
+  renderSparklineSvg,
+  renderProgressRingSvg,
+  renderProvenanceBadge
+} from './analyticsCharts.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 import { formatDisplayTitle, normalizeContestSlideForModal } from '../domain/shortLinks.js';
@@ -97,7 +118,8 @@ import {
   normalizePublicJwk,
   computeKeyId,
   getPolicyParam,
-  isOwnerSessionActive
+  isOwnerSessionActive,
+  signGovernanceAction
 } from '../domain/ownerGovernance.js';
 import {
   getAccountActivityState,
@@ -790,6 +812,8 @@ export class ModalManager {
     else if (this.activeOverlay === 'dateRange') this.renderDateRangeOverlay();
     else if (this.activeOverlay === 'certificate') this.renderCertificateOverlay();
     else if (this.activeOverlay === 'ownerGovernance') this.renderOwnerGovernanceOverlay();
+    else if (this.activeOverlay === 'analytics') this.renderAnalyticsOverlay();
+    else if (this.activeOverlay === 'cipAnalytics') this.renderCipAnalyticsOverlay();
     else if (this.activeOverlay === 'installGuide') this.renderInstallGuideOverlay();
     this.applyVisualGuideCue();
   }
@@ -2620,6 +2644,11 @@ export class ModalManager {
           </div>
         </div>
 
+        <button type="button" class="sub-fn-btn tonal-md" id="g1-open-analytics" style="width:100%;justify-content:center;gap:6px;margin-top:4px;font-weight:700;">
+          ${this.ic('chart', { size: 15 })}
+          <span>${this.escAttr(t('analytics.entry.accountBtn'))}</span>
+        </button>
+
         <details class="jp-tech-details" style="width:100%;margin-top:2px;">
           <summary>Detalles de cuenta y mantenimiento</summary>
           <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:8px;">
@@ -2681,6 +2710,11 @@ export class ModalManager {
       e.stopPropagation();
       this.commercialTab = 'topup';
       this.open('commercial');
+    });
+    document.getElementById('g1-open-analytics')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.analyticsTab = this.analyticsTab || 'portfolio';
+      this.open('analytics');
     });
     document.getElementById('g1-view-gp')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3043,6 +3077,30 @@ export class ModalManager {
           title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:4px;';
           title.textContent = `Nivel actual: ${PROFILE_LABELS[this.userProfile] || this.userProfile}${verified.verifiedAt ? ' · Verificado' : ''}`;
           body.appendChild(title);
+
+          const langBox = document.createElement('div');
+          langBox.style.cssText = 'margin:4px 0 8px 0;padding:7px 9px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;';
+          const curLang = getLang();
+          langBox.innerHTML = `
+            <div style="font-size:0.69rem;font-weight:700;color:#0F172A;display:flex;align-items:center;gap:5px;">
+              ${this.ic('globe', { size: 13 })}
+              <span>${this.escAttr(t('lang.label'))}</span>
+            </div>
+            <div class="jp-lang-switch">
+              ${SUPPORTED_LANGS.map((code) => `<button type="button" class="jp-lang-btn ${curLang === code ? 'is-active' : ''}" data-jp-lang="${code}">${this.escAttr(t(`lang.${code}`))}</button>`).join('')}
+            </div>
+            <div style="font-size:0.62rem;color:#64748B;margin-top:4px;">${this.escAttr(t('lang.autoHint'))}</div>
+          `;
+          langBox.querySelectorAll('[data-jp-lang]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const nextCode = btn.getAttribute('data-jp-lang') || 'es';
+              setLang(nextCode);
+              this.onShowToast?.(t('lang.changedToast', { lang: t(`lang.${nextCode}`) }));
+              this.render();
+            });
+          });
+          body.appendChild(langBox);
 
           if (this.userProfile !== 'PP') {
             const upBtn = document.createElement('button');
@@ -7228,6 +7286,10 @@ export class ModalManager {
             <button type="button" class="sub-fn-btn primary-md" id="og-sign-apply" style="justify-content:center;">Firmar y aplicar (v${active.version + 1})</button>
             <div style="font-size:0.66rem;color:var(--md-text-secondary);">Al firmar se descarga <code>policy.json</code>. Publícalo en la app para que rija en todos los dispositivos.</div>
           ` : ''}
+          <button type="button" class="sub-fn-btn tonal-md" id="og-open-cip-analytics" style="justify-content:center;gap:6px;font-weight:700;">
+            ${this.ic('chart', { size: 15 })}
+            <span>${this.escAttr(t('analytics.entry.cipBtn'))}</span>
+          </button>
           <button type="button" class="sub-fn-btn" id="og-lock" style="justify-content:center;">Cerrar sesión de ${this.escAttr(session.role === 'OWNER' ? 'propietario' : 'delegado')}</button>
         ` : ''}
 
@@ -7251,6 +7313,11 @@ export class ModalManager {
     };
     document.getElementById('og-gen-owner')?.addEventListener('click', (e) => { e.stopPropagation(); genKey('owner'); });
     document.getElementById('og-gen-delegate')?.addEventListener('click', (e) => { e.stopPropagation(); genKey('delegate'); });
+    document.getElementById('og-open-cip-analytics')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cipHorizonDays = this.cipHorizonDays || 30;
+      this.open('cipAnalytics');
+    });
 
     document.getElementById('og-copy-pub')?.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -8841,5 +8908,525 @@ export class ModalManager {
     };
 
     renderBody();
+  }
+
+  /**
+   * Plano A · Analítica de Usuario (`PI`/`PE`/`PP`) — 100 % trilingüe (`ES/EN/PT`).
+   * Privacidad estricta: `geoExact: null`, sin conteos bajos globales ni rastreadores.
+   */
+  renderAnalyticsOverlay() {
+    const lang = getLang();
+    const tab = this.analyticsTab || 'portfolio';
+    const ownNodeId = String(this.state.localNodeId || '').trim();
+    const allItems = Array.isArray(this.state.allItems) ? this.state.allItems : [];
+    const atlasEvents = Array.isArray(this.state.atlasEvents) ? this.state.atlasEvents : [];
+    const collections = loadCommercialCollections();
+    const blockedRes = collectRemovableBlockedItems(allItems, {
+      activeCollections: collections,
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
+
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+
+    let bodyHtml = '';
+    if (tab === 'portfolio') {
+      const data = buildUserPortfolioAnalytics({
+        allItems,
+        ownNodeId,
+        userProfile: this.userProfile,
+        referralProgress: this.state.referralProgress || null,
+        policyParams: { blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')) },
+        blockedRemovableCount: blockedRes.removable.length
+      });
+      const frameSegs = [
+        { value: data.byFrame.yellow, color: '#F5B400', label: t('frame.yellow') },
+        { value: data.byFrame.red, color: '#EF4444', label: t('frame.red') },
+        { value: data.byFrame.white, color: '#CBD5E1', label: t('frame.white') },
+        { value: data.byFrame.green, color: '#16A34A', label: t('frame.green') }
+      ];
+      const qualSegs = [
+        { value: data.byQuality['HD+'], color: '#0B57D0', label: t('quality.hdPlus') },
+        { value: data.byQuality.HD, color: '#137333', label: t('quality.hd') },
+        { value: data.byQuality.REG, color: '#EA8600', label: t('quality.reg') }
+      ];
+
+      bodyHtml = `
+        <div class="jp-analytics-kpi-grid cols-3">
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.portfolio.ufActive'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(data.totalOwn)}</span>
+          </div>
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.portfolio.avgOmega'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(data.avgOmega, { maximumFractionDigits: 2 })}</span>
+          </div>
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.portfolio.liveVerified'))}</span>
+            <span class="jp-analytics-kpi-val">${formatPercent(data.liveVerifiedPct, 0)}</span>
+          </div>
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(t('analytics.portfolio.framesTitle'))}</span>
+            ${renderProvenanceBadge(data.provenance)}
+          </div>
+          ${renderSegmentedBarSvg(frameSegs, { ariaLabel: t('analytics.portfolio.framesTitle') })}
+          <div class="jp-analytics-legend">
+            ${frameSegs.map((s) => `<span><span class="jp-analytics-legend-dot" style="background:${s.color};"></span>${this.escAttr(s.label)}: <strong>${formatNumber(s.value)}</strong></span>`).join('')}
+          </div>
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(t('analytics.portfolio.qualityTitle'))}</span>
+          </div>
+          ${renderSegmentedBarSvg(qualSegs, { ariaLabel: t('analytics.portfolio.qualityTitle') })}
+          <div class="jp-analytics-legend">
+            ${qualSegs.map((s) => `<span><span class="jp-analytics-legend-dot" style="background:${s.color};"></span>${this.escAttr(s.label)}: <strong>${formatNumber(s.value)}</strong></span>`).join('')}
+          </div>
+          ${data.regUpgradeCandidates > 0 ? `<div class="jp-analytics-row" style="border-color:#FCD34D;background:#FEF7E0;color:#78350F;">${this.escAttr(t('analytics.portfolio.regUpgradeAlert', { count: data.regUpgradeCandidates }))}</div>` : ''}
+          ${data.blockedRemovableCount > 0 ? `
+            <div class="jp-analytics-row" style="border-color:#FCA5A5;background:#FEF2F2;color:#991B1B;">
+              <span>${this.escAttr(t('analytics.portfolio.blockedAlert', { count: data.blockedRemovableCount }))}</span>
+              <button type="button" class="jp-analytics-chip" id="jpa-clean-blocked" style="border-color:#B3261E;color:#B3261E;">${this.escAttr(t('analytics.portfolio.cleanBlockedBtn'))}</button>
+            </div>
+          ` : ''}
+          ${data.totalOwn === 0 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.portfolio.empty'))}</div>` : (data.regUpgradeCandidates === 0 && data.blockedRemovableCount === 0 ? `<div class="jp-analytics-kpi-meta" style="color:#137333;">${this.escAttr(t('analytics.portfolio.noAlerts'))}</div>` : '')}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(data.tierProgress.isMaxTier ? t('analytics.portfolio.tierMax', { tier: 'PP' }) : t('analytics.portfolio.tierTitle', { tier: data.tierProgress.targetProfile }))}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${renderProgressRingSvg(data.tierProgress.ufProgressPct, { color: data.tierProgress.ufProgressPct >= 100 ? '#137333' : '#0B57D0' })}
+            <div style="display:flex;flex-direction:column;gap:4px;font-size:0.71rem;color:#334155;">
+              <div><strong>${this.escAttr(t('analytics.portfolio.tierUf', { current: data.tierProgress.validUfCount, required: data.tierProgress.isMaxTier ? data.tierProgress.validUfCount : data.tierProgress.requiredUf }))}</strong></div>
+              ${!data.tierProgress.isMaxTier && data.tierProgress.requiredReferrals > 0 ? `<div>${this.escAttr(t('analytics.portfolio.tierRefs', { minUf: data.tierProgress.referralMinValidUf, current: data.tierProgress.activeReferrals, required: data.tierProgress.requiredReferrals }))}</div>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (tab === 'radar') {
+      const radar = buildOpportunityRadarAnalytics({
+        allItems,
+        ownNodeId,
+        events: atlasEvents,
+        blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+      });
+      const oppColors = { high: '#137333', medium: '#EA8600', stable: '#0B57D0' };
+      const geoRows = (radar.macroGeo.cells || []).map((c) => ({
+        label: c.regionKey === ANALYTICS_OTHER_REGION_KEY ? t('analytics.radar.otherZones') : c.regionKey,
+        value: c.sharePct,
+        valueLabel: formatPercent(c.sharePct, 1),
+        color: c.suppressed ? '#94A3B8' : '#0B57D0'
+      }));
+
+      bodyHtml = `
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(t('analytics.radar.title'))}</span>
+            ${renderProvenanceBadge(radar.provenance)}
+          </div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.radar.desc'))}</div>
+          ${radar.gaps.length === 0 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.radar.empty'))}</div>` : radar.gaps.map((g) => `
+            <div class="jp-analytics-row">
+              <strong>${this.escAttr(translateCanonicalTag(g.term, lang))}</strong>
+              <span class="jp-analytics-badge" style="background:${oppColors[g.opportunityLevel] || '#0B57D0'}1A;color:${oppColors[g.opportunityLevel] || '#0B57D0'};">${this.escAttr(t(`opportunity.${g.opportunityLevel}`))}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('analytics.radar.contestsTitle'))}</span></div>
+          ${radar.compatibleContests.length === 0 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.radar.contestsEmpty'))}</div>` : radar.compatibleContests.map((c) => `
+            <div class="jp-analytics-row">
+              <div>
+                <div style="font-weight:700;">${this.escAttr(c.title)}</div>
+                <div style="font-size:0.62rem;color:#64748B;">${this.escAttr(c.matchedTerms.map((x) => translateCanonicalTag(x, lang)).join(' · '))}</div>
+              </div>
+              <span class="jp-analytics-badge" style="background:#E8F0FE;color:#0B57D0;">${this.escAttr(t('analytics.radar.contestMatch', { hits: c.hits }))}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('analytics.radar.geoTitle', { k: radar.macroGeo.kThresholdUf }))}</span></div>
+          ${renderHorizontalBarsSvg(geoRows, { maxValue: 100, ariaLabel: t('analytics.radar.geoTitle', { k: radar.macroGeo.kThresholdUf }) })}
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.radar.geoNote', { other: t('analytics.radar.otherZones') }))}${radar.macroGeo.suppressedCellsCount > 0 ? ` · ${this.escAttr(t('analytics.radar.suppressed', { count: radar.macroGeo.suppressedCellsCount }))}` : ''}</div>
+        </div>
+      `;
+    } else {
+      const settings = getBillboardSettings();
+      const mergedBillboards = mergeLocalAndGlobalBillboards({
+        localBillboards: Array.isArray(settings?.campaigns) ? settings.campaigns : [],
+        globalBillboards: Array.isArray(this.state.globalBillboards) ? this.state.globalBillboards : []
+      });
+      const com = buildCommercialAnalytics({
+        userProfile: this.userProfile,
+        ownNodeId,
+        billboards: mergedBillboards,
+        billboardMetrics: getBillboardMetrics(),
+        events: atlasEvents,
+        collections,
+        payAccount: this.payState?.account || null
+      });
+
+      if (!com.isCommercialEnabled) {
+        bodyHtml = `
+          <div class="jp-analytics-card" style="align-items:center;text-align:center;padding:18px 12px;">
+            <div style="font-weight:700;font-size:0.86rem;">${this.escAttr(t('analytics.commercial.lockedTitle'))}</div>
+            <div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.commercial.lockedBody'))}</div>
+            <button type="button" class="sub-fn-btn primary-md" id="jpa-upgrade-btn" style="margin-top:6px;width:auto;padding:8px 14px;">${this.escAttr(t('analytics.commercial.upgradeBtn'))}</button>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div class="jp-analytics-card">
+            <div class="jp-analytics-card-title">
+              <span>${this.escAttr(t('analytics.commercial.billboardsTitle'))}</span>
+              ${renderProvenanceBadge('LOCAL')}
+            </div>
+            <div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.commercial.billboardsNote'))}</div>
+            ${com.billboards.length === 0 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.commercial.billboardsEmpty'))}</div>` : com.billboards.map((b) => `
+              <div class="jp-analytics-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+                <div style="display:flex;justify-content:space-between;"><strong>${this.escAttr(b.title)}</strong>${b.daysLeft !== null ? `<span class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.commercial.daysLeft', { days: b.daysLeft }))}</span>` : ''}</div>
+                <div style="display:flex;justify-content:space-between;font-size:0.65rem;color:#475569;">
+                  <span>${this.escAttr(t('analytics.commercial.impressions'))}: <strong>${formatNumber(b.impressions)}</strong></span>
+                  <span>${this.escAttr(t('analytics.commercial.clicks'))}: <strong>${formatNumber(b.clicks)}</strong></span>
+                  <span>${this.escAttr(t('analytics.commercial.ctr'))}: <strong>${formatPercent(b.ctr, 1)}</strong></span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="jp-analytics-card">
+            <div class="jp-analytics-card-title"><span>${this.escAttr(t('analytics.commercial.collectionsTitle'))}</span></div>
+            <div class="jp-analytics-kpi-grid">
+              <div class="jp-analytics-kpi">
+                <span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.commercial.cpLabel'))}</span>
+                <span class="jp-analytics-kpi-val">${formatNumber(com.collectionsSummary.cpCount)}</span>
+              </div>
+              <div class="jp-analytics-kpi">
+                <span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.commercial.ccLabel'))}</span>
+                <span class="jp-analytics-kpi-val">${formatNumber(com.collectionsSummary.ccCount)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="jp-analytics-card">
+            <div class="jp-analytics-card-title"><span>${this.escAttr(t('analytics.commercial.contestsTitle'))}</span></div>
+            ${com.contests.length === 0 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('analytics.commercial.contestsEmpty'))}</div>` : com.contests.map((c) => `
+              <div class="jp-analytics-row">
+                <strong>${this.escAttr(c.title)}</strong>
+                <span style="font-size:0.65rem;color:#475569;">${this.escAttr(t('analytics.commercial.entries'))}: <strong>${formatNumber(c.entriesCount)}</strong>${c.escrowUsd > 0 ? ` · ${this.escAttr(t('analytics.commercial.escrow'))}: $${c.escrowUsd.toFixed(2)}` : ''}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="jp-analytics-card">
+            <div class="jp-analytics-card-title"><span>${this.escAttr(t('analytics.commercial.balanceTitle'))}</span></div>
+            <div class="jp-analytics-kpi-grid cols-3">
+              <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.commercial.ppBalance'))}</span><span class="jp-analytics-kpi-val" style="font-size:0.9rem;">$${com.balance.ppBalanceUsd.toFixed(2)}</span></div>
+              <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.commercial.withdrawable'))}</span><span class="jp-analytics-kpi-val" style="font-size:0.9rem;">$${com.balance.withdrawableUsd.toFixed(2)}</span></div>
+              <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('analytics.commercial.lockedEscrow'))}</span><span class="jp-analytics-kpi-val" style="font-size:0.9rem;">$${com.balance.lockedEscrowUsd.toFixed(2)}</span></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    stack.innerHTML = `
+      <div class="jp-analytics-modal">
+        <div class="jp-analytics-head">
+          <div>
+            <div class="jp-analytics-title">${this.ic('chart', { size: 17, color: '#0B57D0' })}<span>${this.escAttr(t('analytics.title'))}</span></div>
+            <div class="jp-analytics-sub">${this.escAttr(t('analytics.subtitle'))}</div>
+          </div>
+          <button type="button" class="jp-analytics-chip" id="jpa-close">${this.escAttr(t('analytics.close'))}</button>
+        </div>
+
+        <div class="jp-analytics-tabs">
+          <button type="button" class="jp-analytics-tab ${tab === 'portfolio' ? 'is-active' : ''}" data-jpa-tab="portfolio">${this.escAttr(t('analytics.tab.portfolio'))}</button>
+          <button type="button" class="jp-analytics-tab ${tab === 'radar' ? 'is-active' : ''}" data-jpa-tab="radar">${this.escAttr(t('analytics.tab.radar'))}</button>
+          <button type="button" class="jp-analytics-tab ${tab === 'commercial' ? 'is-active' : ''}" data-jpa-tab="commercial">${this.escAttr(t('analytics.tab.commercial'))}</button>
+        </div>
+
+        ${bodyHtml}
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.jp-analytics-modal')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('#jpa-close')?.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
+    stack.querySelectorAll('[data-jpa-tab]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.analyticsTab = btn.getAttribute('data-jpa-tab') || 'portfolio';
+        this.render();
+      });
+    });
+    stack.querySelector('#jpa-clean-blocked')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.requestCleanBlockedPhotos();
+    });
+    stack.querySelector('#jpa-upgrade-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PE', 'Acceso a Analítica Comercial');
+    });
+  }
+
+  /**
+   * Plano B · Centro de Datos CIP (exclusivo `OWNER / ADMIN / AUDITOR`).
+   * 100 % trilingüe (`ES/EN/PT`), series históricas `SNAPSHOT_N`, `TC_disc`/`TC_log`,
+   * `pick-UFI` en 2 ejes, OPOND agregado (cero binarios) y exportación verificable SHA-256.
+   */
+  renderCipAnalyticsOverlay() {
+    const lang = getLang();
+    const session = getGovernanceSession();
+    const stack = document.createElement('div');
+    stack.className = 'floating-stack align-center';
+
+    if (!session) {
+      stack.innerHTML = `
+        <div class="jp-analytics-modal">
+          <div class="jp-analytics-head">
+            <div class="jp-analytics-title">${this.ic('shield', { size: 17, color: '#B3261E' })}<span>${this.escAttr(t('cip.lockedTitle'))}</span></div>
+            <button type="button" class="jp-analytics-chip" id="cip-close">${this.escAttr(t('analytics.close'))}</button>
+          </div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.lockedBody'))}</div>
+          <button type="button" class="sub-fn-btn primary-md" id="cip-open-gov" style="justify-content:center;">${this.escAttr(t('cip.openGovernanceBtn'))}</button>
+        </div>
+      `;
+      this.floatingLayer.appendChild(stack);
+      stack.querySelector('.jp-analytics-modal')?.addEventListener('click', (e) => e.stopPropagation());
+      stack.querySelector('#cip-close')?.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
+      stack.querySelector('#cip-open-gov')?.addEventListener('click', (e) => { e.stopPropagation(); this.open('ownerGovernance'); });
+      return;
+    }
+
+    const horizonDays = [7, 30, 90, 365].includes(Number(this.cipHorizonDays)) ? Number(this.cipHorizonDays) : 30;
+    const allItems = Array.isArray(this.state.allItems) ? this.state.allItems : [];
+    const atlasEvents = Array.isArray(this.state.atlasEvents) ? this.state.atlasEvents : [];
+    const collections = loadCommercialCollections();
+    const settings = getBillboardSettings();
+    const mergedBillboards = mergeLocalAndGlobalBillboards({
+      localBillboards: Array.isArray(settings?.campaigns) ? settings.campaigns : [],
+      globalBillboards: Array.isArray(this.state.globalBillboards) ? this.state.globalBillboards : []
+    });
+    const dailySnaps = Array.isArray(this.cipDailySnapshots) ? this.cipDailySnapshots : [];
+    const latestSnapBytes = Number(
+      this.cipLiveEstimate?.snapshotFichasBytes ||
+      (dailySnaps.length > 0 ? dailySnaps[dailySnaps.length - 1]?.snapshotFichasBytes : 0) ||
+      0
+    );
+
+    const report = buildCipSystemAnalytics({
+      allItems,
+      events: atlasEvents,
+      collections,
+      billboards: mergedBillboards,
+      dailySnapshots: dailySnaps,
+      horizonDays,
+      snapshotBytesEstimate: latestSnapBytes || Math.round(allItems.length * 24500),
+      paySummary: { pendingQueueCount: Number(this.cipLiveEstimate?.payPendingQueueCount || 0) },
+      blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi'))
+    });
+
+    const scaleColor = report.scaleMonitor.level === 'critical'
+      ? '#B3261E'
+      : (report.scaleMonitor.level === 'warn' ? '#B06000' : '#137333');
+    const scaleText = t(`cip.scale.${report.scaleMonitor.level}`);
+    const ufSeries = report.series.map((s) => Number(s.ufCount || 0));
+    const userSeries = report.series.map((s) => Number(s.usersCount || 0));
+    const canSignWorker = session.role === GOVERNANCE_ROLES.OWNER || session.role === GOVERNANCE_ROLES.ADMIN;
+    const geoRows = (report.macroGeo.cells || []).map((c) => ({
+      label: c.regionKey === ANALYTICS_OTHER_REGION_KEY ? t('analytics.radar.otherZones') : c.regionKey,
+      value: c.sharePct,
+      valueLabel: `${formatNumber(c.ufCount)} (${formatPercent(c.sharePct, 1)})`,
+      color: c.suppressed ? '#94A3B8' : '#0B57D0'
+    }));
+
+    const fmtTc = (val) => `${val >= 0 ? '+' : ''}${(Number(val || 0) * 100).toFixed(1)}%`;
+
+    stack.innerHTML = `
+      <div class="jp-analytics-modal">
+        <div class="jp-analytics-head">
+          <div>
+            <div class="jp-analytics-title">${this.ic('shield', { size: 17, color: '#0B57D0' })}<span>${this.escAttr(t('cip.title'))}</span></div>
+            <div class="jp-analytics-sub">${this.escAttr(t('cip.subtitle'))}</div>
+          </div>
+          <button type="button" class="jp-analytics-chip" id="cip-close">${this.escAttr(t('analytics.close'))}</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <div class="jp-analytics-horizon">
+            ${[7, 30, 90, 365].map((d) => `<button type="button" class="jp-analytics-chip ${horizonDays === d ? 'is-active' : ''}" data-cip-n="${d}">${this.escAttr(t('cip.horizonDays', { days: d }))}</button>`).join('')}
+          </div>
+          ${renderProvenanceBadge(report.provenance)}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('cip.freshnessTitle'))}</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;font-size:0.64rem;color:#334155;">
+            <div>${this.escAttr(t('cip.meta.window'))}: <strong>${report.metadata.windowN} d</strong></div>
+            <div>${this.escAttr(t('cip.meta.privacy'))}: <strong>geoExact: null</strong></div>
+            <div>${this.escAttr(t('cip.meta.weights'))}: <code>${this.escAttr(report.metadata.weightsHash)}</code></div>
+            <div>${this.escAttr(t('cip.meta.opondVer'))}: <code>${this.escAttr(report.metadata.opondRuleVersion)}</code></div>
+            <div>${this.escAttr(t('cip.meta.dictVer'))}: <code>${this.escAttr(report.metadata.dictionaryVersion)}</code></div>
+            <div>${this.escAttr(t('cip.meta.lastEvent'))}: <strong>${this.escAttr(report.metadata.lastEventTime ? formatDate(report.metadata.lastEventTime) : '—')}</strong></div>
+          </div>
+        </div>
+
+        <div class="jp-analytics-kpi-grid">
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('cip.kpi.users'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(report.totals.usersCount)}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.delta', { val: report.growth.users.deltaAbs }))} · ${this.escAttr(t('cip.kpi.tcDisc', { val: fmtTc(report.growth.users.tcDisc) }))}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.tcLog', { val: report.growth.users.tcLog.toFixed(3) }))}</span>
+          </div>
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('cip.kpi.uf'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(report.totals.ufCount)}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.delta', { val: report.growth.uf.deltaAbs }))} · ${this.escAttr(t('cip.kpi.tcDisc', { val: fmtTc(report.growth.uf.tcDisc) }))}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.tcLog', { val: report.growth.uf.tcLog.toFixed(3) }))}</span>
+          </div>
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('cip.kpi.cp'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(report.totals.cpCount)}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.tcDisc', { val: fmtTc(report.growth.cp.tcDisc) }))}</span>
+          </div>
+          <div class="jp-analytics-kpi">
+            <span class="jp-analytics-kpi-label">${this.escAttr(t('cip.kpi.cc'))}</span>
+            <span class="jp-analytics-kpi-val">${formatNumber(report.totals.ccCount)}</span>
+            <span class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.tcDisc', { val: fmtTc(report.growth.cc.tcDisc) }))}</span>
+          </div>
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(t('cip.scale.title'))}</span>
+            <span class="jp-analytics-badge" style="background:${scaleColor}1A;color:${scaleColor};">${this.escAttr(report.scaleMonitor.level.toUpperCase())}</span>
+          </div>
+          <div style="height:8px;border-radius:999px;background:#E2E8F0;overflow:hidden;">
+            <div style="height:100%;width:${report.scaleMonitor.ratioPct}%;background:${scaleColor};"></div>
+          </div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.scale.snapshotLabel', { used: report.scaleMonitor.snapshotMbUsed, cap: report.scaleMonitor.snapshotMbCap }))} · <strong>${this.escAttr(scaleText)}</strong></div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.scale.ufThreshold', { current: formatNumber(report.totals.ufCount) }))}</div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.scale.nodesThreshold', { current: formatNumber(report.totals.usersCount) }))}</div>
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title">
+            <span>${this.escAttr(t('cip.series.title'))}</span>
+            ${renderProvenanceBadge('SNAPSHOT_N')}
+          </div>
+          ${report.series.length < 2 ? `<div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.series.empty'))}</div>` : `
+            <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.uf'))}</div>
+            ${renderSparklineSvg(ufSeries, { strokeColor: '#0B57D0' })}
+            <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.kpi.users'))}</div>
+            ${renderSparklineSvg(userSeries, { strokeColor: '#137333' })}
+          `}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('cip.pickUfi.title'))}</span></div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.pickUfi.desc'))}</div>
+          <table class="jp-analytics-table">
+            <thead>
+              <tr>
+                <th>${this.escAttr(t('cip.pickUfi.colTerm'))}</th>
+                <th class="num">${this.escAttr(t('cip.pickUfi.colPrev'))}</th>
+                <th class="num">${this.escAttr(t('cip.pickUfi.colConc'))}</th>
+                <th class="num">${this.escAttr(t('cip.pickUfi.colLq'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${report.pickUfi.slice(0, 10).map((r) => `
+                <tr>
+                  <td><strong>${this.escAttr(translateCanonicalTag(r.term, lang))}</strong></td>
+                  <td class="num">${formatPercent(r.globalPrevalencePct, 1)}</td>
+                  <td class="num">${formatPercent(r.territorialConcentrationPct, 1)}</td>
+                  <td class="num">${r.topRegionLq !== null ? r.topRegionLq.toFixed(2) : '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('cip.geo.title'))}</span></div>
+          ${renderHorizontalBarsSvg(geoRows, { maxValue: 100 })}
+        </div>
+
+        <div class="jp-analytics-card">
+          <div class="jp-analytics-card-title"><span>${this.escAttr(t('cip.opond.title'))}</span></div>
+          <div class="jp-analytics-kpi-meta">${this.escAttr(t('cip.opond.desc'))}</div>
+          <div class="jp-analytics-kpi-grid cols-3">
+            <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('cip.opond.blocked'))}</span><span class="jp-analytics-kpi-val">${formatNumber(report.opondSummary.excludedCount)}</span></div>
+            <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('cip.opond.queue'))}</span><span class="jp-analytics-kpi-val">${formatNumber(report.opondSummary.payPendingQueueCount)}</span></div>
+            <div class="jp-analytics-kpi"><span class="jp-analytics-kpi-label">${this.escAttr(t('cip.opond.version'))}</span><span class="jp-analytics-kpi-val" style="font-size:0.78rem;">${this.escAttr(report.opondSummary.opondRuleVersion)}</span></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button type="button" class="sub-fn-btn tonal-md" id="cip-load-history" style="justify-content:center;font-size:0.68rem;">${this.escAttr(t('cip.actions.loadHistory'))}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="cip-seal-today" style="justify-content:center;font-size:0.68rem;">${this.escAttr(t('cip.actions.sealToday'))}</button>
+          <button type="button" class="sub-fn-btn" id="cip-export-json" style="justify-content:center;font-size:0.68rem;">${this.escAttr(t('cip.actions.exportJson'))}</button>
+          <button type="button" class="sub-fn-btn" id="cip-export-csv" style="justify-content:center;font-size:0.68rem;">${this.escAttr(t('cip.actions.exportCsv'))}</button>
+        </div>
+      </div>
+    `;
+    this.floatingLayer.appendChild(stack);
+    stack.querySelector('.jp-analytics-modal')?.addEventListener('click', (e) => e.stopPropagation());
+    stack.querySelector('#cip-close')?.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
+    stack.querySelectorAll('[data-cip-n]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cipHorizonDays = Number(btn.getAttribute('data-cip-n')) || 30;
+        this.render();
+      });
+    });
+
+    stack.querySelector('#cip-load-history')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!canSignWorker) { this.onShowToast?.(t('cip.actions.authError')); return; }
+      const signed = await signGovernanceAction({ action: 'cip_history' });
+      if (!signed.ok) { this.onShowToast?.(signed.error || t('cip.actions.authError')); return; }
+      this.onShowToast?.(t('cip.actions.loading'));
+      const res = await fetchCipAnalyticsHistoryFromUfi(signed);
+      if (!res.success) { this.onShowToast?.(res.error || 'Error'); return; }
+      this.cipDailySnapshots = res.snapshots;
+      this.cipLiveEstimate = res.liveEstimate;
+      this.onShowToast?.(t('cip.actions.historyLoaded', { count: res.snapshots.length }));
+      this.render();
+    });
+
+    stack.querySelector('#cip-seal-today')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!canSignWorker) { this.onShowToast?.(t('cip.actions.authError')); return; }
+      const signed = await signGovernanceAction({ action: 'cip_snapshot' });
+      if (!signed.ok) { this.onShowToast?.(signed.error || t('cip.actions.authError')); return; }
+      this.onShowToast?.(t('cip.actions.loading'));
+      const res = await captureCipAnalyticsSnapshotOnUfi(signed);
+      if (!res.success || !res.snapshot) { this.onShowToast?.(res.error || 'Error'); return; }
+      const existing = Array.isArray(this.cipDailySnapshots) ? [...this.cipDailySnapshots] : [];
+      const idx = existing.findIndex((s) => s && s.date === res.snapshot.date);
+      if (idx >= 0) existing[idx] = res.snapshot;
+      else existing.push(res.snapshot);
+      this.cipDailySnapshots = existing;
+      this.cipLiveEstimate = res.snapshot;
+      this.onShowToast?.(t('cip.actions.sealedOk', { date: res.snapshot.date, hash: String(res.snapshot.manifestHash || '').slice(0, 10) }));
+      this.render();
+    });
+
+    const triggerExport = async (fmt) => {
+      const exp = await buildVerifiableAnalyticsExport(report, { format: fmt });
+      this.downloadTextFile(exp.filename, exp.content);
+      this.onShowToast?.(t('cip.actions.exportOk', { hash: exp.manifestHash.slice(0, 12) }));
+    };
+    stack.querySelector('#cip-export-json')?.addEventListener('click', (e) => { e.stopPropagation(); triggerExport('json'); });
+    stack.querySelector('#cip-export-csv')?.addEventListener('click', (e) => { e.stopPropagation(); triggerExport('csv'); });
   }
 }

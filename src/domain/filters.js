@@ -1,6 +1,8 @@
 /**
  * Filtros de exploración multidimensional, control (&), singularidad y alcance territorial
  */
+import { buildReverseMultilingualMap } from '../i18n/tagGlossary.js';
+
 export class SearchFilters {
   constructor() {
     this.dimensionsMin = {
@@ -498,6 +500,7 @@ const MULTILINGUAL_QUERY_MAP = Object.freeze({
  * equivalentes canónicos en español para búsquedas globales en el UFI.
  */
 export function expandMultilingualSearchTokens(tokens = []) {
+  const glossaryMap = buildReverseMultilingualMap();
   const out = new Set();
   for (const raw of tokens) {
     const clean = normTagTerm(raw);
@@ -506,6 +509,10 @@ export function expandMultilingualSearchTokens(tokens = []) {
     const mapped = MULTILINGUAL_QUERY_MAP[clean];
     if (mapped) {
       for (const m of mapped) out.add(m);
+    }
+    const gMapped = glossaryMap[clean];
+    if (gMapped) {
+      for (const m of gMapped) out.add(m);
     }
   }
   return Array.from(out);

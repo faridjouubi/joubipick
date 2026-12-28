@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v56",
-  "apkVersionCode": 21,
-  "apkVersionName": "1.20",
+  "pwaVersion": "v57",
+  "apkVersionCode": 22,
+  "apkVersionName": "1.21",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Vallas globales sincronizadas (Opción B) a costo $0: campañas PATROCINADO firmadas ECDSA P-256 en Worker KV snapshot, cadencia 6x5, paridad render/tap, portada cover sin deformar, colecciones promocionadas y novedades públicas en rotación.",
+  "notes": "Cimiento trilingüe ES/EN/PT, Diccionario Canónico (CP Colección Personal / CC Colección Colectiva), hardening CSP y Centro de Analítica v1 (Panel de Usuario + Centro de Datos CIP exclusivo OWNER/ADMIN con corte diario inmutable $0 y geoExact: null).",
   "releasedAt": "2026-12-28"
 }

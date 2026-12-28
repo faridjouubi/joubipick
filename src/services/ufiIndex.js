@@ -679,3 +679,70 @@ export async function updateSignedBillboardStatusInUfi({ id, status } = {}, node
     if (timer) clearTimeout(timer);
   }
 }
+
+/**
+ * Consulta el historial de cortes diarios CIP (`SNAPSHOT_N`) protegido por firma OWNER/ADMIN.
+ */
+export async function fetchCipAnalyticsHistoryFromUfi(signedAuth, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base || !signedAuth?.envelope || !signedAuth?.signature) {
+    return { success: false, error: 'owner_auth_or_node_missing' };
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+  try {
+    const res = await fetch(`${base}/api/analytics/cip/history`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ envelope: signedAuth.envelope, signature: signedAuth.signature }),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return {
+      success: true,
+      snapshots: Array.isArray(data.snapshots) ? data.snapshots : [],
+      latest: data.latest || null,
+      liveEstimate: data.liveEstimate || null
+    };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Sella o refresca el corte diario CIP del día actual en KV (`__analytics_daily_v1__`).
+ */
+export async function captureCipAnalyticsSnapshotOnUfi(signedAuth, nodeUrl = '') {
+  const base = String(nodeUrl || getUfiNodeConfig().nodeUrl || '').trim().replace(/\/+$/, '');
+  if (!base || !signedAuth?.envelope || !signedAuth?.signature) {
+    return { success: false, error: 'owner_auth_or_node_missing' };
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+  try {
+    const res = await fetch(`${base}/api/analytics/cip/snapshot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ envelope: signedAuth.envelope, signature: signedAuth.signature }),
+      ...(ctrl ? { signal: ctrl.signal } : {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return { success: false, error: data?.error || `http_${res.status}` };
+    }
+    return {
+      success: true,
+      snapshot: data.snapshot || null,
+      totalSnapshots: Number(data.totalSnapshots || 0)
+    };
+  } catch (err) {
+    return { success: false, error: err?.message || 'network_error' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

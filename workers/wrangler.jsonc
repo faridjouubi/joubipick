@@ -14,5 +14,10 @@
       "binding": "UFI_INDEX",
       "id": "eeb47ad6201147e0bb72113f15734a69"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "0 4 * * *"
+    ]
+  }
 }

@@ -6,9 +6,9 @@
  * - Nunca fuerza recargas automáticas ni interrumpe subidas de fotos en curso.
  */
 
-export const CURRENT_PWA_VERSION = 'v56';
-export const CURRENT_APK_VERSION_CODE = 21;
-export const CURRENT_APK_VERSION_NAME = '1.20';
+export const CURRENT_PWA_VERSION = 'v57';
+export const CURRENT_APK_VERSION_CODE = 22;
+export const CURRENT_APK_VERSION_NAME = '1.21';
 export const UPDATE_MANIFEST_PUBLIC_URL = 'https://joubipick.pages.dev/version.json';
 export const APK_PUBLIC_DOWNLOAD_URL = 'https://joubipick.pages.dev/apk';
 export const UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
