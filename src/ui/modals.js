@@ -1574,25 +1574,25 @@ export class ModalManager {
 
     if (activeTab === 'engine') {
       let queueStateText = 'Todas tus UF tienen análisis o la cola está inactiva.';
-      let queueBtnLabel = userSummary.pendingAiCount > 0 ? `Analizar ${userSummary.pendingAiCount} pendiente(s)` : 'Revisar cola IA';
+      let queueBtnLabel = userSummary.pendingAiCount > 0 ? t('aihub.analyzePending', { count: userSummary.pendingAiCount }) : t('aihub.reviewQueue');
       if (!isAiReady) {
         queueStateText = 'Activa tu clave gratuita de Google Gemini para clasificar automáticamente con hasta 180 etiquetas.';
         queueBtnLabel = 'Ir a Autorizaciones completas';
       } else if (aiSt.pausedReason === 'offline') {
         queueStateText = `En pausa por falta de conexión · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
-        queueBtnLabel = 'Reanudar';
+        queueBtnLabel = t('aihub.resume');
       } else if (aiSt.pausedReason === 'quota_wait') {
         queueStateText = `En espera de cuota gratuita · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
-        queueBtnLabel = 'Reanudar';
+        queueBtnLabel = t('aihub.resume');
       } else if (aiSt.pausedReason === 'user_paused' || aiSt.userPaused) {
         queueStateText = `Cola en pausa manual · ${aiSt.pending || 0} pendientes`;
-        queueBtnLabel = 'Reanudar';
+        queueBtnLabel = t('aihub.resume');
       } else if (aiSt.running) {
         queueStateText = `Analizando "${this.escAttr(aiSt.currentTitle || 'UF')}" · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
-        queueBtnLabel = 'Pausar';
+        queueBtnLabel = t('aihub.pause');
       } else if (userSummary.pendingAiCount > 0) {
         queueStateText = `${userSummary.pendingAiCount} de ${userSummary.totalItems} UF propias solo tienen análisis local básico.`;
-        queueBtnLabel = `Analizar ${userSummary.pendingAiCount} pendiente(s)`;
+        queueBtnLabel = t('aihub.analyzePending', { count: userSummary.pendingAiCount });
       } else if (userSummary.totalItems > 0) {
         queueStateText = `Cobertura completa: ${userSummary.aiAnalyzedCount}/${userSummary.totalItems} UF analizadas con Visión IA.`;
       }
@@ -1600,41 +1600,41 @@ export class ModalManager {
       tabBodyHtml = `
         <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span class="jp-section-title">1. Activa tu IA gratis (Google)</span>
-            <span class="aihub-badge ${isAiReady ? 'is-ai' : 'is-local'}">${isAiReady ? 'IA Activa' : 'Clave pendiente'}</span>
+            <span class="jp-section-title">${this.escAttr(t('aihub.step1Title'))}</span>
+            <span class="aihub-badge ${isAiReady ? 'is-ai' : 'is-local'}">${this.escAttr(isAiReady ? t('aihub.active') : t('aihub.pendingKey'))}</span>
           </div>
           <div style="font-size:0.7rem;color:var(--md-text-secondary);">
-            Tus fotos originales jamás salen de tu equipo.
+            ${this.escAttr(t('aihub.originalsLocal'))}
           </div>
           <details class="jp-tech-details" style="margin-top:4px;">
-            <summary>Ver detalle técnico del motor</summary>
+            <summary>${this.escAttr(t('aihub.techSummary'))}</summary>
             <div class="jp-tech-details-body">
               <div>Modelo activo: <strong>${this.escAttr(aiCfg.model || 'gemini-2.5-flash')}</strong> (cuota gratuita directa desde tu cuenta de Google AI Studio; solo se envía una copia reducida).</div>
             </div>
           </details>
           <div class="auth-ai-steps" style="margin-top:4px;">
             <a class="auth-step-btn auth-step-btn-create" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
-              <span>Obtener clave gratis en Google AI Studio</span>
+              <span>${this.escAttr(t('aihub.getKeyBtn'))}</span>
               <span>↗</span>
             </a>
             <button type="button" id="aihub-key-paste" class="auth-step-btn auth-step-btn-paste">
-              <span>Pegar clave copiada del portapapeles</span>
+              <span>${this.escAttr(t('aihub.pasteKeyBtn'))}</span>
               <span>${this.ic('clipboard')}</span>
             </button>
             <div class="auth-key-row">
-              <input id="aihub-key-input" type="password" class="auth-key-input" placeholder="Pega tu clave Gemini (AIza...)" value="${this.escAttr(keyTrimmed)}" autocomplete="off" />
+              <input id="aihub-key-input" type="password" class="auth-key-input" placeholder="${this.escAttr(t('aihub.keyPh'))}" value="${this.escAttr(keyTrimmed)}" autocomplete="off" />
               <button type="button" id="aihub-key-eye" class="auth-key-toggle" title="Mostrar u ocultar clave">${this.ic('eye')}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
-              <button type="button" id="aihub-key-save" class="sub-fn-btn primary-md" style="flex:1;justify-content:center;">Guardar y activar IA</button>
-              ${isAiReady ? '<button type="button" id="aihub-key-disable" class="sub-fn-btn" style="width:auto;padding:8px 12px;">Desactivar</button>' : ''}
+              <button type="button" id="aihub-key-save" class="sub-fn-btn primary-md" style="flex:1;justify-content:center;">${this.escAttr(t('aihub.saveEnableBtn'))}</button>
+              ${isAiReady ? `<button type="button" id="aihub-key-disable" class="sub-fn-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('aihub.disableBtn'))}</button>` : ''}
             </div>
           </div>
         </div>
 
         <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span class="jp-section-title">2. Progreso de análisis</span>
+            <span class="jp-section-title">${this.escAttr(t('aihub.step2Title'))}</span>
             <span style="font-size:0.71rem;font-weight:700;color:var(--md-primary);">${userSummary.coveragePct}%</span>
           </div>
           <div class="aihub-progress-track">
@@ -2439,23 +2439,28 @@ export class ModalManager {
     }
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
+    const curLangClean = getLang();
+    const cleanTitle = curLangClean === 'es' ? spec.title : t('clean.blockedTitle', { count: blockedInfo.removable.length });
+    const cleanSummary = curLangClean === 'es' ? spec.summaryLine : t('clean.blockedSummary', { count: blockedInfo.removable.length });
+    const cleanCancel = curLangClean === 'es' ? spec.cancelLabel : t('clean.cancel');
+    const cleanConfirm = curLangClean === 'es' ? spec.confirmLabel : t('clean.blockedConfirm');
     stack.innerHTML = `
       <div class="jp-detail-card" style="border:1px solid #F2B8B5;background:#FFFFFF;">
         <div class="auth-badge" style="background:#FCE8E6;color:#B3261E;display:inline-flex;align-items:center;gap:6px;">
           ${this.ic('shield', { size: 15, color: '#B3261E' })}
-          <span>Limpiar bloqueadas</span>
+          <span>${this.escAttr(t('clean.blockedBadge'))}</span>
         </div>
-        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(spec.title)}</div>
+        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(cleanTitle)}</div>
 
         <div class="jp-section" style="background:#FEF2F2;border:1px solid #FECACA;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:0.78rem;color:#1F2937;font-weight:700;line-height:1.4;">${this.escAttr(spec.summaryLine)}</div>
+          <div style="font-size:0.78rem;color:#1F2937;font-weight:700;line-height:1.4;">${this.escAttr(cleanSummary)}</div>
           <div style="font-size:0.73rem;color:#374151;line-height:1.42;">${this.escAttr(spec.rightsLine)}</div>
           <div style="font-size:0.70rem;color:#7F1D1D;line-height:1.38;">${this.escAttr(spec.billingNote)}</div>
         </div>
 
         <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn" id="clean-blocked-cancel" style="flex:1;justify-content:center;">${this.escAttr(spec.cancelLabel)}</button>
-          <button type="button" class="sub-fn-btn" id="clean-blocked-exec" style="flex:1;justify-content:center;background:#B3261E;border-color:#B3261E;color:#FFFFFF;font-weight:700;">${this.escAttr(spec.confirmLabel)}</button>
+          <button type="button" class="sub-fn-btn" id="clean-blocked-cancel" style="flex:1;justify-content:center;">${this.escAttr(cleanCancel)}</button>
+          <button type="button" class="sub-fn-btn" id="clean-blocked-exec" style="flex:1;justify-content:center;background:#B3261E;border-color:#B3261E;color:#FFFFFF;font-weight:700;">${this.escAttr(cleanConfirm)}</button>
         </div>
       </div>
     `;
@@ -2484,31 +2489,38 @@ export class ModalManager {
     }
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
+    const curLangGal = getLang();
+    const galCnt = Number(this.state.userUploadCount || 0);
+    const galTitle = curLangGal === 'es' ? spec.title : t('clean.galleryTitle', { count: galCnt });
+    const galSummary = curLangGal === 'es' ? spec.summaryLine : t('clean.gallerySummary', { count: galCnt });
+    const galCheck = curLangGal === 'es' ? spec.checkboxLabel : t('clean.galleryCheck');
+    const galCancel = curLangGal === 'es' ? spec.cancelLabel : t('clean.cancel');
+    const galConfirm = curLangGal === 'es' ? spec.confirmLabel : t('clean.galleryConfirm');
     stack.innerHTML = `
       <div class="jp-detail-card" style="border:1px solid #F2B8B5;background:#FFFFFF;">
         <div class="auth-badge" style="background:#FCE8E6;color:#B3261E;display:inline-flex;align-items:center;gap:6px;">
           ${this.ic('alert', { size: 15, color: '#B3261E' })}
-          <span>Confirmación de borrado</span>
+          <span>${this.escAttr(t('clean.galleryBadge'))}</span>
         </div>
-        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(spec.title)}</div>
+        <div class="auth-title" style="font-size:0.98rem;color:#B3261E;">${this.escAttr(galTitle)}</div>
 
         <div class="jp-section" style="background:#FEF2F2;border:1px solid #FECACA;display:flex;flex-direction:column;gap:6px;">
-          <div style="font-size:0.78rem;color:#1F2937;line-height:1.45;">${this.escAttr(spec.summaryLine)}</div>
+          <div style="font-size:0.78rem;color:#1F2937;line-height:1.45;">${this.escAttr(galSummary)}</div>
           <div style="font-size:0.73rem;color:#7F1D1D;line-height:1.42;">${this.escAttr(spec.warningLine)}</div>
         </div>
 
         <button type="button" class="sub-fn-btn tonal-md" id="clear-gal-backup-btn" style="width:100%;justify-content:center;">
-          Exportar copia de seguridad antes
+          ${this.escAttr(t('clean.galleryBackupBtn'))}
         </button>
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.74rem;color:#1F2937;cursor:pointer;padding:6px 2px;">
           <input type="checkbox" id="clear-gal-chk" style="margin-top:2px;" />
-          <span>${this.escAttr(spec.checkboxLabel)}</span>
+          <span>${this.escAttr(galCheck)}</span>
         </label>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-          <button type="button" class="sub-fn-btn" id="clear-gal-cancel" style="flex:1;justify-content:center;">${this.escAttr(spec.cancelLabel)}</button>
-          <button type="button" class="sub-fn-btn" id="clear-gal-exec" disabled style="flex:1.25;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;opacity:0.45;cursor:not-allowed;">${this.escAttr(spec.confirmLabel)}</button>
+          <button type="button" class="sub-fn-btn" id="clear-gal-cancel" style="flex:1;justify-content:center;">${this.escAttr(galCancel)}</button>
+          <button type="button" class="sub-fn-btn" id="clear-gal-exec" disabled style="flex:1.25;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;opacity:0.45;cursor:not-allowed;">${this.escAttr(galConfirm)}</button>
         </div>
       </div>
     `;
@@ -4158,8 +4170,16 @@ export class ModalManager {
       defaultAtlasEvents: this.state.atlasEvents || []
     });
 
+    const kindLabelMap = {
+      Todos: 'contests.kind.all',
+      Evento: 'contests.kind.event',
+      Concurso: 'contests.kind.contest',
+      Misión: 'contests.kind.mission',
+      Investigación: 'contests.kind.research'
+    };
     const kinds = ['Todos', 'Evento', 'Concurso', 'Misión', 'Investigación'];
     const activeFilter = this.catalogKindFilter || 'Todos';
+    const activeFilterLabel = t(kindLabelMap[activeFilter] || 'contests.kind.all');
     const visibleEvents = activeFilter === 'Todos'
       ? feed.catalogEvents
       : feed.catalogEvents.filter((ev) => String(ev.kind || '').toLowerCase() === activeFilter.toLowerCase());
@@ -4176,47 +4196,47 @@ export class ModalManager {
     card.className = 'auth-card jp-contest-modal';
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Concursos y eventos</span></span></div>
-        <button type="button" class="vault-mini-btn secondary" id="cat-open-notifs" title="Abrir Notificaciones y Novedades">
-          <span class="jp-btn-ic">${this.ic('bell', { size: 12 })}<span>${feed.totalUnread > 0 ? feed.totalUnread : 'Avisos'}</span></span>
+        <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>${this.escAttr(t('contests.badge'))}</span></span></div>
+        <button type="button" class="vault-mini-btn secondary" id="cat-open-notifs">
+          <span class="jp-btn-ic">${this.ic('bell', { size: 12 })}<span>${feed.totalUnread > 0 ? feed.totalUnread : this.escAttr(t('contests.notices'))}</span></span>
         </button>
       </div>
 
-      <div class="jp-contest-filters" role="tablist" aria-label="Filtrar convocatorias">
+      <div class="jp-contest-filters" role="tablist">
         ${kinds.map((k) => {
           const on = k === activeFilter;
-          return `<button type="button" class="jp-contest-filter-chip ${on ? 'is-active' : ''}" data-cat-kind="${k}">${k}</button>`;
+          return `<button type="button" class="jp-contest-filter-chip ${on ? 'is-active' : ''}" data-cat-kind="${k}">${this.escAttr(t(kindLabelMap[k]))}</button>`;
         }).join('')}
       </div>
 
       ${!currentEv ? `
         <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:14px 12px;background:var(--md-surface-2);border:1px solid var(--md-outline);border-radius:12px;text-align:center;">
-          Aún no hay convocatorias en "${this.escAttr(activeFilter)}". Crea la primera con el botón inferior.
+          ${this.escAttr(t('contests.empty', { filter: activeFilterLabel }))}
         </div>
       ` : `
         <div class="jp-contest-carousel">
           <div class="jp-contest-card" id="cat-swipe-card">
             <div class="jp-contest-top-meta">
               <span style="display:inline-flex;align-items:center;gap:4px;background:${getContestKindAccent(currentEv.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:2px 8px;border-radius:999px;">
-                ${this.escAttr(currentEv.kind)}${isClosed ? ' · CERRADO' : ''}
+                ${this.escAttr(currentEv.kind)}${isClosed ? ` · ${this.escAttr(t('contests.closed'))}` : ''}
               </span>
               <span class="jp-contest-counter">${safeIdx + 1} / ${visibleEvents.length}</span>
             </div>
 
             <div class="jp-contest-cover">
-              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-prev" id="cat-prev-card" aria-label="Convocatoria anterior">&lsaquo;</button>` : ''}
+              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-prev" id="cat-prev-card" aria-label="‹">&lsaquo;</button>` : ''}
               ${cover.url ? `
                 <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(currentEv.title || 'Convocatoria')}" />
-                ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo del mosaico</span>` : ''}
-                ${isExample && cover.source !== 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo guía</span>` : ''}
+                ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">${this.escAttr(t('contests.mosaicExample'))}</span>` : ''}
+                ${isExample && cover.source !== 'auto_mosaic' ? `<span class="jp-contest-cover-tag">${this.escAttr(t('contests.guideExample'))}</span>` : ''}
               ` : `
                 <div class="jp-contest-cover-fallback" style="background:${cover.accent};">
                   ${this.ic('target', { size: 22 })}
                   <div style="font-size:0.78rem;font-weight:800;line-height:1.25;">${this.escAttr(currentEv.title || 'Convocatoria JoubiPick')}</div>
-                  ${isExample ? `<div style="font-size:0.63rem;opacity:0.9;">Ejemplo guía</div>` : ''}
+                  ${isExample ? `<div style="font-size:0.63rem;opacity:0.9;">${this.escAttr(t('contests.guideExample'))}</div>` : ''}
                 </div>
               `}
-              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-next" id="cat-next-card" aria-label="Siguiente convocatoria">&rsaquo;</button>` : ''}
+              ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn is-next" id="cat-next-card" aria-label="›">&rsaquo;</button>` : ''}
             </div>
 
             <div style="font-size:0.86rem;font-weight:800;color:var(--md-text-primary);line-height:1.26;">${this.escAttr(currentEv.title)}</div>
@@ -4224,25 +4244,25 @@ export class ModalManager {
               ${this.escAttr(currentEv.region || 'Global')} · ${this.escAttr(currentEv.sponsorName || 'Comunidad JoubiPick')}
             </div>
             <div class="jp-contest-prize-line">${this.escAttr(formatContestPrizeSummary(currentEv))}</div>
-            ${isClosed ? `<div class="jp-contest-closed-banner">${winnerShort ? `Ganador declarado: ${this.escAttr(winnerShort)}` : 'Convocatoria cerrada'}</div>` : ''}
+            ${isClosed ? `<div class="jp-contest-closed-banner">${this.escAttr(winnerShort ? t('contests.winner', { winner: winnerShort }) : t('contests.closedBanner'))}</div>` : ''}
             <div class="jp-contest-desc">${this.escAttr(currentEv.description || '')}</div>
 
             <div class="jp-contest-actions">
-              <button type="button" class="jp-contest-action-btn" id="cat-open-rules" title="Bases y ranking">
+              <button type="button" class="jp-contest-action-btn" id="cat-open-rules">
                 ${this.ic('book', { size: 15 })}
-                <span>Bases</span>
+                <span>${this.escAttr(t('contests.btnRules'))}</span>
               </button>
               <button type="button" class="jp-contest-action-btn is-primary" id="cat-join-current" ${isClosed ? 'disabled' : ''}>
                 ${this.ic('camera', { size: 15 })}
-                <span>${isClosed ? 'Cerrado' : 'Participar'}</span>
+                <span>${this.escAttr(isClosed ? t('contests.btnClosed') : t('contests.btnJoin'))}</span>
               </button>
-              <button type="button" class="jp-contest-action-btn" id="cat-mosaic-current" title="Ver mosaico">
+              <button type="button" class="jp-contest-action-btn" id="cat-mosaic-current">
                 ${this.ic('image', { size: 15 })}
-                <span>Mosaico</span>
+                <span>${this.escAttr(t('contests.btnMosaic'))}</span>
               </button>
-              <button type="button" class="jp-contest-action-btn" id="cat-share-current" title="Compartir convocatoria">
+              <button type="button" class="jp-contest-action-btn" id="cat-share-current">
                 ${this.ic('share', { size: 15 })}
-                <span>Compartir</span>
+                <span>${this.escAttr(t('contests.btnShare'))}</span>
               </button>
             </div>
           </div>
@@ -5135,73 +5155,73 @@ export class ModalManager {
     if (activeTab === 'explorar') {
       tabBodyHtml = `
         <div class="jp-section">
-          <div class="jp-section-title">Qué puedes hacer hoy en JoubiPick</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.explore.title'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div>• <strong>Explorar el mosaico y el Atlas:</strong> navega por afinidad visual en el lienzo principal o ubica zonas macro en el mapa interactivo (sin mostrar direcciones exactas).</div>
-            <div>• <strong>Buscar en cualquier idioma:</strong> usa <em>entrada</em> para escribir o dictar lo que buscas.</div>
-            <div>• <strong>Afinar con <code>pick</code>:</strong> alterna entre palabras exactas del foco central, la pestaña <em>Top 40</em> y los 5 criterios para ordenar resultados.</div>
-            <div>• <strong>Analizar tus fotos con IA:</strong> sube imágenes desde cámara o galería y activa tu clave gratuita de Gemini para obtener etiquetas y valoración automática.</div>
-            <div>• <strong>Armar colecciones:</strong> reúne 3 o más fotos afines en una colección temática editable.</div>
-            <div>• <strong>Concursos e invitaciones:</strong> participa en misiones o invita pioneros con tu enlace personal <code>#ref=</code> (mayor oportunidad de singularidad Ω en etapa temprana).</div>
+            <div>• ${this.escAttr(t('guide.explore.p1'))}</div>
+            <div>• ${this.escAttr(t('guide.explore.p2'))}</div>
+            <div>• ${this.escAttr(t('guide.explore.p3'))}</div>
+            <div>• ${this.escAttr(t('guide.explore.p4'))}</div>
+            <div>• ${this.escAttr(t('guide.explore.p5'))}</div>
+            <div>• ${this.escAttr(t('guide.explore.p6'))}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Presentaciones y simulador interactivo</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.slides.title'))}</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-intro" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>1. Inicio · 6 diap.</span></span></button>
-            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-ponder-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
-            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-eco-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>3. Núcleo Económico</span></span></button>
-            <button type="button" class="sub-fn-btn primary-md" id="guide-open-equalizer" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Ecualizador UF</span></span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-intro" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>${this.escAttr(t('guide.slides.intro'))}</span></span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-ponder-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>${this.escAttr(t('guide.slides.ponder'))}</span></span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-eco-slides" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>${this.escAttr(t('guide.slides.eco'))}</span></span></button>
+            <button type="button" class="sub-fn-btn primary-md" id="guide-open-equalizer" style="justify-content:center;font-size:0.72rem;padding:7px 8px;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>${this.escAttr(t('guide.slides.eq'))}</span></span></button>
           </div>
         </div>
       `;
     } else if (activeTab === 'niveles') {
       tabBodyHtml = `
         <div class="jp-section">
-          <div class="jp-section-title">Niveles y posibilidades (PI → PE → PP)</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.tiers.title'))}</div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:0.72rem;line-height:1.42;">
             <div style="padding:7px 8px;border-radius:10px;background:#F8F9FA;border:1px solid #DADCE0;">
-              <strong>PI · Inicial (por defecto)</strong><br />
-              Sube tus fotos, analízalas con IA, explora el mosaico, el Atlas y <code>pick</code>, y compra licencias.
+              <strong>${this.escAttr(t('guide.tiers.piTitle'))}</strong><br />
+              ${this.escAttr(t('guide.tiers.piBody'))}
             </div>
             <div style="padding:7px 8px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;">
-              <strong>PE · Especial verificado</strong> (${refsPE === 0 ? `${minUfPE} UF aprobadas · requisito de invitados pausado en etapa piloto` : `${minUfPE} UF aprobadas + ${refsPE} invitados activos con ≥ ${refMinUf} UF c/u`})<br />
-              Retira ganancias desde ${withdrawMin} USDT/USDC, exporta tu respaldo local, comparte galerías y crea o patrocina concursos y misiones.
+              <strong>${this.escAttr(t('guide.tiers.peTitle'))}</strong> (${this.escAttr(refsPE === 0 ? t('guide.tiers.peReqPilot', { minUf: minUfPE }) : t('guide.tiers.peReqFull', { minUf: minUfPE, refs: refsPE, refMinUf }))})<br />
+              ${this.escAttr(t('guide.tiers.peBody', { withdrawMin }))}
             </div>
             <div style="padding:7px 8px;border-radius:10px;background:#ECFDF5;border:1px solid #A7F3D0;">
-              <strong>PP · Profesional / Patrocinante</strong> (${refsPE === 0 ? `${minUfPP} UF aprobadas · requisito de invitados pausado en etapa piloto` : `${minUfPP} UF aprobadas; si subes directo desde PI también aplica el requisito de ${refsPE} invitados activos`})<br />
-              Emite certificados de autenticidad, gestiona colecciones comerciales, vallas patrocinadas y federación con el índice global.
+              <strong>${this.escAttr(t('guide.tiers.ppTitle'))}</strong> (${this.escAttr(refsPE === 0 ? t('guide.tiers.ppReqPilot', { minUf: minUfPP }) : t('guide.tiers.ppReqFull', { minUf: minUfPP, refs: refsPE }))})<br />
+              ${this.escAttr(t('guide.tiers.ppBody'))}
             </div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Cómo sumar invitados activos</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.tiers.refsTitle'))}</div>
           <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);margin-bottom:8px;">
-            ${refsPE === 0 ? '<strong>Etapa piloto:</strong> invitar contactos no bloquea tu ascenso temporalmente, pero tus enlaces <code>#ref=</code> siguen registrando cada invitado activo (≥ ' + refMinUf + ' fotos válidas) para el futuro.' : 'Comparte tu enlace personal <code>#ref=</code>. Cada persona que entre por primera vez desde tu enlace cuenta como invitado activo cuando publica al menos <strong>' + refMinUf + ' fotos válidas</strong> desde su propio dispositivo.'}
+            ${this.escAttr(refsPE === 0 ? t('guide.tiers.refsPilot', { refMinUf }) : t('guide.tiers.refsFull', { refMinUf }))}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="sub-fn-btn primary-md" id="guide-share-ref-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 13 })}<span>Compartir mi enlace</span></button>
-            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-progress-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('check', { size: 13 })}<span>Ver mi progreso</span></button>
+            <button type="button" class="sub-fn-btn primary-md" id="guide-share-ref-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 13 })}<span>${this.escAttr(t('guide.tiers.shareLink'))}</span></button>
+            <button type="button" class="sub-fn-btn tonal-md" id="guide-open-progress-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('check', { size: 13 })}<span>${this.escAttr(t('guide.tiers.viewProgress'))}</span></button>
           </div>
         </div>
       `;
     } else if (activeTab === 'marcos') {
       tabBodyHtml = `
         <div class="jp-section">
-          <div class="jp-section-title">Leyenda real de marcos en el mosaico</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.frames.title'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div><strong style="color:#1D4ED8;">■ Azul:</strong> imagen en el <strong>Foco Central</strong> de pantalla (siempre domina sobre los demás marcos).</div>
-            <div><strong style="color:#F5B400;">■ Amarillo:</strong> fotografía tomada <strong>en vivo con la cámara</strong> desde JoubiPick (post-instalación) y con GPS activo.</div>
-            <div><strong style="color:#EF4444;">■ Rojo:</strong> fotografía subida desde galería que conserva su <strong>ubicación GPS original (EXIF)</strong>.</div>
-            <div><strong style="color:#5F6368;">□ Blanco / neutro:</strong> archivo estándar <strong>sin GPS propio</strong> (p. ej. fotos de WhatsApp, capturas o descargas).</div>
-            <div><strong style="color:#137333;">■ Verde:</strong> <strong>colecciones y guías temáticas</strong> dentro del universo JoubiPick.</div>
+            <div><strong style="color:#1D4ED8;">■</strong> ${this.escAttr(t('guide.frames.blue'))}</div>
+            <div><strong style="color:#F5B400;">■</strong> ${this.escAttr(t('guide.frames.yellow'))}</div>
+            <div><strong style="color:#EF4444;">■</strong> ${this.escAttr(t('guide.frames.red'))}</div>
+            <div><strong style="color:#5F6368;">□</strong> ${this.escAttr(t('guide.frames.white'))}</div>
+            <div><strong style="color:#137333;">■</strong> ${this.escAttr(t('guide.frames.green'))}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Categorías de calidad y origen</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.frames.qualityTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ideal para impresión gran formato, campañas y licencia exclusiva.</div>
             <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ideal para editorial, medios y uso comercial.</div>
@@ -5212,7 +5232,7 @@ export class ModalManager {
         </div>
 
         <details class="jp-tech-details">
-          <summary>Ver glosario técnico</summary>
+          <summary>${this.escAttr(t('guide.frames.glossaryTitle'))}</summary>
           <div class="jp-tech-details-body">
             <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico global donde se organizan y exploran las fotos por afinidad temática.</div>
             <div><strong>UF / AD:</strong> Unidad Fotográfica / Archivo Digital (cada foto evaluada).</div>
@@ -5226,23 +5246,23 @@ export class ModalManager {
     } else {
       tabBodyHtml = `
         <div class="jp-section">
-          <div class="jp-section-title">Recomendaciones prácticas</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.tips.title'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Fotos de WhatsApp o redes:</strong> suelen perder sus datos GPS; al subirlas quedan con <strong>marco blanco</strong> y no toman el GPS actual del teléfono.</div>
             <div>• <strong>Cámara en vivo:</strong> usa el botón verde de cámara para capturar con GPS real (<strong>marco amarillo</strong>) e iniciar el análisis de inmediato.</div>
             <div>• <strong>Respaldo <code>/JoubiPick/</code>:</strong> guarda tu catálogo en <code>indice_ad_idu.json</code> para restaurar tus fotos y tu atribución <code>#ref=</code> si cambias de equipo.</div>
             <div>• <strong>Refrescar novedades:</strong> toca el botón Inicio (<code>⌂</code>) o el logo JoubiPick para consultar cambios nuevos del índice global (sin consumo en segundo plano).</div>
-            <div>• <strong>Privacidad de personas (${shieldKm} km):</strong> las fotos con personas se ocultan localmente en un radio de ${shieldKm} km (salvo promoción comercial explícita); menores y documentos sensibles quedan bloqueados para terceros.</div>
+            <div>• ${this.escAttr(t('guide.tips.shield', { km: shieldKm }))}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Preguntas frecuentes (FAQ)</div>
+          <div class="jp-section-title">${this.escAttr(t('guide.tips.faqTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos HD permanecen siempre bajo tu custodia.</div>
             <div><strong>¿Por qué uso mi propia clave gratuita de IA?</strong> Para mantener la app descentralizada y gratuita: el análisis viaja directo desde tu equipo usando solo una miniatura ligera.</div>
             <div><strong>¿Qué licencias existen?</strong> Recreativa (uso personal), comercial compartida (no exclusiva) y comercial exclusiva (solo si la foto no tuvo ventas previas).</div>
-            <div><strong>¿Qué pasa si dejo de entrar (${inactDays} / ${reposeDays} días)?</strong> Se liberan compromisos comerciales activos, pero tu saldo JPK y tus fotos locales permanecen intactos.</div>
+            <div>• ${this.escAttr(t('guide.tips.inact', { inact: inactDays, repose: reposeDays }))}</div>
           </div>
         </div>
       `;
@@ -5252,12 +5272,12 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>Guía · Universo JoubiPick</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">Conoce JoubiPick, evalúa y analiza</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('book', 5)}<span>${this.escAttr(t('guide.badge'))}</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(t('guide.title'))}</div>
 
-        <div class="jp-guide-tabs" role="tablist" aria-label="Secciones de la guía">
-          <button type="button" role="tab" aria-selected="${activeTab === 'explorar'}" class="jp-guide-tab ${activeTab === 'explorar' ? 'is-active' : ''}" data-guide-tab="explorar">Qué hacer</button>
-          <button type="button" role="tab" aria-selected="${activeTab === 'niveles'}" class="jp-guide-tab ${activeTab === 'niveles' ? 'is-active' : ''}" data-guide-tab="niveles">Niveles</button>
+        <div class="jp-guide-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="${activeTab === 'explorar'}" class="jp-guide-tab ${activeTab === 'explorar' ? 'is-active' : ''}" data-guide-tab="explorar">${this.escAttr(t('guide.tab.explore'))}</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'niveles'}" class="jp-guide-tab ${activeTab === 'niveles' ? 'is-active' : ''}" data-guide-tab="niveles">${this.escAttr(t('guide.tab.tiers'))}</button>
           <button type="button" role="tab" aria-selected="${activeTab === 'marcos'}" class="jp-guide-tab ${activeTab === 'marcos' ? 'is-active' : ''}" data-guide-tab="marcos">Marcos</button>
           <button type="button" role="tab" aria-selected="${activeTab === 'consejos'}" class="jp-guide-tab ${activeTab === 'consejos' ? 'is-active' : ''}" data-guide-tab="consejos">Consejos</button>
         </div>
@@ -5344,50 +5364,44 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('shield', 0)}<span>Normativa y Condiciones de Uso</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">Reglas claras para usar JoubiPick</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('shield', 0)}<span>${this.escAttr(t('rules.badge'))}</span></div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(t('rules.title'))}</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">1. Propiedad y soberanía de tus fotos</div>
-          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
-            Tus archivos originales HD pertenecen siempre a ti y se resguardan en tu dispositivo o carpeta <code>/JoubiPick/</code>. Cada foto conserva su identificador único (<code>IDU</code>) y puedes solicitar su retiro o anonimización en cualquier momento.
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('rules.s1Title'))}</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">${this.escAttr(t('rules.s1Body'))}</div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">2. Contenido permitido, prohibido y controles (OPOND)</div>
+          <div class="jp-section-title">${this.escAttr(t('rules.s2Title'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            <div>• Solo debes subir material propio y lícito. Las copias ajenas o suplantaciones quedan rechazadas por huella criptográfica.</div>
-            <div>• <strong>Bloqueo automático para terceros:</strong> documentos sensibles y fotografías con menores identificables nunca se muestran a otros usuarios.</div>
-            <div>• <strong>Transparencia de origen:</strong> imágenes creadas o retocadas con IA, renders o capturas llevan aviso visible para proteger la autenticidad del observatorio.</div>
+            <div>• ${this.escAttr(t('rules.s2p1'))}</div>
+            <div>• ${this.escAttr(t('rules.s2p2'))}</div>
+            <div>• ${this.escAttr(t('rules.s2p3'))}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">3. Privacidad territorial (geoExact: null y escudo ${shieldKm} km)</div>
-          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
-            Nunca se publica tu dirección residencial exacta (<code>geoExact: null</code>). Las fotos donde aparecen personas se ocultan en un radio local de <strong>${shieldKm} km</strong> respecto a su origen (salvo promoción comercial explícita).
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('rules.s3Title', { km: shieldKm }))}</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">${this.escAttr(t('rules.s3Body', { km: shieldKm }))}</div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">4. Economía, compras, licencias e invitaciones (#ref=)</div>
+          <div class="jp-section-title">${this.escAttr(t('rules.s4Title'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            <div>• Unidad de cuenta: <code>1 JPK = 1 USDT = 1 USDC</code>. Toda compra u oferta exige <strong>confirmación en 2 pasos</strong>.</div>
-            <div>• Piso protegido por singularidad: <strong>${floorMin}%–${floorMax}%</strong>. Retiros disponibles desde <strong>${withdrawMin} USDT/USDC</strong> en perfil verificado.</div>
-            <div>• <strong>Ascensos e invitaciones:</strong> ${refsPE === 0 ? `subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> válidas (requisito de invitados activos pausado temporalmente en etapa piloto). Se prohíben autorreferidos y copias duplicadas.` : `subir a <strong>PE</strong> requiere <strong>${minUfPE} UF</strong> válidas y <strong>${refsPE} invitados activos</strong> (≥ ${refMinUf} UF válidas c/u); subir a <strong>PP</strong> requiere <strong>${minUfPP} UF</strong> (y los mismos ${refsPE} invitados si se accede directo desde PI). Se prohíben autorreferidos y copias duplicadas.`}</div>
+            <div>• ${this.escAttr(t('rules.s4p1'))}</div>
+            <div>• ${this.escAttr(t('rules.s4p2', { min: floorMin, max: floorMax, withdrawMin }))}</div>
+            <div>• ${this.escAttr(refsPE === 0 ? t('rules.s4p3Pilot', { minUfPE, minUfPP }) : t('rules.s4p3Full', { minUfPE, minUfPP, refsPE, refMinUf }))}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">5. Inactividad (${inactDays} / ${reposeDays} días) con saldo protegido</div>
-          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">
-            Tras <strong>${inactDays} días</strong> sin actividad la cuenta pasa a <em>Inactivo</em> y a los <strong>${reposeDays} días</strong> a <em>En reposo</em>. En ambos casos se liberan colecciones o campañas activas de forma ordenada, pero <strong>tu saldo JPK y tus fotografías locales nunca se pierden</strong>.
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('rules.s5Title', { inact: inactDays, repose: reposeDays }))}</div>
+          <div style="font-size:0.72rem;line-height:1.42;color:var(--md-text-primary);">${this.escAttr(t('rules.s5Body', { inact: inactDays, repose: reposeDays }))}</div>
         </div>
 
         <details class="jp-tech-details">
-          <summary>Ver marco legal y técnico</summary>
+          <summary>${this.escAttr(t('rules.legalSummary'))}</summary>
           <div class="jp-tech-details-body">
             <div>Propiedad intelectual alineada con el Convenio de Berna y la OMPI; protección de datos alineada con RGPD (UE 2016/679), Convenio 108+, directrices OCDE y CCPA/CPRA.</div>
             <div>Los umbrales de política son auditables y solo pueden modificarse mediante documento firmado criptográficamente (ECDSA P-256) por la gobernanza del propietario.</div>
@@ -5395,10 +5409,10 @@ export class ModalManager {
         </details>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-guide-btn" style="width:auto;padding:8px 10px;">Ver Guía</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-about-btn" style="width:auto;padding:8px 10px;">Sobre JoubiPick</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-auth-btn" style="width:auto;padding:8px 10px;">Privacidad</button>
-          <button type="button" class="sub-fn-btn" id="rules-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-guide-btn" style="width:auto;padding:8px 10px;">${this.escAttr(t('rules.btnGuide'))}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-about-btn" style="width:auto;padding:8px 10px;">${this.escAttr(t('rules.btnAbout'))}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="rules-open-auth-btn" style="width:auto;padding:8px 10px;">${this.escAttr(t('rules.btnPrivacy'))}</button>
+          <button type="button" class="sub-fn-btn" id="rules-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('rules.close'))}</button>
         </div>
         <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
           ${CIP_ATTRIBUTION_LONG}
@@ -5491,32 +5505,26 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('info', 0)}<span>Institucional · Observatorio Fotográfico Global</span></div>
-        <div class="auth-title" style="font-size:0.98rem;">JoubiPick · Razón de Existir, Misión y Visión</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('info', 0)}<span>${this.escAttr(t('about.badge'))}</span></div>
+        <div class="auth-title" style="font-size:0.98rem;">${this.escAttr(t('about.title'))}</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Nuestra razón de existir</div>
-          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
-            Cada día la humanidad captura miles de millones de fotografías que quedan aisladas en teléfonos o absorbidas por plataformas centralizadas que monetizan el contenido ajeno sin retribución justa. <strong>JoubiPick</strong> nace para transformar esa mirada cotidiana en un <strong>Observatorio Fotográfico Global vivo, descentralizado y ético</strong>, sin dueño único de la memoria colectiva.
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('about.whyTitle'))}</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">${this.escAttr(t('about.whyBody'))}</div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Misión</div>
-          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
-            Empoderar a cualquier persona —aficionada o profesional— para valorar, organizar y compartir sus Unidades Fotográficas conservando siempre la <strong>soberanía absoluta de sus archivos</strong>, con privacidad por diseño (<code>geoExact: null</code>) y una economía digital justa y transparente (<code>1 JPK = 1 USDT = 1 USDC</code>).
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('about.missionTitle'))}</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">${this.escAttr(t('about.missionBody'))}</div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Visión</div>
-          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">
-            Consolidar el <strong>Universo Fotográfico Infinito (UFI)</strong> como un bien público digital interconectado globalmente al servicio de la <strong>investigación científica</strong>, la <strong>preservación cultural</strong>, la <strong>educación abierta</strong>, el periodismo verificado y el desarrollo de <strong>inteligencia artificial responsable</strong>.
-          </div>
+          <div class="jp-section-title">${this.escAttr(t('about.visionTitle'))}</div>
+          <div style="font-size:0.73rem;line-height:1.48;color:var(--md-text-primary);">${this.escAttr(t('about.visionBody'))}</div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Pilares sociales, culturales y éticos</div>
+          <div class="jp-section-title">${this.escAttr(t('about.pillarsTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             <div>• <strong>Soberanía y propiedad intelectual:</strong> alineado con el Convenio de Berna y la OMPI; cada autor conserva sus originales HD y la trazabilidad criptográfica de su <code>IDU</code>.</div>
             <div>• <strong>Ciencia ciudadana y servicio social:</strong> soporte a universidades, ecología, urbanismo, climatología y misiones fotográficas de emergencia humanitaria.</div>
@@ -5527,23 +5535,23 @@ export class ModalManager {
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Conoce más · Presentaciones y Simulador</div>
+          <div class="jp-section-title">${this.escAttr(t('about.moreTitle'))}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="vault-mini-btn secondary" id="about-play-ponder-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>2. Ponderaciones 6D</span></span></button>
-            <button type="button" class="vault-mini-btn secondary" id="about-play-eco-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>3. Núcleo Económico</span></span></button>
-            <button type="button" class="vault-mini-btn" id="about-open-eq-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Probar Ecualizador de Valor UF</span></span></button>
+            <button type="button" class="vault-mini-btn secondary" id="about-play-ponder-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('layers', { size: 12 })}<span>${this.escAttr(t('guide.slides.ponder'))}</span></span></button>
+            <button type="button" class="vault-mini-btn secondary" id="about-play-eco-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('market', { size: 12 })}<span>${this.escAttr(t('guide.slides.eco'))}</span></span></button>
+            <button type="button" class="vault-mini-btn" id="about-open-eq-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>${this.escAttr(t('about.tryEq'))}</span></span></button>
           </div>
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>Ver presentación</span></span></button>
-          <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir App</span></span></button>
+          <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>${this.escAttr(t('about.watchIntro'))}</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>${this.escAttr(t('about.shareApp'))}</span></span></button>
           ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('download', { size: 13 })}<span>Descargar 6 PNG (9:16)</span></span></button>` : ''}
         </div>
         <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">
-          <button type="button" class="sub-fn-btn tonal-md" id="about-open-rules-btn" style="width:auto;padding:8px 12px;">Normativa</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">Ver Guía</button>
-          <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-open-rules-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('about.rulesBtn'))}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="about-open-guide-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('rules.btnGuide'))}</button>
+          <button type="button" class="sub-fn-btn" id="about-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('rules.close'))}</button>
         </div>
         <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
           ${CIP_ATTRIBUTION_LONG}
@@ -5674,30 +5682,30 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="jp-detail-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Saldo y Pagos (Fase 4)</span></div>
-          <button type="button" class="vault-mini-btn secondary" id="pay-refresh-btn" style="font-size:0.68rem;">${this.payState.loading ? 'Actualizando...' : 'Actualizar'}</button>
+          <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>${this.escAttr(t('pay.badge'))}</span></div>
+          <button type="button" class="vault-mini-btn secondary" id="pay-refresh-btn" style="font-size:0.68rem;">${this.escAttr(this.payState.loading ? t('pay.refreshing') : t('pay.refresh'))}</button>
         </div>
-        <div class="auth-title" style="font-size:0.96rem;">Saldo PP, escrow y retiros USDT/USDC</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(t('pay.title'))}</div>
 
         <div class="jp-section">
           <div class="jp-kv-grid">
-            <div>Saldo PP disponible: <strong>$${ppBalance.toFixed(2)}</strong></div>
-            <div>En escrow (premios): <strong>$${heldEscrow.toFixed(2)}</strong></div>
-            <div>Retirable (ganancias): <strong>$${withdrawable.toFixed(2)}</strong></div>
-            <div>Redes: <strong>Polygon · BEP-20</strong></div>
+            <div>${this.escAttr(t('pay.availLabel'))}: <strong>$${ppBalance.toFixed(2)}</strong></div>
+            <div>${this.escAttr(t('pay.escrowLabel'))}: <strong>$${heldEscrow.toFixed(2)}</strong></div>
+            <div>${this.escAttr(t('pay.withdrawableLabel'))}: <strong>$${withdrawable.toFixed(2)}</strong></div>
+            <div>${this.escAttr(t('pay.networksLabel'))}: <strong>Polygon · BEP-20</strong></div>
           </div>
           ${this.payState.error ? `<div style="font-size:0.69rem;color:#B91C1C;margin-top:5px;">Aviso: ${this.escAttr(this.payState.error)}</div>` : ''}
         </div>
 
         <div style="display:flex;gap:6px;margin-bottom:8px;">
-          <button type="button" class="vault-mini-btn ${activeTab === 'topup' ? 'primary' : 'secondary'}" data-pay-tab="topup" style="flex:1;justify-content:center;font-size:0.71rem;">Recargar PP</button>
-          <button type="button" class="vault-mini-btn ${activeTab === 'escrow' ? 'primary' : 'secondary'}" data-pay-tab="escrow" style="flex:1;justify-content:center;font-size:0.71rem;">Escrow y mov.</button>
-          <button type="button" class="vault-mini-btn ${activeTab === 'withdraw' ? 'primary' : 'secondary'}" data-pay-tab="withdraw" style="flex:1;justify-content:center;font-size:0.71rem;">Retirar</button>
+          <button type="button" class="vault-mini-btn ${activeTab === 'topup' ? 'primary' : 'secondary'}" data-pay-tab="topup" style="flex:1;justify-content:center;font-size:0.71rem;">${this.escAttr(t('pay.tabTopup'))}</button>
+          <button type="button" class="vault-mini-btn ${activeTab === 'escrow' ? 'primary' : 'secondary'}" data-pay-tab="escrow" style="flex:1;justify-content:center;font-size:0.71rem;">${this.escAttr(t('pay.tabEscrow'))}</button>
+          <button type="button" class="vault-mini-btn ${activeTab === 'withdraw' ? 'primary' : 'secondary'}" data-pay-tab="withdraw" style="flex:1;justify-content:center;font-size:0.71rem;">${this.escAttr(t('pay.tabWithdraw'))}</button>
         </div>
 
         ${activeTab === 'topup' ? `
           <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
-            <div class="jp-section-title">Recargar saldo prepago PP (mínimo ${minTopUp} USDT/USDC)</div>
+            <div class="jp-section-title">${this.escAttr(t('pay.topupTitle', { min: minTopUp }))}</div>
             <div style="display:flex;gap:6px;">
               <select id="pay-topup-chain" class="auth-key-input" style="flex:1;">
                 <option value="polygon" ${this.payForm.chain === 'polygon' ? 'selected' : ''}>Polygon (PoS)</option>
@@ -5710,23 +5718,23 @@ export class ModalManager {
             </div>
             <div style="font-size:0.70rem;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:8px;padding:7px 8px;display:flex;flex-direction:column;gap:4px;">
               ${treasuryReady ? `
-                <div>Envía <strong>${this.escAttr(this.payForm.token)}</strong> por <strong>${this.escAttr(netMeta.label)}</strong> a:</div>
+                <div>${this.escAttr(t('pay.sendToken', { token: this.payForm.token, network: netMeta.label }))}</div>
                 <div style="font-family:monospace;font-size:0.68rem;word-break:break-all;color:#0F172A;font-weight:700;">${this.escAttr(treasuryAddr)}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
-                  <button type="button" class="vault-mini-btn secondary" id="pay-copy-treasury" style="font-size:0.67rem;">Copiar dirección</button>
-                  <a href="${this.escAttr(netMeta.explorerAddrBase + treasuryAddr)}" target="_blank" rel="noopener" class="vault-mini-btn secondary" style="font-size:0.67rem;text-decoration:none;">Ver en explorador</a>
+                  <button type="button" class="vault-mini-btn secondary" id="pay-copy-treasury" style="font-size:0.67rem;">${this.escAttr(t('pay.copyAddr'))}</button>
+                  <a href="${this.escAttr(netMeta.explorerAddrBase + treasuryAddr)}" target="_blank" rel="noopener" class="vault-mini-btn secondary" style="font-size:0.67rem;text-decoration:none;">${this.escAttr(t('pay.viewExplorer'))}</a>
                 </div>
               ` : `
-                <div style="color:#78350F;">Recargas automáticas en activación. Si ya transferiste, pega tu comprobante (<code>txHash</code>) para validación del propietario.</div>
+                <div style="color:#78350F;">${this.escAttr(t('pay.pendingActivation'))}</div>
               `}
             </div>
-            <input id="pay-topup-amount" type="number" min="${minTopUp}" step="0.01" class="auth-key-input" placeholder="Monto en USD/USDT (mín. ${minTopUp})" value="${this.escAttr(this.payForm.amountUsd)}" />
-            <input id="pay-topup-txhash" type="text" class="auth-key-input" placeholder="txHash (0x...) o enlace de explorador" value="${this.escAttr(this.payForm.txHash)}" />
-            <button type="button" class="sub-fn-btn primary-md" id="pay-verify-deposit-btn" style="justify-content:center;">Verificar pago</button>
-            <div style="font-size:0.67rem;color:var(--md-text-secondary);">Verificación automática on-chain sin comisión ($0). 1 JPK = 1 USDT = 1 USDC. Sin transferencias P2P libres.</div>
+            <input id="pay-topup-amount" type="number" min="${minTopUp}" step="0.01" class="auth-key-input" placeholder="${this.escAttr(t('pay.amountPlaceholder', { min: minTopUp }))}" value="${this.escAttr(this.payForm.amountUsd)}" />
+            <input id="pay-topup-txhash" type="text" class="auth-key-input" placeholder="${this.escAttr(t('pay.txHashPlaceholder'))}" value="${this.escAttr(this.payForm.txHash)}" />
+            <button type="button" class="sub-fn-btn primary-md" id="pay-verify-deposit-btn" style="justify-content:center;">${this.escAttr(t('pay.verifyBtn'))}</button>
+            <div style="font-size:0.67rem;color:var(--md-text-secondary);">${this.escAttr(t('pay.noteFeeFree'))}</div>
             ${deposits.length > 0 ? `
               <div style="font-size:0.68rem;border-top:1px solid #DADCE0;padding-top:5px;display:flex;flex-direction:column;gap:3px;">
-                <strong>Depósitos recientes:</strong>
+                <strong>${this.escAttr(t('pay.recentDeposits'))}</strong>
                 ${deposits.slice(0, 5).map((d) => `<div>• ${this.escAttr(d.token)} ${this.escAttr(String(d.chain || '').toUpperCase())} · $${Number(d.amountUsd || d.declaredAmountUsd || 0).toFixed(2)} · <em>${this.escAttr(d.status)}</em></div>`).join('')}
               </div>
             ` : ''}
@@ -6119,11 +6127,11 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Convocatorias y Valla UFI (PP)' : 'Nueva convocatoria (PE)'}</span></div>
-        <div class="auth-title" style="font-size:0.95rem;">${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla Comercial' : 'Concursos, Eventos, Misiones e Investigaciones'}</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${this.escAttr(canAdminBillboard ? t('contests.cfgBadgePp') : t('contests.cfgBadgePe'))}</span></div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(canAdminBillboard ? t('contests.cfgTitlePp') : t('contests.cfgTitlePe'))}</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Datos de la convocatoria</div>
+          <div class="jp-section-title">${this.escAttr(t('contests.cfgDataTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
               <option value="Concurso">Concurso fotográfico</option>
@@ -6133,25 +6141,25 @@ export class ModalManager {
               ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
               ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
             </select>
-            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria..." />
+            <input id="evcfg-title" type="text" class="auth-key-input" placeholder="${this.escAttr(t('contests.cfgTitlePh'))}" />
             <div style="display:flex;gap:6px;" id="evcfg-contest-meta-row">
               <select id="evcfg-access" class="auth-key-input" style="flex:1;">
-                <option value="Abierta">Invitación abierta</option>
-                <option value="Cerrada">Invitación cerrada / gremio</option>
+                <option value="Abierta">${this.escAttr(t('contests.cfgAccessOpen'))}</option>
+                <option value="Cerrada">${this.escAttr(t('contests.cfgAccessClosed'))}</option>
               </select>
-              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región (ej. Global)" />
+              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="${this.escAttr(t('contests.cfgRegionPh'))}" />
             </div>
 
             <div id="evcfg-prize-wrap" style="display:flex;flex-direction:column;gap:5px;">
               <div style="display:flex;gap:6px;align-items:center;">
                 <select id="evcfg-prize-type" class="auth-key-input" style="flex:1;">
-                  <option value="non_money">Premio no monetario (sin escrow · $0)</option>
-                  <option value="money">Premio en dinero (escrow con saldo PP)</option>
+                  <option value="non_money">${this.escAttr(t('contests.cfgPrizeNonMoney'))}</option>
+                  <option value="money">${this.escAttr(t('contests.cfgPrizeMoney'))}</option>
                 </select>
                 <input id="evcfg-prize-usd" type="number" min="1" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
               </div>
               <div id="evcfg-prize-hint" style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
-                Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.
+                ${this.escAttr(t('contests.cfgPrizeHint'))}
               </div>
             </div>
 
@@ -6986,28 +6994,28 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Verificación de Perfil · ${target === 'PP' ? 'JoubiPick Plus (PP)' : 'JoubiPick Especial (PE)'}</div>
-        <div class="auth-title" style="font-size:0.96rem;">Sube a ${target === 'PP' ? 'PP Profesional' : 'PE Verificado'}</div>
-        ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>Motivo:</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
+        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">${this.escAttr(t('upgrade.badge', { tier: target === 'PP' ? t('profile.PP') : t('profile.PE') }))}</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(target === 'PP' ? t('upgrade.titlePp') : t('upgrade.titlePe'))}</div>
+        ${ctx.reason ? `<div style="font-size:0.74rem;color:var(--md-primary);margin-bottom:6px;"><strong>${this.escAttr(t('upgrade.reason'))}</strong> ${this.escAttr(ctx.reason)}</div>` : ''}
 
         <div class="jp-section" id="up-threshold-section">
-          <div class="jp-section-title">Fotos aprobadas requeridas</div>
+          <div class="jp-section-title">${this.escAttr(t('upgrade.ufReqTitle'))}</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
-            <span id="up-threshold-label">Progreso hacia ${initElig.targetProfile}</span>
-            <strong id="up-threshold-count" style="color:${initElig.ufMet ? '#137333' : '#B3261E'};">${initElig.validUfCount} / ${initElig.requiredUfCount} fotos aprobadas</strong>
+            <span id="up-threshold-label">${this.escAttr(t('upgrade.progressTo', { tier: initElig.targetProfile }))}</span>
+            <strong id="up-threshold-count" style="color:${initElig.ufMet ? '#137333' : '#B3261E'};">${this.escAttr(t('upgrade.ufCount', { current: initElig.validUfCount, required: initElig.requiredUfCount }))}</strong>
           </div>
           <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
             <div id="up-threshold-bar" style="height:100%;width:${initElig.progressPct}%;background:${initElig.ufMet ? '#137333' : '#0B57D0'};"></div>
           </div>
-          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.ufMet ? 'none' : 'flex'};">Subir fotos (faltan ${initElig.missingUfCount})</button>
-          ${initElig.requiredReferralsCount === 0 ? `<div style="margin-top:6px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:6px 8px;">Etapa piloto: requisito de invitados pausado temporalmente (solo aplica el mínimo de fotos aprobadas).</div>` : ''}
+          <button type="button" class="sub-fn-btn primary-md" id="up-upload-more-btn" style="margin-top:8px;width:100%;justify-content:center;display:${initElig.ufMet ? 'none' : 'flex'};">${this.escAttr(t('upgrade.uploadMore', { missing: initElig.missingUfCount }))}</button>
+          ${initElig.requiredReferralsCount === 0 ? `<div style="margin-top:6px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:6px 8px;">${this.escAttr(t('upgrade.pilotNote'))}</div>` : ''}
         </div>
 
         <div class="jp-section" id="up-referrals-section" style="display:${initElig.requiredReferralsCount > 0 ? 'block' : 'none'};">
-          <div class="jp-section-title">Invitados activos requeridos</div>
+          <div class="jp-section-title">${this.escAttr(t('upgrade.refsTitle'))}</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.74rem;margin-bottom:4px;">
-            <span id="up-referrals-label">Pioneros activos (≥ ${initElig.referralMinValidUf} UF válidas c/u)</span>
-            <strong id="up-referrals-count" style="color:${initElig.referralsMet ? '#137333' : '#B3261E'};">${initElig.activeReferralsCount} / ${initElig.requiredReferralsCount} activos</strong>
+            <span id="up-referrals-label">${this.escAttr(t('upgrade.refsLabel', { minUf: initElig.referralMinValidUf }))}</span>
+            <strong id="up-referrals-count" style="color:${initElig.referralsMet ? '#137333' : '#B3261E'};">${this.escAttr(t('upgrade.refsCount', { active: initElig.activeReferralsCount, required: initElig.requiredReferralsCount }))}</strong>
           </div>
           <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
             <div id="up-referrals-bar" style="height:100%;width:${initElig.referralsProgressPct}%;background:${initElig.referralsMet ? '#137333' : '#0B57D0'};"></div>
@@ -7910,8 +7918,8 @@ export class ModalManager {
         : 0;
       const kindBadge = col.kind === 'CC' ? 'is-cc' : 'is-cp';
       const statusText = col.status === 'sold'
-        ? 'Vendida'
-        : (col.status === 'expired' ? 'Vencida' : `${daysLeft}d`);
+        ? t('cols.sold')
+        : (col.status === 'expired' ? t('cols.expired') : `${daysLeft}d`);
       const detailLine = col.description
         ? col.description
         : `${col.iduIds?.length || 0} UF vírgenes · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${(col.topKeywords || []).slice(0, 3).join(', ') || col.id}`;
@@ -7928,14 +7936,14 @@ export class ModalManager {
             <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
               <span class="col-pill ${kindBadge}">${col.kind} · ${col.iduIds?.length || 0} UF</span>
               <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">${statusText}</span>
-              ${col.isSeedGuide ? '<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">Ejemplo UFI</span>' : ''}
+              ${col.isSeedGuide ? `<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">${this.escAttr(t('cols.seedGuide'))}</span>` : ''}
               <strong style="font-size:0.70rem;color:#0B57D0;">$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong>
-              ${hasOffer ? '<span class="col-pill is-expired">Oferta activa</span>' : ''}
+              ${hasOffer ? `<span class="col-pill is-expired">${this.escAttr(t('cols.activeOffer'))}</span>` : ''}
             </div>
           </div>
           <div class="vault-item-btns">
-            <button type="button" class="vault-mini-btn" data-col-focus-btn="${this.escAttr(col.id)}">Ver fotos</button>
-            <button type="button" class="vault-mini-btn secondary" data-col-open="${this.escAttr(col.id)}">Ofertar</button>
+            <button type="button" class="vault-mini-btn" data-col-focus-btn="${this.escAttr(col.id)}">${this.escAttr(t('cols.viewPhotos'))}</button>
+            <button type="button" class="vault-mini-btn secondary" data-col-open="${this.escAttr(col.id)}">${this.escAttr(t('cols.offer'))}</button>
           </div>
         </div>
       `;
@@ -7947,10 +7955,10 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Colecciones · ${allCols.length}</span></span></div>
-        <div class="auth-title">Colecciones de fotos</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>${this.escAttr(t('cols.badge', { count: allCols.length }))}</span></span></div>
+        <div class="auth-title">${this.escAttr(t('cols.title'))}</div>
         <div style="font-size:0.71rem;color:var(--md-text-secondary);line-height:1.38;">
-          Toca una colección para ver sus fotos en el mosaico, ofertar o comprar.
+          ${this.escAttr(t('cols.subtitle'))}
         </div>
 
         <button type="button" class="sub-fn-btn ${canCreate ? 'primary-md' : 'tonal-md'}" id="cols-new-btn" style="justify-content:center;">
@@ -9057,11 +9065,13 @@ export class ModalManager {
         </div>
       `;
     } else {
-      const settings = getBillboardSettings();
-      const mergedBillboards = mergeLocalAndGlobalBillboards({
-        localBillboards: Array.isArray(settings?.campaigns) ? settings.campaigns : [],
-        globalBillboards: Array.isArray(this.state.globalBillboards) ? this.state.globalBillboards : []
-      });
+      let localBbConfigs = [];
+      try {
+        const parsedBb = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+        if (Array.isArray(parsedBb)) localBbConfigs = parsedBb;
+      } catch {}
+      const globalBbList = Array.isArray(this.state.globalUfiBillboards) ? this.state.globalUfiBillboards : [];
+      const mergedBillboards = mergeLocalAndGlobalBillboards(localBbConfigs, globalBbList);
       const com = buildCommercialAnalytics({
         userProfile: this.userProfile,
         ownNodeId,
@@ -9208,11 +9218,13 @@ export class ModalManager {
     const allItems = Array.isArray(this.state.allItems) ? this.state.allItems : [];
     const atlasEvents = Array.isArray(this.state.atlasEvents) ? this.state.atlasEvents : [];
     const collections = loadCommercialCollections();
-    const settings = getBillboardSettings();
-    const mergedBillboards = mergeLocalAndGlobalBillboards({
-      localBillboards: Array.isArray(settings?.campaigns) ? settings.campaigns : [],
-      globalBillboards: Array.isArray(this.state.globalBillboards) ? this.state.globalBillboards : []
-    });
+    let localBbCipConfigs = [];
+    try {
+      const parsedCipBb = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+      if (Array.isArray(parsedCipBb)) localBbCipConfigs = parsedCipBb;
+    } catch {}
+    const globalBbCipList = Array.isArray(this.state.globalUfiBillboards) ? this.state.globalUfiBillboards : [];
+    const mergedBillboards = mergeLocalAndGlobalBillboards(localBbCipConfigs, globalBbCipList);
     const dailySnaps = Array.isArray(this.cipDailySnapshots) ? this.cipDailySnapshots : [];
     const latestSnapBytes = Number(
       this.cipLiveEstimate?.snapshotFichasBytes ||

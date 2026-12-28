@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v58",
-  "apkVersionCode": 23,
-  "apkVersionName": "1.22",
+  "pwaVersion": "v59",
+  "apkVersionCode": 24,
+  "apkVersionName": "1.23",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "i18n Paquete A (Español / English / Português): carcasa principal, menú, Mi Cuenta, Entrada (voz localizada), pick con filtrado multilingüe en vivo, Atlas, Compartir, Ficha 6D y guía de actualizaciones.",
+  "notes": "Cierre trilingüe ES/EN/PT (Paquete B): Guía 4 pestañas, Normativa, Sobre JoubiPick, Saldo y Pagos, Concursos, Colecciones CP/CC, Asistente IA, Borrado seguro, Ascenso y fix mergeLocalAndGlobalBillboards en Analítica.",
   "releasedAt": "2026-12-28"
 }
