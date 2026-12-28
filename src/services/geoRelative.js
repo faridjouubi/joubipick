@@ -322,7 +322,7 @@ export function inferTimezoneMacro() {
  */
 export async function resolveRelativeLocation({
   file = null,
-  selectedLocation = null,
+  manualLocation = null,
   locationAuthorized = true,
   allowPrompt = false,
   allowDeviceGpsFallback = false
@@ -363,15 +363,16 @@ export async function resolveRelativeLocation({
     }
   }
 
-  if (selectedLocation && (selectedLocation.city || selectedLocation.country || selectedLocation.sector)) {
+  // Solo aceptar ubicación manual explícita (`manualLocation`), jamás el filtro de exploración (`selectedLocation`)
+  if (manualLocation && (manualLocation.city || manualLocation.country || manualLocation.sector)) {
     return {
       macro: {
-        pais: selectedLocation.country || null,
-        region: selectedLocation.region || null,
-        ciudad: selectedLocation.city || selectedLocation.name || null,
-        sector: selectedLocation.sector || null,
-        lat: roundMacroCoord(selectedLocation.lat),
-        lng: roundMacroCoord(selectedLocation.lng),
+        pais: manualLocation.country || null,
+        region: manualLocation.region || null,
+        ciudad: manualLocation.city || manualLocation.name || null,
+        sector: manualLocation.sector || null,
+        lat: roundMacroCoord(manualLocation.lat),
+        lng: roundMacroCoord(manualLocation.lng),
         source: 'mapa_usuario'
       },
       es_espacio_publico: true

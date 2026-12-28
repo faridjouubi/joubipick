@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v59",
-  "apkVersionCode": 24,
-  "apkVersionName": "1.23",
+  "pwaVersion": "v60",
+  "apkVersionCode": 25,
+  "apkVersionName": "1.24",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Cierre trilingüe ES/EN/PT (Paquete B): Guía 4 pestañas, Normativa, Sobre JoubiPick, Saldo y Pagos, Concursos, Colecciones CP/CC, Asistente IA, Borrado seguro, Ascenso y fix mergeLocalAndGlobalBillboards en Analítica.",
+  "notes": "Fix de aislamiento geográfico: el filtro del mapa/Atlas (selectedLocation) ya nunca contamina la ubicación de fotos subidas sin EXIF GPS (quedan como sin_gps_propio); tocar el fondo del Atlas no fija ubicación global.",
   "releasedAt": "2026-12-28"
 }

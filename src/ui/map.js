@@ -427,13 +427,15 @@ export class MapExplorer {
           this.hideAtlasDetail();
           return;
         }
-        // Evitar disparar selección de mapa cuando el clic fue sobre un punto UF de presencia
-        if (this.mode === 'atlas' && this.map && this.map.getZoom() < 9.5) {
-          const hit = this.findNearestPresencePoint(e.point, 16);
-          if (hit) {
-            this.map.easeTo({ center: [hit.lng, hit.lat], zoom: 10.6, duration: 450 });
-            return;
+        // En modo Atlas (exploración visual), no fijar un selectedLocation global por tocar el fondo
+        if (this.mode === 'atlas') {
+          if (this.map && this.map.getZoom() < 9.5) {
+            const hit = this.findNearestPresencePoint(e.point, 16);
+            if (hit) {
+              this.map.easeTo({ center: [hit.lng, hit.lat], zoom: 10.6, duration: 450 });
+            }
           }
+          return;
         }
         const { lat, lng } = e.lngLat;
         this.placeSelectionMarker(lat, lng);

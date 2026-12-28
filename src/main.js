@@ -3888,7 +3888,6 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   const resolveGeoWithTimeout = (file, allowLiveGps) => Promise.race([
     resolveRelativeLocation({
       file,
-      selectedLocation,
       locationAuthorized: currentConsent?.locationGeo !== false,
       allowPrompt: allowLiveGps && Boolean(currentGeoStatus?.isSecureContext),
       allowDeviceGpsFallback: allowLiveGps
@@ -4450,9 +4449,9 @@ async function reevaluateLegacyItems() {
 
   if (needGeo.length > 0) {
     const resolvedGeo = await resolveRelativeLocation({
-      selectedLocation,
       locationAuthorized: currentConsent?.locationGeo !== false,
-      allowPrompt: false
+      allowPrompt: false,
+      allowDeviceGpsFallback: false
     });
     const geoTerms = extractGeoAtomicTerms(resolvedGeo?.macro);
     for (const item of needGeo) {
