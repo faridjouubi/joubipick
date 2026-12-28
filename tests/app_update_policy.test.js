@@ -6,12 +6,14 @@ import {
   CURRENT_PWA_VERSION,
   CURRENT_APK_VERSION_CODE,
   CURRENT_APK_VERSION_NAME,
+  UPDATE_MANIFEST_FALLBACK_URL,
   UPDATE_CHECK_COOLDOWN_MS,
   UPDATE_HOME_COOLDOWN_MS,
   parsePwaVersionNumber,
   shouldCheckAppUpdate,
   detectUpdatePlatform,
   evaluateRemoteUpdate,
+  selectNewestRemoteManifest,
   getUpdateInstructionsForPlatform,
   isUpdateVersionDismissed,
   dismissUpdateVersion
@@ -117,4 +119,24 @@ test('paridad exacta de versiones entre appUpdatePolicy, version.json, sw.js y b
 
   assert.equal(evaluateRemoteUpdate(versionJson, { isNativeAndroid: false }).updateAvailable, false);
   assert.equal(evaluateRemoteUpdate(versionJson, { isNativeAndroid: true }).updateAvailable, false);
+});
+
+test('selectNewestRemoteManifest prioriza la versión más reciente entre Cloudflare Pages y GitHub Pages', () => {
+  assert.equal(UPDATE_MANIFEST_FALLBACK_URL, 'https://faridjouubi.github.io/joubipick/version.json');
+
+  const staleCf = { pwaVersion: 'v56', apkVersionCode: 21, apkVersionName: '1.20' };
+  const freshGh = { pwaVersion: 'v63', apkVersionCode: 28, apkVersionName: '1.27' };
+
+  const androidPick = selectNewestRemoteManifest([staleCf, freshGh], { isNativeAndroid: true });
+  assert.equal(androidPick.apkVersionCode, 28);
+  assert.equal(androidPick.pwaVersion, 'v63');
+
+  const fallbackOnly = selectNewestRemoteManifest([null, undefined, freshGh], { isNativeAndroid: true });
+  assert.equal(fallbackOnly.apkVersionCode, 28);
+
+  const pwaPick = selectNewestRemoteManifest([staleCf, freshGh], { isNativeAndroid: false });
+  assert.equal(pwaPick.pwaVersion, 'v63');
+
+  assert.equal(selectNewestRemoteManifest([], { isNativeAndroid: true }), null);
+  assert.equal(selectNewestRemoteManifest([null, undefined], { isNativeAndroid: false }), null);
 });

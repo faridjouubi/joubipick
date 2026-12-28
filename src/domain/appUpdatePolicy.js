@@ -6,11 +6,13 @@
  * - Nunca fuerza recargas automáticas ni interrumpe subidas de fotos en curso.
  */
 
-export const CURRENT_PWA_VERSION = 'v62';
-export const CURRENT_APK_VERSION_CODE = 27;
-export const CURRENT_APK_VERSION_NAME = '1.26';
+export const CURRENT_PWA_VERSION = 'v63';
+export const CURRENT_APK_VERSION_CODE = 28;
+export const CURRENT_APK_VERSION_NAME = '1.27';
 export const UPDATE_MANIFEST_PUBLIC_URL = 'https://joubipick.pages.dev/version.json';
+export const UPDATE_MANIFEST_FALLBACK_URL = 'https://faridjouubi.github.io/joubipick/version.json';
 export const APK_PUBLIC_DOWNLOAD_URL = 'https://joubipick.pages.dev/apk';
+export const APK_FALLBACK_DOWNLOAD_URL = 'https://github.com/faridjouubi/joubipick/releases/download/android-latest/JoubiPick.apk';
 export const UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
 export const UPDATE_HOME_COOLDOWN_MS = 2 * 60 * 1000;
 export const UPDATE_DISMISSED_KEY = 'joubipick_update_dismissed_v1';
@@ -24,6 +26,32 @@ export function parsePwaVersionNumber(raw) {
   if (!match) return 0;
   const n = Number(match[1]);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/**
+ * Elige el manifiesto remoto más reciente entre varias fuentes (p. ej. Cloudflare Pages y GitHub Pages).
+ */
+export function selectNewestRemoteManifest(manifests = [], { isNativeAndroid = false } = {}) {
+  const valid = (Array.isArray(manifests) ? manifests : []).filter((m) => m && typeof m === 'object');
+  if (valid.length === 0) return null;
+  let best = valid[0];
+  for (let i = 1; i < valid.length; i++) {
+    const cand = valid[i];
+    const bestApk = Number(best.apkVersionCode || 0);
+    const candApk = Number(cand.apkVersionCode || 0);
+    const bestPwa = parsePwaVersionNumber(best.pwaVersion);
+    const candPwa = parsePwaVersionNumber(cand.pwaVersion);
+    if (isNativeAndroid) {
+      if (candApk > bestApk || (candApk === bestApk && candPwa > bestPwa)) {
+        best = cand;
+      }
+    } else {
+      if (candPwa > bestPwa || (candPwa === bestPwa && candApk > bestApk)) {
+        best = cand;
+      }
+    }
+  }
+  return best;
 }
 
 export function shouldCheckAppUpdate({

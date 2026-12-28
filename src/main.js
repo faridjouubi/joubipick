@@ -32,9 +32,11 @@ import {
   CURRENT_APK_VERSION_CODE,
   CURRENT_APK_VERSION_NAME,
   UPDATE_MANIFEST_PUBLIC_URL,
+  UPDATE_MANIFEST_FALLBACK_URL,
   APK_PUBLIC_DOWNLOAD_URL,
   shouldCheckAppUpdate,
   evaluateRemoteUpdate,
+  selectNewestRemoteManifest,
   isUpdateVersionDismissed,
   dismissUpdateVersion
 } from './domain/appUpdatePolicy.js';
@@ -5765,6 +5767,24 @@ async function applyAppUpdateAction() {
   window.location.reload();
 }
 
+async function fetchManifestJson(url, timeoutMs = 4000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    if (!res || !res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function checkForAppUpdate({ trigger = 'boot', silent = true } = {}) {
   const nowMs = Date.now();
   if (!shouldCheckAppUpdate({ trigger, nowMs, lastCheckAtMs: lastUpdateCheckMs, inFlight: updateCheckInFlight })) {
@@ -5777,27 +5797,21 @@ async function checkForAppUpdate({ trigger = 'boot', silent = true } = {}) {
     if (!isNative && swRegistrationRef && typeof swRegistrationRef.update === 'function') {
       swRegistrationRef.update().catch(() => {});
     }
-    const manifestUrl = isNative
-      ? `${UPDATE_MANIFEST_PUBLIC_URL}?t=${nowMs}`
-      : `./version.json?t=${nowMs}`;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
-    let res = null;
-    try {
-      res = await fetch(manifestUrl, {
-        cache: 'no-store',
-        ...(controller ? { signal: controller.signal } : {})
-      });
-    } finally {
-      if (timer) clearTimeout(timer);
+    let remote = null;
+    if (isNative) {
+      const results = await Promise.allSettled([
+        fetchManifestJson(`${UPDATE_MANIFEST_PUBLIC_URL}?t=${nowMs}`),
+        fetchManifestJson(`${UPDATE_MANIFEST_FALLBACK_URL}?t=${nowMs}`)
+      ]);
+      const validManifests = results
+        .filter((r) => r.status === 'fulfilled' && r.value)
+        .map((r) => r.value);
+      remote = selectNewestRemoteManifest(validManifests, { isNativeAndroid: true });
+    } else {
+      remote = await fetchManifestJson(`./version.json?t=${nowMs}`);
     }
-    if (!res || !res.ok) {
+    if (!remote) {
       if (!silent) showToast('No se pudo comprobar mejoras en este momento');
-      return appUpdateState;
-    }
-    const remote = await res.json().catch(() => null);
-    if (!remote || typeof remote !== 'object') {
-      if (!silent) showToast('No se pudo leer el aviso de versión');
       return appUpdateState;
     }
     const evaluated = evaluateRemoteUpdate(remote, {

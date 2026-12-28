@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v62",
-  "apkVersionCode": 27,
-  "apkVersionName": "1.26",
+  "pwaVersion": "v63",
+  "apkVersionCode": 28,
+  "apkVersionName": "1.27",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Atlas UFI completo a 60 fps: dispersión orgánica determinista (espiral de Vogel) al hacer zoom in dentro de la celda macro de cada ficha (geoExact: null), agregación de celdas en vista global y cobertura total del UFI respetando el escudo de proximidad de galería.",
+  "notes": "Actualizaciones garantizadas en cada mejora: comprobación resiliente de versión (Cloudflare Pages + respaldo automático GitHub) y pipeline unificado de publicación.",
   "releasedAt": "2026-12-28"
 }
