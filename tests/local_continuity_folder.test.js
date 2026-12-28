@@ -245,4 +245,55 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
       assert.equal(/directory\s*:\s*['"]PICTURES['"]/.test(src), false, `Directorio inválido encontrado en ${rel}`);
     }
   });
+
+  it('Android 11+ Scoped Storage: si DOCUMENTS lanza "file not created", cae automáticamente a EXTERNAL', async () => {
+    const extStorage = new Map();
+    const mockScopedFs = {
+      async mkdir({ directory }) {
+        if (directory === 'DOCUMENTS') throw new Error('file not created');
+      },
+      async stat({ path, directory }) {
+        if (directory === 'DOCUMENTS') throw new Error('file not created');
+        if (directory === 'EXTERNAL' && extStorage.has(path)) return { uri: path };
+        throw new Error('not found');
+      },
+      async writeFile({ path, data, directory }) {
+        if (directory === 'DOCUMENTS') throw new Error('file not created');
+        if (directory === 'EXTERNAL') {
+          extStorage.set(path, data);
+          return { uri: path };
+        }
+        throw new Error('unexpected fallback');
+      },
+      async readFile({ path, directory }) {
+        if (directory === 'DOCUMENTS') throw new Error('file not created');
+        if (directory === 'EXTERNAL' && extStorage.has(path)) return { data: extStorage.get(path) };
+        throw new Error('not found');
+      }
+    };
+
+    const fakeFile = Object.assign(new Blob([new Uint8Array([9, 8, 7])], { type: 'image/jpeg' }), {
+      name: 'foto.jpg'
+    });
+    const origRes = await writeOriginalToNativeContinuity({
+      nativeFs: mockScopedFs,
+      item: { id: 'IDU-SCOPED-1' },
+      file: fakeFile
+    });
+    assert.equal(origRes.ok, true);
+    assert.equal(origRes.directory, 'EXTERNAL');
+
+    const payload = buildCloudIndexPayload({
+      items: [{ id: 'IDU-SCOPED-1', isUserUpload: true, thumbnailUrl: 'data:image/webp;base64,AA==' }]
+    });
+    const idxRes = await writeIndexToNativeContinuity({ nativeFs: mockScopedFs, payload });
+    assert.equal(idxRes.ok, true);
+    assert.equal(idxRes.directory, 'EXTERNAL');
+    assert.equal(idxRes.folderLabel, '/Android/data/com.joubipick.app/files/Galeria JoubiPick');
+
+    const readRes = await readIndexFromNativeContinuity({ nativeFs: mockScopedFs });
+    assert.equal(readRes.ok, true);
+    assert.equal(readRes.directory, 'EXTERNAL');
+    assert.equal(readRes.payload.items[0].id, 'IDU-SCOPED-1');
+  });
 });

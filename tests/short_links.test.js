@@ -163,6 +163,14 @@ test('formatDisplayTitle oculta nombres numéricos largos y crudos en mosaico/fi
     'Fotografía UFI'
   );
   assert.equal(
+    formatDisplayTitle({ title: 'JPEG_20261228_171906_8516314.jpg', tags: ['mano', 'cesped', 'verde'] }),
+    'Mano · cesped · verde'
+  );
+  assert.equal(
+    formatDisplayTitle({ title: 'JPEG_20261228_171906_8516314.jpg', tags: [] }),
+    'Fotografía UFI'
+  );
+  assert.equal(
     formatDisplayTitle({ title: 'Amanecer en Canaima', tags: ['rio'] }),
     'Amanecer en Canaima'
   );

@@ -113,7 +113,7 @@ export async function publishSignedFichaToUfi(signedFicha, nodeUrl = '') {
 }
 
 /**
- * Publica fichas JSON firmadas en lotes secuenciales (máx. 10 por solicitud)
+ * Publica fichas JSON firmadas en lotes secuenciales (máx. 20 por solicitud)
  * para escribir una sola vez el snapshot KV en el Worker v7 y evitar colisiones 1 write/s.
  * Si el nodo remoto no soporta /batch (404), degrada secuencialmente a POST /api/ufi/fichas.
  */
@@ -130,8 +130,8 @@ export async function publishSignedFichasBatchToUfi(signedFichas = [], nodeUrl =
   }
 
   let batchSupported = true;
-  for (let i = 0; i < validFichas.length; i += 10) {
-    const chunk = validFichas.slice(i, i + 10);
+  for (let i = 0; i < validFichas.length; i += 20) {
+    const chunk = validFichas.slice(i, i + 20);
     if (batchSupported) {
       try {
         const res = await fetch(`${base}/api/ufi/fichas/batch`, {

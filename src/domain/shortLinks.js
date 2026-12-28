@@ -12,7 +12,7 @@ import { isWhatsAppOrDownloadedFilename } from './atlasPolicy.js';
 
 const IDU_SHA_RE = /^IDU-SHA-([0-9a-f]{16})$/i;
 const SHORT_HEX16_RE = /^[0-9a-f]{16}$/i;
-const RAW_MEDIA_PREFIX_RE = /^(IMG|DSC|DSCN|PXL|MVIMG|VID|PHOTO|IMAGE|PIC|CAM|DCIM|Screenshot)[-_.\s]*\d/i;
+const RAW_MEDIA_PREFIX_RE = /^(IMG|DSC|DSCN|PXL|MVIMG|VID|PHOTO|IMAGE|PIC|CAM|DCIM|Screenshot|JPEG|JPG|PNG|WEBP|HEIC|CAPTURE)[-_.\s]*\d/i;
 
 export function isLegacyOrPrivateShareHost(hostname) {
   const h = String(hostname || '').trim().toLowerCase();

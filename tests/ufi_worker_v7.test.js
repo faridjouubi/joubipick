@@ -214,9 +214,23 @@ test('Worker v7: snapshots coalescidos eliminan KV.list(), blindaje local funcio
   assert.equal(batchRes.nodeVersion, 'ufi-index-v7');
   assert.deepEqual(batchRes.accepted, [batchA.idu, batchB.idu]);
   assert.equal(batchRes.rejected.length, 0);
-  // 2 escrituras individuales ficha:* + 1 sola escritura __snapshot_fichas_v1__
-  assert.equal(kv.counters.puts, 3);
+  // 1 sola escritura __snapshot_fichas_v1__ para todo el lote (0 escrituras ficha:* individuales)
+  assert.equal(kv.counters.puts, 1);
   assert.equal(kv.counters.lists, 0);
+
+  // Reenviar el mismo lote idéntico no consume escrituras KV (idempotencia)
+  kv.resetCounters();
+  const repeatBatchRes = await (await worker.fetch(
+    makeRequest('https://ufi.test/api/ufi/fichas/batch', {
+      method: 'POST',
+      body: { fichas: [batchA, batchB] },
+      cf: madridCf
+    }),
+    env
+  )).json();
+  assert.equal(repeatBatchRes.success, true);
+  assert.deepEqual(repeatBatchRes.accepted, [batchA.idu, batchB.idu]);
+  assert.equal(kv.counters.puts, 0);
 
   const afterBatch = await (await worker.fetch(
     makeRequest(

@@ -1738,6 +1738,7 @@ export default {
       const accepted = [];
       const rejected = [];
       let newGlobalCount = 0;
+      let dirtyCount = 0;
 
       for (const ficha of incoming) {
         const check = await verifySignedFicha(ficha);
@@ -1753,19 +1754,25 @@ export default {
           rejected.push({ idu: ficha.idu, error: 'external_copy_conflict', status: 409 });
           continue;
         }
-        await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {
-          metadata: buildFichaMetadata(ficha, check, request)
-        });
-        if (!existing) newGlobalCount++;
-        byIdu.set(ficha.idu, ficha);
+        const unchanged = Boolean(
+          existing &&
+          existing.fichaHash &&
+          ficha.fichaHash &&
+          existing.fichaHash === ficha.fichaHash
+        );
+        if (!unchanged) {
+          if (!existing) newGlobalCount++;
+          byIdu.set(ficha.idu, ficha);
+          dirtyCount++;
+        }
         accepted.push(ficha.idu);
       }
 
       let version = fichasSnap.version;
-      if (accepted.length > 0) {
+      if (dirtyCount > 0) {
         const nextItems = trimFichasForSnapshot(Array.from(byIdu.values()));
         const nextTotal = Math.max(Number(fichasSnap.totalGlobalAd || 0) + newGlobalCount, nextItems.length);
-        version = `f-${Date.now().toString(36)}-${nextItems.length}-${accepted.length}`;
+        version = `f-${Date.now().toString(36)}-${nextItems.length}-${dirtyCount}`;
         await env.UFI_INDEX.put(SNAPSHOT_FICHAS_KEY, JSON.stringify({
           version,
           updatedAt: new Date().toISOString(),
@@ -1793,6 +1800,21 @@ export default {
       const existing = await env.UFI_INDEX.get(`ficha:${ficha.idu}`, { type: 'json' });
       if (existing && existing.nodeId !== ficha.nodeId) {
         return jsonResponse({ success: false, error: 'external_copy_conflict' }, 409);
+      }
+
+      const unchanged = Boolean(
+        existing &&
+        existing.fichaHash &&
+        ficha.fichaHash &&
+        existing.fichaHash === ficha.fichaHash
+      );
+      if (unchanged) {
+        return jsonResponse({
+          success: true,
+          nodeVersion: 'ufi-index-v7',
+          idu: ficha.idu,
+          unchanged: true
+        }, 200);
       }
 
       await env.UFI_INDEX.put(`ficha:${ficha.idu}`, JSON.stringify(ficha), {

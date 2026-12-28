@@ -5086,7 +5086,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       : await writeIndexToLocalFolder({ dirHandle: currentContinuityDirHandle, payload });
 
     saveLocalContinuityConfig({
-      folderName: isNative ? '/Documents/Galeria JoubiPick' : (currentContinuityDirHandle?.name || cfg.folderName),
+      folderName: isNative ? (writeRes.folderLabel || '/Documents/Galeria JoubiPick') : (currentContinuityDirHandle?.name || cfg.folderName),
       lastSyncAt: writeRes.updatedAt,
       lastIndexCount: writeRes.count,
       lastError: ''

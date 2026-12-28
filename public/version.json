@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v63",
-  "apkVersionCode": 28,
-  "apkVersionName": "1.27",
+  "pwaVersion": "v64",
+  "apkVersionCode": 29,
+  "apkVersionName": "1.28",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Actualizaciones garantizadas en cada mejora: comprobación resiliente de versión (Cloudflare Pages + respaldo automático GitHub) y pipeline unificado de publicación.",
+  "notes": "Fix respaldo Android 11+ (file not created -> fallback automático EXTERNAL/DATA), optimización −95 % escrituras KV en Worker a costo $0 y limpieza de títulos crudos JPEG_*.",
   "releasedAt": "2026-12-28"
 }

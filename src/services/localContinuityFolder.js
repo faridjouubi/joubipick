@@ -17,6 +17,13 @@ import {
 export const LOCAL_CONTINUITY_CFG_KEY = 'joubipick_local_continuity_cfg_v1';
 export const NATIVE_CONTINUITY_ROOT = 'Galeria JoubiPick';
 export const NATIVE_CONTINUITY_DIRECTORY = 'DOCUMENTS';
+export const NATIVE_CONTINUITY_FALLBACK_DIRECTORIES = Object.freeze(['DOCUMENTS', 'EXTERNAL', 'DATA']);
+
+export function resolveNativeContinuityPathLabel(directory) {
+  if (directory === 'EXTERNAL') return `/Android/data/com.joubipick.app/files/${NATIVE_CONTINUITY_ROOT}`;
+  if (directory === 'DATA') return `/AppData/${NATIVE_CONTINUITY_ROOT}`;
+  return `/Documents/${NATIVE_CONTINUITY_ROOT}`;
+}
 
 const _localSession = {
   busy: false,
@@ -236,24 +243,40 @@ export async function writeOriginalToNativeContinuity({ nativeFs, item, file } =
   const targetName = buildDriveOriginalFilename(item.id, file.name || `${item.id}.jpg`);
   const relPath = `${NATIVE_CONTINUITY_ROOT}/${DRIVE_ORIGINALS_FOLDER_NAME}/${targetName}`;
 
-  if (typeof nativeFs.stat === 'function') {
-    try {
-      const st = await nativeFs.stat({ path: relPath, directory: NATIVE_CONTINUITY_DIRECTORY });
-      if (st) return { ok: true, name: targetName, skippedExisting: true };
-    } catch {
-      // No existe aún
-    }
-  }
-
   const bytes = new Uint8Array(await file.arrayBuffer());
   const base64 = uint8ToBase64(bytes);
-  await nativeFs.writeFile({
-    path: relPath,
-    data: base64,
-    directory: NATIVE_CONTINUITY_DIRECTORY,
-    recursive: true
-  });
-  return { ok: true, name: targetName, skippedExisting: false };
+  let lastErr = null;
+
+  for (const directory of NATIVE_CONTINUITY_FALLBACK_DIRECTORIES) {
+    if (typeof nativeFs.stat === 'function') {
+      try {
+        const st = await nativeFs.stat({ path: relPath, directory });
+        if (st) return { ok: true, name: targetName, directory, skippedExisting: true };
+      } catch {
+        // No existe aún en este directorio
+      }
+    }
+    try {
+      if (typeof nativeFs.mkdir === 'function') {
+        await nativeFs.mkdir({
+          path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_ORIGINALS_FOLDER_NAME}`,
+          directory,
+          recursive: true
+        }).catch(() => {});
+      }
+      await nativeFs.writeFile({
+        path: relPath,
+        data: base64,
+        directory,
+        recursive: true
+      });
+      return { ok: true, name: targetName, directory, skippedExisting: false };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr) throw lastErr;
+  return { ok: false, skipped: true };
 }
 
 export async function writeIndexToNativeContinuity({ nativeFs, payload } = {}) {
@@ -266,43 +289,64 @@ export async function writeIndexToNativeContinuity({ nativeFs, payload } = {}) {
     items: (Array.isArray(payload.items) ? payload.items : []).map(sanitizeItemForCloudIndex).filter(Boolean)
   };
   safePayload.count = safePayload.items.length;
+  const serialized = JSON.stringify(safePayload, null, 2);
+  let lastErr = null;
 
-  await nativeFs.writeFile({
-    path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
-    data: JSON.stringify(safePayload, null, 2),
-    directory: NATIVE_CONTINUITY_DIRECTORY,
-    encoding: 'utf8',
-    recursive: true
-  });
-  return {
-    ok: true,
-    fileName: DRIVE_INDEX_FILENAME,
-    count: safePayload.count,
-    updatedAt: safePayload.updatedAt
-  };
+  for (const directory of NATIVE_CONTINUITY_FALLBACK_DIRECTORIES) {
+    try {
+      if (typeof nativeFs.mkdir === 'function') {
+        await nativeFs.mkdir({
+          path: NATIVE_CONTINUITY_ROOT,
+          directory,
+          recursive: true
+        }).catch(() => {});
+      }
+      await nativeFs.writeFile({
+        path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
+        data: serialized,
+        directory,
+        encoding: 'utf8',
+        recursive: true
+      });
+      return {
+        ok: true,
+        fileName: DRIVE_INDEX_FILENAME,
+        directory,
+        folderLabel: resolveNativeContinuityPathLabel(directory),
+        count: safePayload.count,
+        updatedAt: safePayload.updatedAt
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('No se pudo guardar el respaldo en ningún directorio nativo.');
 }
 
 export async function readIndexFromNativeContinuity({ nativeFs } = {}) {
   if (!nativeFs?.readFile) {
     return { ok: false, notFound: true, error: 'Filesystem nativo no disponible.' };
   }
-  try {
-    const res = await nativeFs.readFile({
-      path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
-      directory: NATIVE_CONTINUITY_DIRECTORY,
-      encoding: 'utf8'
-    });
-    if (!res?.data) {
-      return { ok: false, notFound: true, error: `No se encontró ${DRIVE_INDEX_FILENAME} en /Documents/${NATIVE_CONTINUITY_ROOT}.` };
+  for (const directory of NATIVE_CONTINUITY_FALLBACK_DIRECTORIES) {
+    try {
+      const res = await nativeFs.readFile({
+        path: `${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}`,
+        directory,
+        encoding: 'utf8'
+      });
+      if (res?.data) {
+        const parsed = await parseContinuityIndexFile(res.data);
+        if (parsed.ok) return { ...parsed, directory, folderLabel: resolveNativeContinuityPathLabel(directory) };
+      }
+    } catch {
+      // Probar siguiente directorio de respaldo (DOCUMENTS -> EXTERNAL -> DATA)
     }
-    return parseContinuityIndexFile(res.data);
-  } catch {
-    return {
-      ok: false,
-      notFound: true,
-      error: `Aún no existe /Documents/${NATIVE_CONTINUITY_ROOT}/${DRIVE_INDEX_FILENAME}.`
-    };
   }
+  return {
+    ok: false,
+    notFound: true,
+    error: `Aún no existe ${DRIVE_INDEX_FILENAME} en la carpeta de respaldo de JoubiPick.`
+  };
 }
 
 export function downloadContinuityIndexFile(payload) {
