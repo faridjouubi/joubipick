@@ -19,7 +19,21 @@ import {
 import { getUfiNodeConfig } from '../services/ufiIndex.js';
 import { isGenericFillerWord, classifyImageQualityTier, formatImageDimensionsLine } from '../services/deviceVault.js';
 import { getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
-import { formatDisplayTitle } from '../domain/shortLinks.js';
+import { formatDisplayTitle, normalizeContestSlideForModal } from '../domain/shortLinks.js';
+import {
+  CONTEST_COVER_MAX_BYTES,
+  estimateDataUrlBytes,
+  sanitizeContestCoverImage,
+  isSafeCoverCandidateItem,
+  resolveContestCover,
+  getContestKindAccent,
+  clampCarouselIndex,
+  stepCarouselIndex,
+  formatShortNodeId,
+  formatContestPrizeSummary,
+  isContestOrganizer,
+  evaluateContestCloseAction
+} from '../domain/contestPolicy.js';
 import {
   DEFAULT_DATE_FILTER,
   DATE_PRESET_OPTIONS,
@@ -203,6 +217,9 @@ export class ModalManager {
     onShareIdu,
     onShareCp,
     onShareContest,
+    onParticipateContest,
+    onNominateOwnUfToContest,
+    onContestClosed,
     onShareApp,
     onShareIntroSlides,
     onShareEconomySlides,
@@ -283,6 +300,9 @@ export class ModalManager {
     this.onShareIdu = onShareIdu;
     this.onShareCp = onShareCp;
     this.onShareContest = onShareContest;
+    this.onParticipateContest = onParticipateContest;
+    this.onNominateOwnUfToContest = onNominateOwnUfToContest;
+    this.onContestClosed = onContestClosed;
     this.onShareApp = onShareApp;
     this.onShareIntroSlides = onShareIntroSlides;
     this.onShareEconomySlides = onShareEconomySlides;
@@ -333,6 +353,7 @@ export class ModalManager {
     this.navHistory = [];
     this._lastTopBackIcon = 'menu';
     this.catalogKindFilter = 'Todos';
+    this.catalogCarouselIndex = 0;
     this.pendingDowngradeConfirm = false;
     this.notifCenterTab = 'notifs';
     this.adReturnOverlay = null;
@@ -3853,12 +3874,82 @@ export class ModalManager {
     });
   }
 
+  async compressImageToCoverDataUrl(sourceOrFile, maxBytes = CONTEST_COVER_MAX_BYTES) {
+    if (!sourceOrFile || typeof document === 'undefined') {
+      return { ok: false, error: 'Imagen no disponible para comprimir.' };
+    }
+    let objectUrl = '';
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    try {
+      let src = '';
+      if (typeof sourceOrFile === 'string') {
+        src = sourceOrFile;
+      } else {
+        objectUrl = URL.createObjectURL(sourceOrFile);
+        src = objectUrl;
+      }
+      await new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('No se pudo cargar la imagen seleccionada.'));
+        img.src = src;
+      });
+      const nw = img.naturalWidth || img.width || 0;
+      const nh = img.naturalHeight || img.height || 0;
+      if (nw <= 0 || nh <= 0) {
+        return { ok: false, error: 'Dimensiones de imagen inválidas.' };
+      }
+      const attempts = [
+        { w: 480, h: 270, qualities: [0.78, 0.65, 0.52, 0.40] },
+        { w: 380, h: 214, qualities: [0.68, 0.52, 0.40] },
+        { w: 320, h: 180, qualities: [0.60, 0.45, 0.34] }
+      ];
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const targetRatio = 16 / 9;
+      const srcRatio = nw / nh;
+      let sx = 0;
+      let sy = 0;
+      let sw = nw;
+      let sh = nh;
+      if (srcRatio > targetRatio) {
+        sw = nh * targetRatio;
+        sx = (nw - sw) / 2;
+      } else if (srcRatio < targetRatio) {
+        sh = nw / targetRatio;
+        sy = (nh - sh) / 2;
+      }
+      for (const mime of ['image/webp', 'image/jpeg']) {
+        for (const step of attempts) {
+          canvas.width = step.w;
+          canvas.height = step.h;
+          ctx.clearRect(0, 0, step.w, step.h);
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, step.w, step.h);
+          for (const q of step.qualities) {
+            const dataUrl = canvas.toDataURL(mime, q);
+            if (!dataUrl || !dataUrl.startsWith(`data:${mime};base64,`)) continue;
+            const bytes = estimateDataUrlBytes(dataUrl);
+            if (bytes > 0 && bytes <= maxBytes) {
+              return { ok: true, dataUrl, bytes, mime };
+            }
+          }
+        }
+      }
+      return { ok: false, error: 'No se pudo reducir la imagen a 45 KB. Prueba con otra foto.' };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'No se pudo procesar la imagen.' };
+    } finally {
+      if (objectUrl) {
+        try { URL.revokeObjectURL(objectUrl); } catch {}
+      }
+    }
+  }
+
   renderNotifOverlay() {
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-right';
 
     const canManageContests = evaluateFeatureAccess(this.userProfile, 'manageContests').allowed;
-    const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
     const feed = buildNotificationsAndNewsFeed({
       profile: this.userProfile,
       allItems: this.state.allItems || [],
@@ -3873,16 +3964,17 @@ export class ModalManager {
       ? feed.catalogEvents
       : feed.catalogEvents.filter((ev) => String(ev.kind || '').toLowerCase() === activeFilter.toLowerCase());
 
-    const kindColor = (k) => {
-      if (k === 'Concurso') return '#EA8600';
-      if (k === 'Misión') return '#137333';
-      if (k === 'Investigación') return '#7C3AED';
-      return '#0B57D0';
-    };
+    const safeIdx = clampCarouselIndex(this.catalogCarouselIndex, visibleEvents.length);
+    this.catalogCarouselIndex = safeIdx;
+    const currentEv = visibleEvents.length > 0 ? visibleEvents[safeIdx] : null;
+    const cover = currentEv ? resolveContestCover(currentEv, this.state.allItems || []) : null;
+    const isClosed = Boolean(currentEv && String(currentEv.status || '').toLowerCase() === 'closed');
+    const isExample = Boolean(currentEv && (currentEv.isExample || currentEv.isGuideExample));
+    const winnerShort = currentEv?.winnerNodeId ? formatShortNodeId(currentEv.winnerNodeId) : '';
 
     const card = document.createElement('div');
     card.className = 'auth-card';
-    card.style.cssText = 'max-width:350px;max-height:calc(100vh - 140px);overflow-y:auto;';
+    card.style.cssText = 'max-width:360px;max-height:calc(100vh - 130px);overflow-y:auto;';
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <div class="auth-badge" style="margin-bottom:0;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Concursos y eventos</span></span></div>
@@ -3890,40 +3982,69 @@ export class ModalManager {
           <span class="jp-btn-ic">${this.ic('bell', { size: 12 })}<span>${feed.totalUnread > 0 ? feed.totalUnread : 'Avisos'}</span></span>
         </button>
       </div>
-      <div class="auth-title" style="font-size:0.96rem;margin-top:6px;">Eventos, Concursos, Misiones e Investigaciones</div>
 
-      <div style="display:flex;gap:5px;flex-wrap:wrap;margin:4px 0 8px;">
+      <div class="jp-contest-filters" role="tablist" aria-label="Filtrar convocatorias">
         ${kinds.map((k) => {
           const on = k === activeFilter;
-          return `<button type="button" data-cat-kind="${k}" style="padding:4px 9px;border-radius:999px;font-size:0.69rem;font-weight:700;cursor:pointer;${on ? 'background:#0B57D0;color:#FFFFFF;border:1px solid #0B57D0;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">${k}</button>`;
+          return `<button type="button" class="jp-contest-filter-chip ${on ? 'is-active' : ''}" data-cat-kind="${k}">${k}</button>`;
         }).join('')}
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:8px;max-height:275px;overflow-y:auto;padding-right:2px;">
-        ${visibleEvents.length === 0 ? `
-          <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px;background:var(--md-surface-2);border-radius:10px;">
-            Aún no hay convocatorias en "${this.escAttr(activeFilter)}". ¡Crea la primera!
-          </div>
-        ` : visibleEvents.map((ev, idx) => `
-          <div style="background:var(--md-surface-2);border:1px solid var(--md-outline);border-radius:12px;padding:8px 10px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
-              <span style="display:inline-block;background:${kindColor(ev.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(ev.kind)}</span>
-              <span style="font-size:0.66rem;color:var(--md-text-secondary);font-weight:600;">${this.escAttr(ev.reward || ev.deadline || '')}</span>
+      ${!currentEv ? `
+        <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:14px 12px;background:var(--md-surface-2);border:1px solid var(--md-outline);border-radius:12px;text-align:center;">
+          Aún no hay convocatorias en "${this.escAttr(activeFilter)}". Crea la primera con el botón inferior.
+        </div>
+      ` : `
+        <div class="jp-contest-carousel">
+          ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn" id="cat-prev-card" aria-label="Convocatoria anterior">&lsaquo;</button>` : ''}
+          <div class="jp-contest-card" id="cat-swipe-card">
+            <div class="jp-contest-top-meta">
+              <span style="display:inline-flex;align-items:center;gap:4px;background:${getContestKindAccent(currentEv.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:2px 8px;border-radius:999px;">
+                ${this.escAttr(currentEv.kind)}${isClosed ? ' · CERRADO' : ''}
+              </span>
+              <span class="jp-contest-counter">${safeIdx + 1} / ${visibleEvents.length}</span>
             </div>
-            <div style="font-size:0.78rem;font-weight:700;color:var(--md-text-primary);line-height:1.25;">${this.escAttr(ev.title)}</div>
-            <div style="font-size:0.68rem;color:var(--md-text-secondary);margin:3px 0 6px;line-height:1.35;">${this.escAttr(ev.description || '')}</div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="vault-mini-btn secondary" data-cat-mosaic="${idx}" style="font-size:0.66rem;">Ver mosaico</button>
-              <button type="button" class="vault-mini-btn" data-cat-join="${idx}" style="font-size:0.66rem;"><span class="jp-btn-ic">${this.ic('camera', { size: 11 })}<span>Participar</span></span></button>
-              <button type="button" class="vault-mini-btn secondary" data-cat-share="${idx}" style="font-size:0.66rem;"><span class="jp-btn-ic">${this.ic('share', { size: 11 })}<span>Compartir</span></span></button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
 
-      <div style="display:flex;flex-direction:column;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
+            <div class="jp-contest-cover">
+              ${cover.url ? `
+                <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(currentEv.title || 'Convocatoria')}" />
+                ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo del mosaico</span>` : ''}
+                ${isExample && cover.source !== 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo guía</span>` : ''}
+              ` : `
+                <div class="jp-contest-cover-fallback" style="background:${cover.accent};">
+                  ${this.ic('target', { size: 22 })}
+                  <div style="font-size:0.76rem;font-weight:800;line-height:1.25;">${this.escAttr(currentEv.title || 'Convocatoria JoubiPick')}</div>
+                  ${isExample ? `<div style="font-size:0.63rem;opacity:0.9;">Ejemplo guía</div>` : ''}
+                </div>
+              `}
+            </div>
+
+            <div style="font-size:0.84rem;font-weight:800;color:var(--md-text-primary);line-height:1.26;">${this.escAttr(currentEv.title)}</div>
+            <div style="font-size:0.67rem;color:var(--md-text-secondary);font-weight:600;">
+              ${this.escAttr(currentEv.region || 'Global')} · ${this.escAttr(currentEv.sponsorName || 'Comunidad JoubiPick')}
+            </div>
+            <div class="jp-contest-prize-line">${this.escAttr(formatContestPrizeSummary(currentEv))}</div>
+            ${isClosed ? `<div class="jp-contest-closed-banner">${winnerShort ? `Ganador declarado: ${this.escAttr(winnerShort)}` : 'Convocatoria cerrada'}</div>` : ''}
+            <div class="jp-contest-desc">${this.escAttr(currentEv.description || '')}</div>
+
+            <div class="jp-contest-actions">
+              <button type="button" class="vault-mini-btn secondary" id="cat-open-rules" style="justify-content:center;font-size:0.69rem;">Bases y ranking</button>
+              <button type="button" class="vault-mini-btn primary" id="cat-join-current" style="justify-content:center;font-size:0.69rem;" ${isClosed ? 'disabled' : ''}>
+                <span class="jp-btn-ic">${this.ic('camera', { size: 11 })}<span>${isClosed ? 'Cerrado' : 'Participar'}</span></span>
+              </button>
+              <button type="button" class="vault-mini-btn secondary" id="cat-mosaic-current" style="justify-content:center;font-size:0.69rem;">Ver mosaico</button>
+              <button type="button" class="vault-mini-btn secondary" id="cat-share-current" style="justify-content:center;font-size:0.69rem;">
+                <span class="jp-btn-ic">${this.ic('share', { size: 11 })}<span>Compartir</span></span>
+              </button>
+            </div>
+          </div>
+          ${visibleEvents.length > 1 ? `<button type="button" class="jp-contest-nav-btn" id="cat-next-card" aria-label="Siguiente convocatoria">&rsaquo;</button>` : ''}
+        </div>
+      `}
+
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
         <button type="button" class="sub-fn-btn primary-md" id="cat-create-event" style="justify-content:center;">
-          <span class="jp-btn-ic">${this.ic(canManageContests ? 'target' : 'lock', { size: 13 })}<span>${canAdminBillboard ? 'Crear / configurar convocatorias y Valla (PP)' : (canManageContests ? 'Crear Evento, Concurso, Misión o Investigación' : 'Crear convocatoria (Requiere PE)')}</span></span>
+          <span class="jp-btn-ic">${this.ic(canManageContests ? 'target' : 'lock', { size: 13 })}<span>${canManageContests ? '+ Crear convocatoria' : '+ Crear convocatoria (Requiere PE)'}</span></span>
         </button>
         <div style="display:flex;gap:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="cat-open-atlas" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver en Atlas</span></span></button>
@@ -3939,49 +4060,78 @@ export class ModalManager {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.catalogKindFilter = btn.dataset.catKind || 'Todos';
+        this.catalogCarouselIndex = 0;
         this.render();
       });
     });
 
-    card.querySelectorAll('[data-cat-mosaic]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const ev = visibleEvents[Number(btn.dataset.catMosaic)];
-        if (!ev) return;
-        const firstKw = String(ev.keywords || '').split(',')[0]?.trim() || ev.title;
-        this.close();
-        this.onSearchText?.(firstKw);
-      });
+    const stepCard = (delta) => {
+      if (visibleEvents.length <= 1) return;
+      this.catalogCarouselIndex = stepCarouselIndex(this.catalogCarouselIndex, delta, visibleEvents.length);
+      this.render();
+    };
+
+    document.getElementById('cat-prev-card')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      stepCard(-1);
+    });
+    document.getElementById('cat-next-card')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      stepCard(1);
     });
 
-    card.querySelectorAll('[data-cat-join]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.close();
-        this.onCameraClick?.();
-      });
+    const swipeEl = document.getElementById('cat-swipe-card');
+    if (swipeEl && visibleEvents.length > 1) {
+      let startX = 0;
+      let startY = 0;
+      swipeEl.addEventListener('touchstart', (ev) => {
+        const t = ev.changedTouches?.[0];
+        if (!t) return;
+        startX = t.clientX;
+        startY = t.clientY;
+      }, { passive: true });
+      swipeEl.addEventListener('touchend', (ev) => {
+        const t = ev.changedTouches?.[0];
+        if (!t) return;
+        const dx = t.clientX - startX;
+        const dy = t.clientY - startY;
+        if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          ev.stopPropagation();
+          stepCard(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    }
+
+    document.getElementById('cat-open-rules')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentEv) return;
+      this.openContestRules(normalizeContestSlideForModal(currentEv));
     });
 
-    card.querySelectorAll('[data-cat-share]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const ev = visibleEvents[Number(btn.dataset.catShare)];
-        if (!ev) return;
-        this.onShareContest?.({
-          id: ev.id,
-          kind: ev.kind,
-          title: ev.title,
-          subtitle: ev.reward || ev.subtitle || '',
-          sponsorName: ev.sponsorName || ev.organizer || 'Comunidad JoubiPick',
-          region: ev.region,
-          keywords: ev.keywords,
-          rules: ev.rules || ev.description || '',
-          description: ev.description,
-          macro: ev.macro || null,
-          isGlobalUfi: Boolean(ev.isGlobalUfi),
-          publishedToUfiAt: ev.publishedToUfiAt || null
-        });
-      });
+    document.getElementById('cat-mosaic-current')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentEv) return;
+      const firstKw = String(currentEv.keywords || '').split(',')[0]?.trim() || currentEv.title;
+      this.close();
+      this.onSearchText?.(firstKw);
+    });
+
+    document.getElementById('cat-join-current')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentEv || isClosed) return;
+      const slide = normalizeContestSlideForModal(currentEv);
+      if (isExample) {
+        this.onShowToast?.('Este es un ejemplo guía. Crea o elige una convocatoria activa para participar.');
+        this.openContestRules(slide);
+        return;
+      }
+      this.openContestRules(slide);
+    });
+
+    document.getElementById('cat-share-current')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentEv) return;
+      this.onShareContest?.(normalizeContestSlideForModal(currentEv));
     });
 
     document.getElementById('cat-open-notifs')?.addEventListener('click', (e) => {
@@ -5679,27 +5829,32 @@ export class ModalManager {
     const settings = getBillboardSettings();
     const metrics = getBillboardMetrics();
     const canAdminBillboard = evaluateFeatureAccess(this.userProfile, 'billboardAdmin').allowed;
+    const ownSafeItems = (this.state.allItems || []).filter((it) => it?.isUserUpload && isSafeCoverCandidateItem(it));
+    const verified = getProfileVerificationState();
     try {
       configs = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
       if (!Array.isArray(configs)) configs = [];
     } catch { configs = []; }
 
+    let selectedCoverDataUrl = '';
+    let selectedCoverSourceIdu = null;
+
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Configuración Detallada · Convocatorias y Valla UFI (PP)' : 'Crear / Patrocinar Convocatorias (PE)'}</span></div>
-        <div class="auth-title" style="font-size:0.95rem;">${canAdminBillboard ? 'Eventos, Concursos, Misiones, Patrocinados y Valla Comercial' : 'Concursos, Eventos y Misiones Científicas'}</div>
+        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Convocatorias y Valla UFI (PP)' : 'Nueva convocatoria (PE)'}</span></div>
+        <div class="auth-title" style="font-size:0.95rem;">${canAdminBillboard ? 'Eventos, Concursos, Misiones y Valla Comercial' : 'Concursos, Eventos, Misiones e Investigaciones'}</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Crear o configurar convocatoria</div>
+          <div class="jp-section-title">Datos de la convocatoria</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
-              ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
-              <option value="Concurso">Concurso patrocinado</option>
+              <option value="Concurso">Concurso fotográfico</option>
               <option value="Evento">Evento programado</option>
               <option value="Misión">Misión fotográfica</option>
               <option value="Investigación">Investigación / Ciencia ciudadana</option>
+              ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
               ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
             </select>
             <input id="evcfg-title" type="text" class="auth-key-input" placeholder="Título de la convocatoria..." />
@@ -5708,19 +5863,44 @@ export class ModalManager {
                 <option value="Abierta">Invitación abierta</option>
                 <option value="Cerrada">Invitación cerrada / gremio</option>
               </select>
-              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región macro (ej. Global)" />
+              <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región (ej. Global)" />
             </div>
-            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio o llamado a la acción..." />
+
             <div style="display:flex;gap:6px;align-items:center;">
               <select id="evcfg-prize-type" class="auth-key-input" style="flex:1;">
-                <option value="non_money">Premio no monetario (sin escrow)</option>
-                <option value="money">Premio en dinero (escrow saldo PP)</option>
+                <option value="non_money">Premio no monetario (sin escrow · $0)</option>
+                <option value="money">Premio en dinero (escrow con saldo PP)</option>
               </select>
-              <input id="evcfg-prize-usd" type="number" min="0" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
+              <input id="evcfg-prize-usd" type="number" min="1" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
             </div>
-            <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave contextuales (ej. cafe, taza, lago, taladro)" />
-            <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases / normativa del concurso o aclaratoria del patrocinante (opcional)" />
-            ${canAdminBillboard ? '<input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />' : ''}
+            <div id="evcfg-prize-hint" style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
+              Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.
+            </div>
+            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Descripción del premio o reconocimiento (opcional)..." />
+            <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave (ej. cafe, taza, lago, arquitectura)" />
+            <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases o reglas de selección del ganador (opcional)" />
+
+            <div style="border-top:1px solid var(--md-outline-subtle);padding-top:6px;display:flex;flex-direction:column;gap:5px;">
+              <label for="evcfg-cover-mode" style="font-size:0.70rem;font-weight:700;color:var(--md-text-primary);">Imagen gancho / ejemplo</label>
+              <select id="evcfg-cover-mode" class="auth-key-input">
+                <option value="auto">Respaldo automático (mosaico o tarjeta sólida)</option>
+                <option value="own_uf">Foto propia UF (&le; 45 KB)</option>
+                <option value="url">URL de imagen opcional (https://...)</option>
+              </select>
+              <div id="evcfg-cover-own-wrap" style="display:none;flex-direction:column;gap:5px;">
+                ${ownSafeItems.length > 0 ? `
+                  <select id="evcfg-cover-uf" class="auth-key-input">
+                    <option value="">Elige una de tus fotos UF válidas...</option>
+                    ${ownSafeItems.slice(0, 40).map((it) => `<option value="${this.escAttr(it.id)}">${this.escAttr(formatDisplayTitle(it, { maxLen: 36 }))}</option>`).join('')}
+                  </select>
+                ` : `<div style="font-size:0.67rem;color:var(--md-text-secondary);">No hay fotos propias válidas cargadas aún. Puedes subir un archivo local abajo.</div>`}
+                <input id="evcfg-cover-file" type="file" accept="image/*" style="font-size:0.69rem;" />
+                <div id="evcfg-cover-status" style="font-size:0.67rem;color:var(--md-text-secondary);">Se recomprime automáticamente a &le; 45 KB.</div>
+              </div>
+              <input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen https://... (opcional)" style="display:none;" />
+              <div id="evcfg-cover-preview" class="jp-contest-cover-preview" style="display:none;"></div>
+            </div>
+
             ${canAdminBillboard ? '<input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace web o tienda destino (opcional, https://...)" />' : ''}
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;">
               ${canAdminBillboard ? `
@@ -5732,32 +5912,38 @@ export class ModalManager {
                   <option value="2" ${settings.maxVisible === 2 ? 'selected' : ''}>2</option>
                 </select>
               ` : ''}
-              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">+ Guardar</button>
+              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">${canAdminBillboard ? '+ Guardar' : '+ Publicar convocatoria'}</button>
             </div>
           </div>
         </div>
 
         <div class="jp-section">
           <div class="jp-section-title" style="display:flex;justify-content:space-between;align-items:center;">
-            <span>Campañas y convocatorias (${configs.length})</span>
-            ${configs.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
+            <span>Mis convocatorias (${configs.length})</span>
+            ${canAdminBillboard && configs.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
           </div>
           ${configs.length === 0 ? `
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay campañas creadas. La valla rota automáticamente cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 difusión JoubiPick.</div>
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">
+              ${canAdminBillboard
+                ? `Aún no hay campañas creadas. La valla rota cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 difusión JoubiPick.`
+                : 'Aún no has creado convocatorias. Puedes publicar con premio no monetario ($0) o con premio en dinero retenido en escrow PP.'}
+            </div>
           ` : `
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow-y:auto;font-size:0.71rem;">
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto;font-size:0.71rem;">
               ${configs.map((c, idx) => {
                 const cid = c.id || c.title;
                 const m = metrics[cid] || { impressions: 0, clicks: 0 };
                 const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
+                const statusTxt = c.status === 'closed' ? 'Cerrada' : 'Activa';
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
-                    <div style="min-width:0;">
+                    <div style="min-width:0;flex:1;">
                       <strong>[${this.escAttr(c.kind === 'Comercial' || c.kind === 'Promoción' ? 'PATROCINADO' : c.kind)}] ${this.escAttr(c.title)}</strong>
-                      <div style="color:var(--md-text-secondary);">${this.escAttr(c.region || 'Global')}${c.keywords ? ` · Tags: ${this.escAttr(c.keywords)}` : ''}</div>
-                      <div style="color:var(--md-primary);font-size:0.67rem;">Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>
+                      <div style="color:var(--md-text-secondary);">${statusTxt} · ${this.escAttr(formatContestPrizeSummary(c))}</div>
+                      ${canAdminBillboard ? `<div style="color:var(--md-primary);font-size:0.65rem;">Imp: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>` : ''}
                     </div>
-                    <div style="display:flex;gap:4px;">
+                    <div style="display:flex;gap:4px;flex-shrink:0;">
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-rules="${idx}" style="font-size:0.64rem;padding:4px 6px;">Bases / Cerrar</button>
                       <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">${this.ic('share', { size: 13 })}</button>
                       <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="Eliminar">${this.ic('close', { size: 13 })}</button>
                     </div>
@@ -5779,14 +5965,100 @@ export class ModalManager {
     this.attachCardSwipeNavigation(adCard);
 
     document.getElementById('evcfg-title')?.addEventListener('input', () => this.applyVisualGuideCue());
+
     const evPrizeTypeEl = document.getElementById('evcfg-prize-type');
     const evPrizeUsdEl = document.getElementById('evcfg-prize-usd');
+    const evPrizeHintEl = document.getElementById('evcfg-prize-hint');
     evPrizeTypeEl?.addEventListener('change', () => {
-      if (evPrizeUsdEl) evPrizeUsdEl.style.display = evPrizeTypeEl.value === 'money' ? 'block' : 'none';
+      const isMoney = evPrizeTypeEl.value === 'money';
+      if (evPrizeUsdEl) evPrizeUsdEl.style.display = isMoney ? 'block' : 'none';
+      if (evPrizeHintEl) {
+        evPrizeHintEl.textContent = isMoney
+          ? 'Retiene el monto en escrow desde tu saldo PP (sin cambiar tu perfil PE) hasta que cierres y liberes al ganador.'
+          : 'Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.';
+      }
     });
+
+    const coverModeEl = document.getElementById('evcfg-cover-mode');
+    const coverOwnWrap = document.getElementById('evcfg-cover-own-wrap');
+    const coverImgInput = document.getElementById('evcfg-img');
+    const coverStatusEl = document.getElementById('evcfg-cover-status');
+    const coverPreviewEl = document.getElementById('evcfg-cover-preview');
+    const renderPreview = (url) => {
+      if (!coverPreviewEl) return;
+      if (url) {
+        coverPreviewEl.style.display = 'block';
+        coverPreviewEl.innerHTML = `<img src="${this.escAttr(url)}" alt="Vista previa portada" />`;
+      } else {
+        coverPreviewEl.style.display = 'none';
+        coverPreviewEl.innerHTML = '';
+      }
+    };
+
+    coverModeEl?.addEventListener('change', () => {
+      const mode = coverModeEl.value;
+      if (coverOwnWrap) coverOwnWrap.style.display = mode === 'own_uf' ? 'flex' : 'none';
+      if (coverImgInput) coverImgInput.style.display = mode === 'url' ? 'block' : 'none';
+      if (mode === 'auto') {
+        selectedCoverDataUrl = '';
+        selectedCoverSourceIdu = null;
+        renderPreview('');
+      } else if (mode === 'own_uf') {
+        renderPreview(selectedCoverDataUrl);
+      } else {
+        renderPreview(String(coverImgInput?.value || '').trim());
+      }
+    });
+
+    document.getElementById('evcfg-cover-uf')?.addEventListener('change', async (ev) => {
+      const id = ev.target.value;
+      if (!id) {
+        selectedCoverDataUrl = '';
+        selectedCoverSourceIdu = null;
+        if (coverStatusEl) coverStatusEl.textContent = 'Se recomprime automáticamente a <= 45 KB.';
+        renderPreview('');
+        return;
+      }
+      const item = ownSafeItems.find((it) => it.id === id);
+      if (!item?.thumbnailUrl) return;
+      if (coverStatusEl) coverStatusEl.textContent = 'Optimizando imagen gancho...';
+      const comp = await this.compressImageToCoverDataUrl(item.thumbnailUrl, CONTEST_COVER_MAX_BYTES);
+      if (!comp.ok) {
+        if (coverStatusEl) coverStatusEl.textContent = comp.error;
+        this.onShowToast?.(comp.error);
+        return;
+      }
+      selectedCoverDataUrl = comp.dataUrl;
+      selectedCoverSourceIdu = item.id;
+      if (coverStatusEl) coverStatusEl.textContent = `Lista: ${(comp.bytes / 1024).toFixed(1)} KB / 45 KB`;
+      renderPreview(selectedCoverDataUrl);
+    });
+
+    document.getElementById('evcfg-cover-file')?.addEventListener('change', async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      if (coverStatusEl) coverStatusEl.textContent = 'Comprimiendo archivo local...';
+      const comp = await this.compressImageToCoverDataUrl(file, CONTEST_COVER_MAX_BYTES);
+      if (!comp.ok) {
+        if (coverStatusEl) coverStatusEl.textContent = comp.error;
+        this.onShowToast?.(comp.error);
+        return;
+      }
+      selectedCoverDataUrl = comp.dataUrl;
+      selectedCoverSourceIdu = null;
+      if (coverStatusEl) coverStatusEl.textContent = `Lista: ${(comp.bytes / 1024).toFixed(1)} KB / 45 KB`;
+      renderPreview(selectedCoverDataUrl);
+    });
+
+    coverImgInput?.addEventListener('input', () => {
+      const v = String(coverImgInput.value || '').trim();
+      const check = sanitizeContestCoverImage(v);
+      renderPreview(check.ok && check.kind === 'https_url' ? check.url : '');
+    });
+
     document.getElementById('evcfg-save-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const kind = document.getElementById('evcfg-kind')?.value || 'Patrocinado';
+      const kind = document.getElementById('evcfg-kind')?.value || 'Concurso';
       const title = String(document.getElementById('evcfg-title')?.value || '').trim();
       const access = document.getElementById('evcfg-access')?.value || 'Abierta';
       const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
@@ -5795,16 +6067,52 @@ export class ModalManager {
       const prizeAmountUsd = prizeType === 'money' ? Math.max(0, Number(evPrizeUsdEl?.value) || 0) : 0;
       const keywords = String(document.getElementById('evcfg-keywords')?.value || '').trim();
       const rules = String(document.getElementById('evcfg-rules')?.value || '').trim();
-      const imageUrl = String(document.getElementById('evcfg-img')?.value || '').trim();
       const linkUrl = String(document.getElementById('evcfg-url')?.value || '').trim();
-      const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 5));
-      const nextMaxV = Number(document.getElementById('evcfg-maxv')?.value) === 2 ? 2 : 1;
-      saveBillboardSettings({ freqSec: nextFreq, maxVisible: nextMaxV });
-      if (!title) {
-        this.onBillboardConfigChange?.();
-        this.onShowToast?.(`Valla actualizada: cada ${nextFreq} s · máx. ${nextMaxV} visible(s)`);
+      const coverMode = coverModeEl?.value || 'auto';
+
+      if (canAdminBillboard) {
+        const nextFreq = Math.max(3, Math.min(60, Number(document.getElementById('evcfg-freq')?.value) || 5));
+        const nextMaxV = Number(document.getElementById('evcfg-maxv')?.value) === 2 ? 2 : 1;
+        saveBillboardSettings({ freqSec: nextFreq, maxVisible: nextMaxV });
+        if (!title) {
+          this.onBillboardConfigChange?.();
+          this.onShowToast?.(`Valla actualizada: cada ${nextFreq} s · máx. ${nextMaxV} visible(s)`);
+          return;
+        }
+      } else if (!title) {
+        this.onShowToast?.('Escribe un título para la convocatoria');
         return;
       }
+
+      if (prizeType === 'money' && prizeAmountUsd <= 0) {
+        this.onShowToast?.('Ingresa un monto USD válido mayor a 0 para el premio en dinero');
+        return;
+      }
+
+      let coverImageUrl = '';
+      let coverSourceIdu = null;
+      if (coverMode === 'own_uf') {
+        if (selectedCoverDataUrl) {
+          const chk = sanitizeContestCoverImage(selectedCoverDataUrl);
+          if (!chk.ok) {
+            this.onShowToast?.('La imagen seleccionada supera 45 KB o no es válida.');
+            return;
+          }
+          coverImageUrl = chk.url;
+          coverSourceIdu = selectedCoverSourceIdu;
+        }
+      } else if (coverMode === 'url') {
+        const rawUrl = String(coverImgInput?.value || '').trim();
+        if (rawUrl) {
+          const chk = sanitizeContestCoverImage(rawUrl);
+          if (!chk.ok) {
+            this.onShowToast?.('Usa una URL https:// válida para la imagen o deja el respaldo automático.');
+            return;
+          }
+          coverImageUrl = chk.url;
+        }
+      }
+
       const id = `cmp_${Date.now().toString(36)}`;
       const policyParams = getActivePolicy().params;
       const escrowReq = evaluateEscrowRequirement(
@@ -5823,7 +6131,7 @@ export class ModalManager {
         });
         if (!lockRes?.success) {
           if (lockRes?.error === 'insufficient_pp_balance') {
-            this.onShowToast?.(`Saldo PP insuficiente para bloquear $${escrowReq.amountUsd.toFixed(2)} USD. Recarga en Saldo y Pagos.`);
+            this.onShowToast?.(`Saldo PP insuficiente para bloquear $${escrowReq.amountUsd.toFixed(2)} USD. Recarga en Saldo y Pagos (sin cambiar tu perfil PE).`);
             this.commercialTab = 'topup';
             this.open('commercial');
           } else {
@@ -5833,28 +6141,37 @@ export class ModalManager {
         }
         escrowId = lockRes.escrow?.id || null;
       }
+
       const newEntry = {
         id,
         kind,
         title,
+        sponsorName: verified.displayName || `Comunidad ${this.userProfile}`,
+        nodeId: this.state.localNodeId || '',
         access,
         region,
         reward,
         prizeType,
         prizeAmountUsd: escrowReq.required ? escrowReq.amountUsd : 0,
         escrowId,
+        escrowStatus: escrowId ? 'held' : null,
+        status: 'active',
         keywords,
         rules,
-        imageUrl,
+        imageUrl: coverImageUrl,
+        coverImageUrl,
+        coverSourceIdu,
         linkUrl,
         createdAt: new Date().toISOString()
       };
       configs.unshift(newEntry);
       try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
       this.onBillboardConfigChange?.(newEntry);
-      this.onShowToast?.(escrowId
-        ? `[${kind}] publicado con escrow $${escrowReq.amountUsd.toFixed(2)} PP`
-        : `Diapositiva [${kind}] añadida a la valla (${nextFreq} s)`);
+      if (escrowId) {
+        this.onShowToast?.(`Convocatoria publicada con escrow $${escrowReq.amountUsd.toFixed(2)} USD`);
+      } else {
+        this.onShowToast?.(canAdminBillboard ? `[${kind}] "${title}" publicado` : `Convocatoria "${title}" publicada`);
+      }
       this.render();
     });
 
@@ -5869,23 +6186,22 @@ export class ModalManager {
       }
     });
 
+    stack.querySelectorAll('[data-evcfg-rules]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.evcfgRules);
+        if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
+          this.openContestRules(normalizeContestSlideForModal({ ...configs[idx], isCustom: true }));
+        }
+      });
+    });
+
     stack.querySelectorAll('[data-evcfg-share]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = Number(btn.dataset.evcfgShare);
         if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
-          const c = configs[idx];
-          this.onShareContest?.({
-            id: c.id || `cfg_${idx}`,
-            kind: c.kind || 'Concurso',
-            title: c.title || 'Convocatoria JoubiPick',
-            subtitle: c.reward || '',
-            sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
-            region: c.region || 'Global',
-            access: c.access || 'Abierta',
-            rules: c.rules || '',
-            keywords: c.keywords || ''
-          });
+          this.onShareContest?.(normalizeContestSlideForModal(configs[idx]));
         }
       });
     });
@@ -5895,6 +6211,11 @@ export class ModalManager {
         e.stopPropagation();
         const idx = Number(btn.dataset.evcfgDel);
         if (Number.isInteger(idx) && idx >= 0 && idx < configs.length) {
+          const target = configs[idx];
+          if (target?.prizeType === 'money' && target?.escrowId && target?.escrowStatus === 'held' && target?.status !== 'closed') {
+            this.onShowToast?.('Esta convocatoria tiene escrow retenido. Ciérrala o reembolsa el escrow desde "Bases / Cerrar".');
+            return;
+          }
           configs.splice(idx, 1);
           try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
           this.onBillboardConfigChange?.();
@@ -5962,53 +6283,148 @@ export class ModalManager {
 
   renderContestRulesOverlay() {
     const slide = this.activeBillboardSlide || {};
-    const ranking = buildContestComparativeRanking(slide, this.state.allItems || [], 6);
-    const kwsText = Array.isArray(slide.keywords) && slide.keywords.length > 0 ? slide.keywords.join(', ') : '';
+    const ranking = buildContestComparativeRanking(slide, this.state.allItems || [], 10);
+    const kwsText = Array.isArray(slide.keywords)
+      ? slide.keywords.join(', ')
+      : String(slide.keywords || '');
+    const cover = resolveContestCover(slide, this.state.allItems || []);
+    const isClosed = String(slide.status || '').toLowerCase() === 'closed';
+    const isExample = Boolean(slide.isExample || slide.isGuideExample);
+    const isOrg = isContestOrganizer(slide, this.state.localNodeId || '');
+    const hasActiveEscrow =
+      String(slide.prizeType || '').toLowerCase() === 'money' &&
+      Boolean(slide.escrowId) &&
+      slide.escrowStatus !== 'released' &&
+      slide.escrowStatus !== 'refunded';
+    const nominatableOwnItems = (this.state.allItems || []).filter(
+      (it) => it?.isUserUpload && isSafeCoverCandidateItem(it) && it?.sourceMetadata?.eventId !== slide.id
+    );
+    let selectedWinnerIdu = '';
+
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · Normativa y Evaluación</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Concurso / Misión UFI')}</div>
-        <div style="font-size:0.74rem;color:var(--md-text-secondary);margin-bottom:8px;">
-          Patrocinante: <strong>${this.escAttr(slide.sponsorName || 'Comunidad JoubiPick')}</strong> · Región: <strong>${this.escAttr(slide.region || 'Global')}</strong> · Acceso: <strong>${this.escAttr(slide.access || 'Abierta')}</strong>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <div class="auth-badge" style="margin-bottom:0;display:inline-flex;align-items:center;gap:6px;">
+            ${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · ${isClosed ? 'CERRADA' : 'ACTIVA'}</span>
+          </div>
+          <span style="font-size:0.67rem;font-weight:700;color:var(--md-primary);">${this.escAttr(formatContestPrizeSummary(slide))}</span>
         </div>
 
+        <div class="jp-contest-cover" style="height:124px;">
+          ${cover.url ? `
+            <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(slide.title || 'Convocatoria')}" style="height:124px;" />
+            ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo del mosaico</span>` : ''}
+          ` : `
+            <div class="jp-contest-cover-fallback" style="background:${cover.accent};height:124px;">
+              ${this.ic('target', { size: 22 })}
+              <div style="font-size:0.78rem;font-weight:800;">${this.escAttr(slide.title || 'Convocatoria UFI')}</div>
+            </div>
+          `}
+        </div>
+
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Concurso / Misión UFI')}</div>
+        <div style="font-size:0.72rem;color:var(--md-text-secondary);">
+          Organiza: <strong>${this.escAttr(slide.sponsorName || 'Comunidad JoubiPick')}</strong> · Región: <strong>${this.escAttr(slide.region || 'Global')}</strong> · Acceso: <strong>${this.escAttr(slide.access || 'Abierta')}</strong>
+        </div>
+
+        ${isClosed ? `
+          <div class="jp-contest-closed-banner">
+            ${slide.winnerNodeId
+              ? `Ganador declarado: ${this.escAttr(slide.winnerNodeId)}${slide.escrowStatus === 'released' ? ' · Escrow liberado' : ''}`
+              : (slide.escrowStatus === 'refunded' ? 'Convocatoria cancelada · Escrow reembolsado al saldo PP' : 'Convocatoria cerrada')}
+          </div>
+        ` : ''}
+
         <div class="jp-section">
-          <div class="jp-section-title">1. Reglas básicas</div>
+          <div class="jp-section-title">1. Bases y premio</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
             ${slide.rules ? `<div><strong>Bases:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
+            <div><strong>Premio:</strong> ${this.escAttr(formatContestPrizeSummary(slide))}</div>
             <div>• Solo fotos originales sin duplicados.</div>
             <div>• Conservas tus archivos HD y tus derechos de autor.</div>
-            <div>• El organizador elige al ganador según las bases.</div>
+            <div>• El organizador elige al ganador según las bases publicadas.</div>
           </div>
           <details class="jp-tech-details" style="margin-top:6px;">
-            <summary>Ver criterios técnicos y evaluación 6D</summary>
+            <summary>Ver criterios técnicos y privacidad</summary>
             <div class="jp-tech-details-body">
               <div>• <strong>Autenticidad:</strong> huella criptográfica única (<code>IDU-SHA</code>) sin duplicados ni copias externas.</div>
-              <div>• <strong>Privacidad y titularidad:</strong> el original HD permanece en tu dispositivo (<code>geoExact: null</code>) y compartes tu ficha 6D con el patrocinante.</div>
-              ${ranking.length === 0 ? `
-                <div>Aún no hay fichas coincidentes con las palabras clave de esta convocatoria.</div>
-              ` : `
-                <div style="display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto;font-size:0.69rem;margin-top:4px;">
-                  ${ranking.map((r, i) => `
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:5px 7px;border-radius:8px;border:1px solid var(--md-outline);">
-                      <div style="min-width:0;">
-                        <strong>#${i + 1} ${this.escAttr(r.title)}</strong> ${r.aiDone ? '<span style="color:#0D652D;">✓ IA</span>' : '<span style="color:#B06000;">⏳ Pre-IA</span>'}
-                        <div style="color:var(--md-text-secondary);">*Soc ${r.social.toFixed(2)} · /Téc ${r.tecnica.toFixed(2)} · +Art ${r.artistica.toFixed(2)} · #Cul ${r.cultural.toFixed(2)}</div>
-                      </div>
-                      <strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(3)}</strong>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
+              <div>• <strong>Privacidad:</strong> el original HD permanece en tu dispositivo (<code>geoExact: null</code>).</div>
+              <div>• <strong>Orden del ranking:</strong> participantes directos primero, luego afinidad por etiquetas y singularidad <code>Ω</code>.</div>
             </div>
           </details>
         </div>
 
+        ${!isClosed && !isExample ? `
+          <div class="jp-section">
+            <div class="jp-section-title">2. Participar en esta convocatoria</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <button type="button" class="sub-fn-btn primary-md" id="contest-join-upload" style="justify-content:center;">
+                <span class="jp-btn-ic">${this.ic('camera', { size: 13 })}<span>Subir o tomar foto para participar</span></span>
+              </button>
+              ${nominatableOwnItems.length > 0 ? `
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="contest-nominate-select" class="auth-key-input" style="flex:1;font-size:0.72rem;">
+                    <option value="">O postular una foto propia ya subida...</option>
+                    ${nominatableOwnItems.slice(0, 40).map((it) => `<option value="${this.escAttr(it.id)}">${this.escAttr(formatDisplayTitle(it, { maxLen: 34 }))}</option>`).join('')}
+                  </select>
+                  <button type="button" class="vault-mini-btn primary" id="contest-nominate-btn" style="flex-shrink:0;">Postular</button>
+                </div>
+              ` : `<div style="font-size:0.68rem;color:var(--md-text-secondary);">Sube una foto nueva con el botón superior para vincularla automáticamente a esta convocatoria.</div>`}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="jp-section">
+          <div class="jp-section-title">${isClosed || isExample ? '2.' : '3.'} Ranking de participantes (${ranking.length})</div>
+          ${ranking.length === 0 ? `
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay fotos participantes ni coincidentes con las etiquetas de esta convocatoria.</div>
+          ` : `
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;font-size:0.69rem;">
+              ${ranking.map((r, i) => `
+                <div class="jp-contest-rank-row">
+                  ${r.thumbnailUrl ? `<img class="jp-contest-rank-thumb" src="${this.escAttr(r.thumbnailUrl)}" alt="" />` : `<div class="jp-contest-rank-thumb"></div>`}
+                  <div style="min-width:0;flex:1;">
+                    <div><strong>#${i + 1} ${this.escAttr(formatDisplayTitle({ title: r.title }, { maxLen: 30 }))}</strong></div>
+                    <div style="color:${r.directParticipant ? '#0D652D' : 'var(--md-text-secondary)'};font-weight:${r.directParticipant ? '700' : '500'};">
+                      ${r.directParticipant ? 'Participante directo' : 'Afinidad temática'}${r.ownerNodeId ? ` · ${this.escAttr(formatShortNodeId(r.ownerNodeId))}` : ''}
+                    </div>
+                    <div style="color:var(--md-text-secondary);">Ω ${r.omega.toFixed(3)} · Téc ${r.tecnica.toFixed(2)} · Art ${r.artistica.toFixed(2)}</div>
+                  </div>
+                  ${isOrg && !isClosed && !isExample ? `
+                    <button type="button" class="vault-mini-btn secondary" data-pick-winner-idx="${i}" style="font-size:0.64rem;flex-shrink:0;">Elegir</button>
+                  ` : `<strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(2)}</strong>`}
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        ${isOrg && !isClosed && !isExample ? `
+          <div class="jp-section">
+            <div class="jp-section-title">${hasActiveEscrow ? '4. Cierre y liberación de escrow' : '4. Cierre de convocatoria'}</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <input id="contest-winner-node" type="text" class="auth-key-input" placeholder="NodeID del ganador (NODE-xxxxxxxxxxxxxx)" />
+              <div id="contest-winner-idu-note" style="font-size:0.67rem;color:var(--md-text-secondary);">Pulsa "Elegir" en una fila del ranking o ingresa el NodeID del ganador.</div>
+              ${hasActiveEscrow ? `
+                <button type="button" class="sub-fn-btn primary-md" id="contest-close-release-btn" style="justify-content:center;">
+                  Cerrar y liberar $${Number(slide.prizeAmountUsd || 0).toFixed(2)} al ganador
+                </button>
+                <button type="button" class="sub-fn-btn" id="contest-close-refund-btn" style="justify-content:center;">
+                  Cancelar y reembolsar escrow
+                </button>
+              ` : `
+                <button type="button" class="sub-fn-btn primary-md" id="contest-close-nonmoney-btn" style="justify-content:center;">
+                  Cerrar y declarar ganador
+                </button>
+              `}
+            </div>
+          </div>
+        ` : ''}
+
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo</button>` : ''}
-          <button type="button" class="sub-fn-btn primary-md" id="contest-join-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera', { size: 13 })}<span>Participar</span></span></button>
           <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir</span></span></button>
           <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
         </div>
@@ -6017,17 +6433,151 @@ export class ModalManager {
     this.floatingLayer.appendChild(stack);
     stack.querySelector('.jp-detail-card')?.addEventListener('click', (e) => e.stopPropagation());
 
+    const persistClosedContestLocally = (patch) => {
+      const updated = { ...slide, ...patch };
+      try {
+        const list = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
+        if (Array.isArray(list)) {
+          const next = list.map((it) => (it?.id === slide.id ? { ...it, ...patch } : it));
+          localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(next));
+        }
+      } catch {}
+      this.activeBillboardSlide = updated;
+      this.onContestClosed?.(updated);
+      this.render();
+    };
+
+    document.getElementById('contest-join-upload')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordBillboardClick(slide.id || slide.title || 'concurso');
+      this.close();
+      if (this.onParticipateContest) {
+        this.onParticipateContest(slide, { mode: 'upload' });
+      } else {
+        this.onUploadClick?.();
+      }
+    });
+
+    document.getElementById('contest-nominate-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const itemId = String(document.getElementById('contest-nominate-select')?.value || '').trim();
+      if (!itemId) {
+        this.onShowToast?.('Selecciona una foto propia para postular');
+        return;
+      }
+      if (!this.onNominateOwnUfToContest) {
+        this.onShowToast?.('Acción de postulación no disponible');
+        return;
+      }
+      const res = await this.onNominateOwnUfToContest(slide, itemId);
+      if (res?.ok) {
+        this.render();
+      }
+    });
+
+    const winnerInput = document.getElementById('contest-winner-node');
+    const winnerNote = document.getElementById('contest-winner-idu-note');
+    stack.querySelectorAll('[data-pick-winner-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = ranking[Number(btn.dataset.pickWinnerIdx)];
+        if (!r) return;
+        selectedWinnerIdu = r.id || '';
+        const candidateNode = r.ownerNodeId || (r.isUserUpload ? (this.state.localNodeId || '') : '');
+        if (winnerInput && candidateNode) winnerInput.value = candidateNode;
+        if (winnerNote) {
+          winnerNote.textContent = candidateNode
+            ? `Seleccionada: ${r.title} (${selectedWinnerIdu})`
+            : `Foto seleccionada: ${r.title} (${selectedWinnerIdu}). Ingresa manualmente su NodeID.`;
+        }
+      });
+    });
+
+    document.getElementById('contest-close-release-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const recipientNodeId = String(winnerInput?.value || '').trim();
+      const check = evaluateContestCloseAction({
+        contest: slide,
+        actorNodeId: this.state.localNodeId || '',
+        winnerNodeId: recipientNodeId,
+        winnerIdu: selectedWinnerIdu,
+        mode: 'award'
+      });
+      if (!check.ok) {
+        this.onShowToast?.(check.error === 'invalid_winner_node_id'
+          ? 'Ingresa un NodeID válido del ganador (NODE-xxxxxxxxxxxxxx)'
+          : 'No se pudo validar el cierre de la convocatoria');
+        return;
+      }
+      const rel = await paymentService.releaseEscrow({ escrowId: check.escrowId, recipientNodeId: check.winnerNodeId });
+      if (!rel?.success) {
+        this.onShowToast?.(rel?.error || 'No se pudo liberar el escrow al ganador');
+        return;
+      }
+      persistClosedContestLocally({
+        status: 'closed',
+        escrowStatus: 'released',
+        winnerNodeId: check.winnerNodeId,
+        winnerIdu: check.winnerIdu || null,
+        closedAt: new Date().toISOString()
+      });
+      this.onShowToast?.(`Convocatoria cerrada y escrow liberado a ${formatShortNodeId(check.winnerNodeId)}`);
+    });
+
+    document.getElementById('contest-close-refund-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const check = evaluateContestCloseAction({
+        contest: slide,
+        actorNodeId: this.state.localNodeId || '',
+        mode: 'cancel_refund'
+      });
+      if (!check.ok || !check.escrowId) {
+        this.onShowToast?.('No hay escrow activo para reembolsar');
+        return;
+      }
+      const ref = await paymentService.refundEscrow({ escrowId: check.escrowId });
+      if (!ref?.success) {
+        this.onShowToast?.(ref?.error || 'No se pudo reembolsar el escrow');
+        return;
+      }
+      persistClosedContestLocally({
+        status: 'closed',
+        escrowStatus: 'refunded',
+        winnerNodeId: null,
+        winnerIdu: null,
+        closedAt: new Date().toISOString()
+      });
+      this.onShowToast?.('Convocatoria cancelada y escrow reembolsado a tu saldo PP');
+    });
+
+    document.getElementById('contest-close-nonmoney-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const winnerNodeId = String(winnerInput?.value || '').trim();
+      const check = evaluateContestCloseAction({
+        contest: slide,
+        actorNodeId: this.state.localNodeId || '',
+        winnerNodeId,
+        winnerIdu: selectedWinnerIdu,
+        mode: 'award'
+      });
+      if (!check.ok) {
+        this.onShowToast?.('Elige un ganador del ranking o ingresa un NodeID antes de cerrar');
+        return;
+      }
+      persistClosedContestLocally({
+        status: 'closed',
+        winnerNodeId: check.winnerNodeId || null,
+        winnerIdu: check.winnerIdu || null,
+        closedAt: new Date().toISOString()
+      });
+      this.onShowToast?.('Convocatoria cerrada con ganador declarado');
+    });
+
     document.getElementById('contest-filter-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       recordBillboardClick(slide.id || slide.title || 'concurso');
       this.onSearchText?.(kwsText);
       this.close();
-    });
-    document.getElementById('contest-join-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      recordBillboardClick(slide.id || slide.title || 'concurso');
-      this.close();
-      this.onUploadClick?.();
     });
     document.getElementById('contest-share-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();

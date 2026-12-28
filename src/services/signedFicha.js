@@ -90,7 +90,7 @@ function pickSafeSourceMetadata(raw, item = null) {
     return null;
   }
   const out = {};
-  const strKeys = ['capturedOrIngestedDate', 'exifDateTimeOriginal', 'dateOrigin', 'aiAnalyzedAt', 'aiModel', 'aiDescription', 'mediaType', 'sourceChannel'];
+  const strKeys = ['capturedOrIngestedDate', 'exifDateTimeOriginal', 'dateOrigin', 'aiAnalyzedAt', 'aiModel', 'aiDescription', 'mediaType', 'sourceChannel', 'eventId'];
   for (const k of strKeys) {
     if (typeof raw[k] === 'string' && raw[k].trim()) {
       out[k] = k === 'aiDescription' ? raw[k].trim().slice(0, 600) : raw[k].trim().slice(0, 120);

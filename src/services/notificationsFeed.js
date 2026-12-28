@@ -51,12 +51,14 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       id: 'evt-concurso-arquitectura',
       kind: 'Concurso',
       isExample: true,
-      title: 'Concurso Arquitectura y Luz Natural 2026',
+      title: 'Concurso Arquitectura y Luz Natural',
       region: 'Global · Latinoamérica y Europa',
       keywords: 'arquitectura, edificio, luz, ventana, calle',
-      description: 'Premios en JPK/USDT para las fichas 6D con mayor combinación de / Técnica y + Artística.',
-      deadline: 'Cierra en 5 días',
-      reward: '500 JPK'
+      description: 'Ejemplo guía de concurso fotográfico enfocado en luz natural y composición 6D (/ Técnica y + Artística).',
+      deadline: 'Ejemplo guía',
+      prizeType: 'non_money',
+      prizeAmountUsd: 0,
+      reward: 'Reconocimiento comunitario (ejemplo guía)'
     },
     {
       id: 'evt-mision-agua',
@@ -65,9 +67,11 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       title: 'Misión Fotográfica: Fuentes de Agua y Humedales',
       region: 'América · Cuencas y Costas',
       keywords: 'agua, rio, lago, laguna, mar, playa, costa',
-      description: 'Registro documental con ubicación propia (EXIF) para el Atlas ambiental abierto.',
-      deadline: 'Cierra en 12 días',
-      reward: '150 JPK'
+      description: 'Ejemplo guía de misión documental con ubicación macro (EXIF) para el Atlas ambiental abierto.',
+      deadline: 'Ejemplo guía',
+      prizeType: 'non_money',
+      prizeAmountUsd: 0,
+      reward: 'Mención en Atlas (ejemplo guía)'
     },
     {
       id: 'evt-investigacion-clima',
@@ -76,9 +80,11 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       title: 'Investigación Ciudadana: Biodiversidad y Clima Urbano',
       region: 'Global · Universidades aliadas',
       keywords: 'arbol, bosque, planta, cielo, nube, ciudad, naturaleza',
-      description: 'Estudio abierto universitario sobre islas de calor y vegetación urbana con privacidad geoExact: null.',
-      deadline: 'Abierta todo el trimestre',
-      reward: 'Crédito científico + JPK'
+      description: 'Ejemplo guía de ciencia ciudadana sobre vegetación y clima urbano con privacidad geoExact: null.',
+      deadline: 'Ejemplo guía',
+      prizeType: 'non_money',
+      prizeAmountUsd: 0,
+      reward: 'Crédito ciudadano (ejemplo guía)'
     },
     {
       id: 'evt-evento-patrimonio',
@@ -87,9 +93,11 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       title: 'Encuentro Global de Patrimonio y Vida Cotidiana',
       region: 'Global · Ciudades históricas',
       keywords: 'cultura, plaza, tradicion, familia, cafe, reunion',
-      description: 'Exhibición colectiva en el mosaico UFI y en el Atlas Fotográfico Mundial.',
-      deadline: 'En curso',
-      reward: 'Destacado en Valla UFI'
+      description: 'Ejemplo guía de exhibición colectiva en el mosaico UFI y el Atlas Fotográfico Mundial.',
+      deadline: 'Ejemplo guía',
+      prizeType: 'non_money',
+      prizeAmountUsd: 0,
+      reward: 'Destacado en mosaico (ejemplo guía)'
     }
   ];
 
@@ -97,11 +105,30 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     id: ev.id || `atlas-ev-${idx}`,
     kind: ev.kind || 'Evento',
     title: ev.title || 'Evento en Atlas',
-    region: ev.region || ev.city || 'Regional',
-    keywords: Array.isArray(ev.keywords) ? ev.keywords.join(', ') : String(ev.keywords || ''),
-    description: ev.description || 'Convocatoria geográfica visible en el Atlas Fotográfico.',
-    deadline: ev.deadline || 'Activo',
-    reward: ev.reward || ''
+    region: ev.region || ev.macro?.ciudad || ev.city || 'Global',
+    keywords: Array.isArray(ev.keywords) ? ev.keywords.join(', ') : String(ev.keywords || (Array.isArray(ev.tags) ? ev.tags.join(', ') : '')),
+    description: ev.description || ev.rules || 'Convocatoria geográfica visible en el Atlas Fotográfico.',
+    rules: ev.rules || ev.description || '',
+    access: ev.access || 'Abierta',
+    deadline: ev.deadline || (ev.status === 'closed' ? 'Cerrada' : 'Activa'),
+    reward: ev.reward || '',
+    sponsorName: ev.sponsorName || ev.organizer || 'Comunidad JoubiPick',
+    coverImageUrl: ev.coverImageUrl || ev.imageUrl || '',
+    imageUrl: ev.imageUrl || ev.coverImageUrl || '',
+    coverSourceIdu: ev.coverSourceIdu || null,
+    prizeType: ev.prizeType || 'non_money',
+    prizeAmountUsd: Number(ev.prizeAmountUsd || 0),
+    escrowId: ev.escrowId || null,
+    escrowStatus: ev.escrowStatus || null,
+    status: ev.status || 'active',
+    winnerNodeId: ev.winnerNodeId || null,
+    winnerIdu: ev.winnerIdu || null,
+    closedAt: ev.closedAt || null,
+    nodeId: ev.nodeId || '',
+    macro: ev.macro || null,
+    isGlobalUfi: true,
+    publishedToUfiAt: ev.publishedToUfiAt || ev.createdAt || null,
+    isExample: Boolean(ev.isExample || ev.isGuideExample)
   }));
 
   const normalizedCustom = custom
@@ -113,15 +140,33 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       region: c.region || 'Global',
       keywords: Array.isArray(c.keywords) ? c.keywords.join(', ') : String(c.keywords || ''),
       description: c.description || c.rules || 'Convocatoria configurada en JoubiPick.',
-      deadline: c.deadline || 'Activa',
+      rules: c.rules || c.description || '',
+      access: c.access || 'Abierta',
+      deadline: c.deadline || (c.status === 'closed' ? 'Cerrada' : 'Activa'),
       reward: c.reward || '',
+      sponsorName: c.sponsorName || c.organizer || 'Comunidad JoubiPick',
+      coverImageUrl: c.coverImageUrl || c.imageUrl || '',
+      imageUrl: c.imageUrl || c.coverImageUrl || '',
+      coverSourceIdu: c.coverSourceIdu || null,
+      prizeType: c.prizeType || 'non_money',
+      prizeAmountUsd: Number(c.prizeAmountUsd || 0),
+      escrowId: c.escrowId || null,
+      escrowStatus: c.escrowStatus || null,
+      status: c.status || 'active',
+      winnerNodeId: c.winnerNodeId || null,
+      winnerIdu: c.winnerIdu || null,
+      closedAt: c.closedAt || null,
+      nodeId: c.nodeId || '',
+      macro: c.macro || null,
+      isGlobalUfi: Boolean(c.isGlobalUfi),
+      publishedToUfiAt: c.publishedToUfiAt || null,
       isCustom: true
     }));
 
   const seen = new Set();
   const merged = [];
   for (const item of [...normalizedCustom, ...mappedAtlas, ...builtIn]) {
-    const key = String(item.title || item.id).toLowerCase();
+    const key = String(item.id || item.title).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     merged.push(item);
@@ -168,14 +213,14 @@ export function buildNotificationsAndNewsFeed({
   notifications.push({
     id: 'notif-mission-invite-agua',
     isExample: true,
-    category: 'Invitación directa · Misión',
-    title: 'Invitación a Misión con recompensa (150 JPK)',
-    body: 'Te invitaron a aportar fotografías con GPS propio a la misión "Fuentes de Agua y Humedales".',
+    category: 'Ejemplo guía · Misión',
+    title: 'Misión de ejemplo: Fuentes de Agua y Humedales',
+    body: 'Así se verá una invitación directa para aportar fotografías con ubicación macro (EXIF) en el Atlas.',
     accent: '#137333',
     icon: 'target',
     actionType: 'openEvent',
     eventId: 'evt-mision-agua',
-    actionLabel: 'Ver misión'
+    actionLabel: 'Ver ejemplo'
   });
 
   notifications.push({
@@ -194,14 +239,14 @@ export function buildNotificationsAndNewsFeed({
   notifications.push({
     id: 'notif-contest-closing-arq',
     isExample: true,
-    category: 'Cierre próximo de concurso',
-    title: 'Quedan 5 días · Concurso Arquitectura y Luz',
-    body: 'Tu participación puede sumar en / Técnica y + Artística antes del cierre de evaluación.',
+    category: 'Ejemplo guía · Concurso',
+    title: 'Concurso de ejemplo: Arquitectura y Luz Natural',
+    body: 'Consulta cómo se presentan las bases, el ranking comparativo 6D y el cierre con ganador.',
     accent: '#EA8600',
     icon: 'alert',
     actionType: 'openEvent',
     eventId: 'evt-concurso-arquitectura',
-    actionLabel: 'Participar'
+    actionLabel: 'Ver bases'
   });
 
   if (normProfile === 'PE' || normProfile === 'PP') {

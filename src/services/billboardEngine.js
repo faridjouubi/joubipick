@@ -197,11 +197,22 @@ export function buildContextualBillboardSlides({
       rawKind,
       title: c.title || 'JoubiPick',
       subtitle: c.reward || (c.linkUrl ? 'Ver detalles ↗' : (c.collectionId ? 'Ver conjunto y ofertar ↗' : 'Ver bases y catálogo ↗')),
-      imageUrl: c.imageUrl || '',
+      imageUrl: c.coverImageUrl || c.imageUrl || '',
+      coverImageUrl: c.coverImageUrl || c.imageUrl || '',
+      coverSourceIdu: c.coverSourceIdu || null,
       linkUrl: c.linkUrl || '',
       region: c.region || 'Global',
       access: c.access || 'Abierta',
       rules: c.rules || '',
+      prizeType: c.prizeType || 'non_money',
+      prizeAmountUsd: Number(c.prizeAmountUsd || 0),
+      escrowId: c.escrowId || null,
+      escrowStatus: c.escrowStatus || null,
+      status: c.status || 'active',
+      winnerNodeId: c.winnerNodeId || null,
+      winnerIdu: c.winnerIdu || null,
+      closedAt: c.closedAt || null,
+      nodeId: c.nodeId || '',
       sponsorName: c.sponsorName || c.title || 'Patrocinante UFI',
       keywords,
       contextScore: scoreContext(keywords, c.region),
@@ -309,7 +320,10 @@ export function buildContextualBillboardSlides({
  */
 export function buildContestComparativeRanking(slide, catalog = [], limit = 8) {
   const list = Array.isArray(catalog) ? catalog : [];
-  const kws = new Set(parseKeywordsCsv((slide?.keywords || []).join(',')));
+  const rawKws = Array.isArray(slide?.keywords)
+    ? slide.keywords.join(',')
+    : String(slide?.keywords || '');
+  const kws = new Set(parseKeywordsCsv(rawKws));
   const slideId = String(slide?.id || '');
 
   const scored = [];
@@ -329,6 +343,9 @@ export function buildContestComparativeRanking(slide, catalog = [], limit = 8) {
     scored.push({
       id: item.id,
       title: item.title || item.id,
+      ownerNodeId: String(item.nodeId || src.nodeId || '').trim(),
+      thumbnailUrl: String(item.thumbnailUrl || '').trim(),
+      isUserUpload: Boolean(item.isUserUpload),
       directParticipant,
       kwHits,
       omega: Number(item.omega ?? 0),

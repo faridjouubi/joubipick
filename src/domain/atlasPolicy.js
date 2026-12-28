@@ -8,6 +8,7 @@
  */
 
 import { isEligibleForGreenFrame } from './mediaIntegrity.js';
+import { sanitizeContestCoverImage } from './contestPolicy.js';
 
 export const ATLAS_KNOWN_HUBS = Object.freeze([
   { city: 'Caracas', region: 'Capital', country: 'Venezuela', lat: 10.48, lng: -66.9 },
@@ -262,18 +263,41 @@ export function normalizeAtlasEventRecord(raw = {}, { nowMs = Date.now() } = {})
   const organizerRole = String(raw.organizerRole || 'PE').toUpperCase() === 'PP' ? 'PP' : 'PE';
   const id = String(raw.id || `evt-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`).slice(0, 64);
 
+  const prizeType = String(raw.prizeType || 'non_money').toLowerCase() === 'money' ? 'money' : 'non_money';
+  const rawPrizeAmt = Number(raw.prizeAmountUsd || 0);
+  const prizeAmountUsd = prizeType === 'money' && Number.isFinite(rawPrizeAmt) && rawPrizeAmt > 0
+    ? Math.round(rawPrizeAmt * 100) / 100
+    : 0;
+  const coverChecked = sanitizeContestCoverImage(raw.coverImageUrl || raw.imageUrl || '');
+  const coverImageUrl = coverChecked.ok ? coverChecked.url : '';
+  const winnerNodeRaw = String(raw.winnerNodeId || '').trim();
+  const winnerNodeId = /^NODE-[a-f0-9]{14}$/.test(winnerNodeRaw) ? winnerNodeRaw : null;
+
   return {
     id,
     kind,
     title: String(raw.title || '').trim().slice(0, 120),
     description: String(raw.description || 'Convocatoria instalada en el Atlas Fotográfico JoubiPick.').trim().slice(0, 400),
+    rules: String(raw.rules || raw.description || '').trim().slice(0, 600),
+    access: String(raw.access || 'Abierta') === 'Cerrada' ? 'Cerrada' : 'Abierta',
     reward: String(raw.reward || 'Participación abierta en Atlas').trim().slice(0, 120),
+    prizeType,
+    prizeAmountUsd,
+    escrowId: raw.escrowId ? String(raw.escrowId).trim().slice(0, 64) : null,
+    escrowStatus: ['held', 'released', 'refunded'].includes(String(raw.escrowStatus || ''))
+      ? String(raw.escrowStatus)
+      : null,
+    coverImageUrl,
+    coverSourceIdu: raw.coverSourceIdu ? String(raw.coverSourceIdu).trim().slice(0, 80) : null,
     organizerRole,
     organizer: String(raw.organizer || `Comunidad ${organizerRole}`).trim().slice(0, 80),
     nodeId: String(raw.nodeId || 'NODE-local').slice(0, 64),
     tags,
     keywords: tags.join(', '),
-    status: String(raw.status || 'active'),
+    status: String(raw.status || 'active') === 'closed' ? 'closed' : String(raw.status || 'active'),
+    winnerNodeId,
+    winnerIdu: raw.winnerIdu ? String(raw.winnerIdu).trim().slice(0, 80) : null,
+    closedAt: raw.closedAt ? String(raw.closedAt).slice(0, 40) : null,
     paused: Boolean(raw.paused),
     isGuideExample: Boolean(raw.isGuideExample || raw.isExample),
     createdAt: raw.createdAt || new Date(nowMs).toISOString(),

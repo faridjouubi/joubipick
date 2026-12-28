@@ -526,7 +526,7 @@ async function loadAtlasSnapshot(env) {
   ]);
 
   const events = rawEvents
-    .filter((ev) => ev && !ev.paused && ev.status !== 'closed')
+    .filter((ev) => ev && !ev.paused)
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     .slice(0, 200);
   const collections = rawCols
@@ -1099,19 +1099,85 @@ export default {
       const id = String(body.id || `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`)
         .replace(/[^a-zA-Z0-9_-]/g, '')
         .slice(0, 64);
-      const createdAt = body.createdAt || new Date().toISOString();
+
+      const existing = await env.UFI_INDEX.get(`event:${id}`, { type: 'json' });
+      if (existing && existing.nodeId && existing.nodeId !== nodeId) {
+        return jsonResponse({ success: false, error: 'forbidden_event_owner' }, 403);
+      }
+
+      const rawCover = String(body.coverImageUrl || body.imageUrl || '').trim();
+      let coverImageUrl = '';
+      if (rawCover) {
+        if (/^data:image\//i.test(rawCover)) {
+          const dm = /^data:image\/(?:jpeg|jpg|webp|png);base64,([A-Za-z0-9+/=]+)$/i.exec(rawCover);
+          if (!dm) {
+            return jsonResponse({ success: false, error: 'invalid_cover_image' }, 400);
+          }
+          const b64 = dm[1];
+          const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+          const bytes = Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+          if (bytes <= 0 || bytes > 45 * 1024) {
+            return jsonResponse({ success: false, error: 'invalid_cover_image' }, 400);
+          }
+          coverImageUrl = rawCover;
+        } else {
+          try {
+            const cu = new URL(rawCover);
+            if (cu.protocol !== 'https:' || rawCover.length > 600) {
+              return jsonResponse({ success: false, error: 'invalid_cover_image' }, 400);
+            }
+            coverImageUrl = rawCover;
+          } catch {
+            return jsonResponse({ success: false, error: 'invalid_cover_image' }, 400);
+          }
+        }
+      }
+
+      const prizeType = String(body.prizeType || 'non_money').toLowerCase() === 'money' ? 'money' : 'non_money';
+      const rawPrizeAmt = Number(body.prizeAmountUsd || 0);
+      const prizeAmountUsd = prizeType === 'money' && Number.isFinite(rawPrizeAmt) && rawPrizeAmt > 0
+        ? Math.round(rawPrizeAmt * 100) / 100
+        : 0;
+      const escrowId = body.escrowId ? String(body.escrowId).trim().slice(0, 64) : null;
+      const rawEscStatus = String(body.escrowStatus || '').trim().toLowerCase();
+      const escrowStatus = (rawEscStatus === 'held' || rawEscStatus === 'released' || rawEscStatus === 'refunded')
+        ? rawEscStatus
+        : null;
+      const status = String(body.status || 'active').toLowerCase() === 'closed' ? 'closed' : 'active';
+      const rawWinnerNode = String(body.winnerNodeId || '').trim();
+      const winnerNodeId = /^NODE-[a-f0-9]{14}$/.test(rawWinnerNode) ? rawWinnerNode : null;
+      const winnerIdu = body.winnerIdu ? String(body.winnerIdu).trim().slice(0, 80) : null;
+      const closedAt = status === 'closed'
+        ? String(body.closedAt || new Date().toISOString()).slice(0, 40)
+        : null;
+      const access = String(body.access || 'Abierta') === 'Cerrada' ? 'Cerrada' : 'Abierta';
+      const rules = String(body.rules || body.description || '').trim().slice(0, 600);
+      const coverSourceIdu = body.coverSourceIdu ? String(body.coverSourceIdu).trim().slice(0, 80) : null;
+
+      const createdAt = existing?.createdAt || body.createdAt || new Date().toISOString();
       const record = {
         id,
         kind,
         title,
-        description: String(body.description || 'Convocatoria instalada en el Atlas Fotográfico JoubiPick.').trim().slice(0, 400),
-        reward: String(body.reward || 'Participación abierta en Atlas').trim().slice(0, 120),
+        description: String(body.description || rules || 'Convocatoria instalada en el Atlas Fotográfico JoubiPick.').trim().slice(0, 400),
+        rules,
+        access,
+        reward: String(body.reward || (prizeType === 'money' && prizeAmountUsd > 0 ? `$${prizeAmountUsd.toFixed(2)} USD (Escrow PP)` : 'Participación abierta en Atlas')).trim().slice(0, 120),
+        prizeType,
+        prizeAmountUsd,
+        escrowId,
+        escrowStatus,
+        coverImageUrl,
+        coverSourceIdu,
         organizerRole,
         organizer: String(body.organizer || `Comunidad ${organizerRole}`).trim().slice(0, 80),
         nodeId,
         tags,
         keywords: tags.join(', '),
-        status: 'active',
+        status,
+        winnerNodeId,
+        winnerIdu,
+        closedAt,
         paused: false,
         createdAt,
         macro: { ciudad, pais, lat, lng },
@@ -1119,13 +1185,13 @@ export default {
       };
       await env.UFI_INDEX.put(`event:${id}`, JSON.stringify(record), {
         expirationTtl: 60 * 60 * 24 * 180,
-        metadata: { id, kind, organizerRole, nodeId, ciudad, lat, lng, createdAt, status: 'active' }
+        metadata: { id, kind, organizerRole, nodeId, ciudad, lat, lng, createdAt, status }
       });
 
       const atlasSnap = await loadAtlasSnapshot(env);
       const nextEvents = [
         record,
-        ...atlasSnap.events.filter((ev) => ev && ev.id !== id && !ev.paused && ev.status !== 'closed')
+        ...atlasSnap.events.filter((ev) => ev && ev.id !== id && !ev.paused)
       ]
         .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
         .slice(0, 200);
@@ -1136,7 +1202,7 @@ export default {
         collections: atlasSnap.collections
       }));
 
-      return jsonResponse({ success: true, nodeVersion: 'ufi-index-v7', event: record }, 201);
+      return jsonResponse({ success: true, nodeVersion: 'ufi-index-v7', event: record }, existing ? 200 : 201);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/ufi/fichas/batch') {

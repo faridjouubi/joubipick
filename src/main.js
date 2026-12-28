@@ -674,10 +674,10 @@ function resolveContestMacroForUfi(slide) {
   };
 }
 
-async function ensureContestPublishedToUfi(slide) {
+async function ensureContestPublishedToUfi(slide, { forceUpdate = false } = {}) {
   if (!slide?.id || slide.isExample) return { skipped: true };
-  if (slide.publishedToUfiAt || slide.isGlobalUfi) return { alreadyPublished: true };
-  if (globalUfiEvents.some((ev) => ev?.id === slide.id)) return { alreadyPublished: true };
+  if (!forceUpdate && (slide.publishedToUfiAt || slide.isGlobalUfi)) return { alreadyPublished: true };
+  if (!forceUpdate && globalUfiEvents.some((ev) => ev?.id === slide.id)) return { alreadyPublished: true };
   const role = String(modals.userProfile || 'PI').toUpperCase();
   if (role !== 'PE' && role !== 'PP') return { skipped: true, reason: 'role' };
   const ufiCfg = getUfiNodeConfig();
@@ -691,6 +691,7 @@ async function ensureContestPublishedToUfi(slide) {
       if (ni?.nodeId) {
         cachedLocalNodeId = ni.nodeId;
         nodeId = ni.nodeId;
+        modals.setState({ localNodeId: nodeId });
       }
     } catch {}
   }
@@ -702,7 +703,19 @@ async function ensureContestPublishedToUfi(slide) {
     kind: normalized.kind,
     title: normalized.title,
     description: normalized.rules || 'Convocatoria activa en JoubiPick.',
-    reward: normalized.subtitle || 'Participación abierta',
+    rules: normalized.rules || '',
+    access: normalized.access || 'Abierta',
+    reward: normalized.subtitle || (normalized.prizeType === 'money' && normalized.prizeAmountUsd > 0 ? `$${normalized.prizeAmountUsd.toFixed(2)} USD (Escrow PP)` : 'Participación abierta'),
+    prizeType: normalized.prizeType || 'non_money',
+    prizeAmountUsd: Number(normalized.prizeAmountUsd || 0),
+    escrowId: normalized.escrowId || null,
+    escrowStatus: normalized.escrowStatus || null,
+    coverImageUrl: normalized.coverImageUrl || normalized.imageUrl || '',
+    coverSourceIdu: normalized.coverSourceIdu || null,
+    status: normalized.status || 'active',
+    winnerNodeId: normalized.winnerNodeId || null,
+    winnerIdu: normalized.winnerIdu || null,
+    closedAt: normalized.closedAt || null,
     organizerRole: role,
     organizer: normalized.sponsorName || `Comunidad ${role}`,
     nodeId,
@@ -718,7 +731,17 @@ async function ensureContestPublishedToUfi(slide) {
       const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
       if (Array.isArray(raw)) {
         const next = raw.map((item) => (item?.id === pub.event.id
-          ? { ...item, publishedToUfiAt: pub.event.createdAt || new Date().toISOString(), isGlobalUfi: true, macro: pub.event.macro }
+          ? {
+            ...item,
+            publishedToUfiAt: pub.event.createdAt || new Date().toISOString(),
+            isGlobalUfi: true,
+            macro: pub.event.macro,
+            status: pub.event.status || item.status,
+            escrowStatus: pub.event.escrowStatus || item.escrowStatus,
+            winnerNodeId: pub.event.winnerNodeId ?? item.winnerNodeId,
+            winnerIdu: pub.event.winnerIdu ?? item.winnerIdu,
+            closedAt: pub.event.closedAt ?? item.closedAt
+          }
           : item));
         localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(next));
       }
@@ -2236,6 +2259,76 @@ const modals = new ModalManager({
       shareUrl,
       buildShareUrl: buildUrl
     });
+  },
+  onParticipateContest: (slide, { mode = 'upload' } = {}) => {
+    if (!slide?.id) return;
+    const normalized = normalizeContestSlideForModal(slide);
+    pendingEventParticipation = {
+      ...normalized,
+      tags: Array.isArray(normalized.keywords) ? normalized.keywords : []
+    };
+    syncAtlasFabVisibility();
+    showToast(`Selecciona o toma una foto para participar en "${normalized.title}"`);
+    if (mode === 'camera') {
+      document.getElementById('camera-input')?.click();
+    } else {
+      filePickerEl?.click();
+    }
+  },
+  onNominateOwnUfToContest: async (slide, itemId) => {
+    if (!slide?.id || !itemId) return { ok: false };
+    const target = baseCatalog.find((it) => it?.id === itemId && it.isUserUpload);
+    if (!target) {
+      showToast('No se encontró la foto propia seleccionada');
+      return { ok: false };
+    }
+    target.sourceMetadata = {
+      ...(target.sourceMetadata || {}),
+      eventId: slide.id
+    };
+    if (!target.nodeId && cachedLocalNodeId) {
+      target.nodeId = cachedLocalNodeId;
+    }
+    await saveVaultItem(target);
+    const ufiCfg = getUfiNodeConfig();
+    if (ufiCfg?.nodeUrl) {
+      const elig = evaluateUfiPublicationEligibility(target, {
+        blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
+        shieldRadiusKm: Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50),
+        userDiffusionScope: getUserDiffusionScope()
+      });
+      if (elig.eligible) {
+        try {
+          const ni = await getOrCreateLocalNodeIdentity();
+          if (ni?.nodeId) {
+            cachedLocalNodeId = ni.nodeId;
+            target.nodeId = ni.nodeId;
+            const portable = buildPortableFicha(target, { nodeId: ni.nodeId });
+            const signed = await signPortableFicha(portable, ni);
+            const res = await publishSignedFichaToUfi(signed, ufiCfg.nodeUrl);
+            if (res?.success) {
+              target.sourceMetadata = {
+                ...target.sourceMetadata,
+                publishedToUfiAt: new Date().toISOString(),
+                publishedUfiMetaVersion: PORTABLE_FICHA_METADATA_VERSION
+              };
+              await saveVaultItem(target);
+            }
+          }
+        } catch {}
+      }
+    }
+    modals.setState({ allItems: baseCatalog, catalog: baseCatalog });
+    refreshCanvas();
+    showToast(`Foto postulada a "${slide.title}"`);
+    return { ok: true, item: target };
+  },
+  onContestClosed: (updatedContest) => {
+    if (!updatedContest?.id) return;
+    globalUfiEvents = [updatedContest, ...globalUfiEvents.filter((ev) => ev?.id !== updatedContest.id)];
+    syncBillboardSlides();
+    syncAtlasFabVisibility();
+    ensureContestPublishedToUfi(updatedContest, { forceUpdate: true }).catch(() => {});
   },
   onShareApp: () => openShareAppModal(),
   onApplyAppUpdate: () => applyAppUpdateAction(),
