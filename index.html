@@ -41,38 +41,38 @@
     <div id="screen">
       <!-- Barra superior Material Design 3 -->
       <header class="top-bar-container" role="banner">
-        <button class="md-icon-btn" id="btn-top-back" type="button" aria-label="Abrir menú" title="Menú">
+        <button class="md-icon-btn" id="btn-top-back" type="button" aria-label="Abrir menú" title="Menú" data-i18n-aria="shell.menuAria" data-i18n-title="shell.menuTitle">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
 
-        <div class="brand-lockup" id="btn-brand-home" role="button" tabindex="0" aria-label="JoubiPick Inicio">
+        <div class="brand-lockup" id="btn-brand-home" role="button" tabindex="0" aria-label="JoubiPick Inicio" data-i18n-aria="shell.homeAria">
           <span class="brand-joubi"><span class="c-b">J</span><span class="c-r">o</span><span class="c-y">u</span><span class="c-b">b</span><span class="c-g">i</span></span><span class="brand-pick">Pick</span>
         </div>
 
-        <button class="pill-entry" id="btn-top-entry" type="button" aria-label="Entrada de búsqueda o captura">
+        <button class="pill-entry" id="btn-top-entry" type="button" aria-label="Entrada de búsqueda o captura" data-i18n-aria="shell.entryAria">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>entrada</span>
+          <span data-i18n="shell.entryBtn">entrada</span>
         </button>
 
-        <button class="md-icon-btn" id="btn-top-fwd" type="button" aria-label="Aplicaciones y actividad" title="Actividad y accesos">
+        <button class="md-icon-btn" id="btn-top-fwd" type="button" aria-label="Aplicaciones y actividad" title="Actividad y accesos" data-i18n-aria="shell.activityAria" data-i18n-title="shell.activityTitle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="1.8"/><circle cx="12" cy="5" r="1.8"/><circle cx="19" cy="5" r="1.8"/><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/><circle cx="5" cy="19" r="1.8"/><circle cx="12" cy="19" r="1.8"/><circle cx="19" cy="19" r="1.8"/></svg>
         </button>
 
-        <button class="md-avatar-btn" id="btn-top-profile" type="button" aria-label="Perfil y almacenamiento">PI</button>
+        <button class="md-avatar-btn" id="btn-top-profile" type="button" aria-label="Perfil y almacenamiento" data-i18n-aria="shell.profileAria">PI</button>
       </header>
 
       <!-- Lienzo UFI y Mapa interactivo -->
-      <main class="canvas-viewport" id="canvas-container" role="main" aria-label="UFI - Universo Fotográfico Infinito">
-        <button type="button" id="atlas-fab" class="atlas-fab" aria-label="Atlas Fotográfico" title="Atlas Fotográfico (arrastra para mover)">
+      <main class="canvas-viewport" id="canvas-container" role="main" aria-label="UFI - Universo Fotográfico Infinito" data-i18n-aria="shell.canvasAria">
+        <button type="button" id="atlas-fab" class="atlas-fab" aria-label="Atlas Fotográfico" title="Atlas Fotográfico (arrastra para mover)" data-i18n-aria="shell.atlasAria" data-i18n-title="shell.atlasTitle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
         </button>
-        <button type="button" id="camera-fab" class="atlas-fab camera-fab" aria-label="Cámara directa a Galeria JoubiPick e IA" title="Cámara directa (carga a galería + Visión IA)">
+        <button type="button" id="camera-fab" class="atlas-fab camera-fab" aria-label="Cámara directa a Galeria JoubiPick e IA" title="Cámara directa (carga a galería + Visión IA)" data-i18n-aria="shell.cameraAria" data-i18n-title="shell.cameraTitle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </button>
-        <button type="button" id="share-app-fab" class="atlas-fab share-app-fab" aria-label="Compartir JoubiPick por WhatsApp y redes" title="Compartir JoubiPick">
+        <button type="button" id="share-app-fab" class="atlas-fab share-app-fab" aria-label="Compartir JoubiPick por WhatsApp y redes" title="Compartir JoubiPick" data-i18n-aria="shell.shareAria" data-i18n-title="shell.shareTitle">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         </button>
-        <div id="ponder-fab-stack" class="ponder-fab-stack is-hidden" role="group" aria-label="Filtros de ponderaciones 5 POND">
+        <div id="ponder-fab-stack" class="ponder-fab-stack is-hidden" role="group" aria-label="Filtros de ponderaciones 5 POND" data-i18n-aria="shell.ponderGroupAria">
           <button type="button" class="ponder-dim-fab" data-fab-dim="social" aria-pressed="true" aria-label="Ponderación Social (15%)" title="Social (15%)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </button>
@@ -89,47 +89,47 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>
           </button>
         </div>
-        <button type="button" id="notif-fab" class="atlas-fab notif-fab is-hidden" aria-label="Notificaciones y Novedades" title="Notificaciones y Novedades">
+        <button type="button" id="notif-fab" class="atlas-fab notif-fab is-hidden" aria-label="Notificaciones y Novedades" title="Notificaciones y Novedades" data-i18n-aria="shell.notifTitle" data-i18n-title="shell.notifTitle">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span id="notif-fab-badge" class="ponder-fab-badge" style="display:none;">0</span>
         </button>
-        <button type="button" id="install-fab" class="atlas-fab install-fab is-hidden" aria-label="Crear acceso directo de JoubiPick en pantalla" title="Crear acceso directo en pantalla">
+        <button type="button" id="install-fab" class="atlas-fab install-fab is-hidden" aria-label="Crear acceso directo de JoubiPick en pantalla" title="Crear acceso directo en pantalla" data-i18n-aria="shell.installAria" data-i18n-title="shell.installTitle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 7v6"/><path d="m9.5 10.5 2.5 2.5 2.5-2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
         </button>
-        <button type="button" id="collections-fab" class="atlas-fab collections-fab is-hidden" aria-label="Catálogo de Colecciones CP y CC" title="Catálogo infinito de colecciones CP y CC">
+        <button type="button" id="collections-fab" class="atlas-fab collections-fab is-hidden" aria-label="Catálogo de Colecciones CP y CC" title="Catálogo infinito de colecciones CP y CC" data-i18n-aria="shell.collectionsAria" data-i18n-title="shell.collectionsTitle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           <span id="collections-fab-badge" class="ponder-fab-badge" style="display:none;">0</span>
         </button>
         <div id="collection-builder-bar" class="collection-builder-bar is-hidden" role="region" aria-label="Constructor de colección CP o CC">
-          <div id="cb-summary-text" class="cb-summary-text">Toca UF vírgenes para crear CP / CC</div>
+          <div id="cb-summary-text" class="cb-summary-text" data-i18n="shell.cbSummary">Toca UF vírgenes para crear CP / CC</div>
           <div class="cb-actions">
-            <button type="button" id="cb-publish-btn" class="cb-btn cb-btn-primary">Continuar</button>
-            <button type="button" id="cb-cancel-btn" class="cb-btn cb-btn-secondary">Salir</button>
+            <button type="button" id="cb-publish-btn" class="cb-btn cb-btn-primary" data-i18n="shell.continue">Continuar</button>
+            <button type="button" id="cb-cancel-btn" class="cb-btn cb-btn-secondary" data-i18n="shell.exit">Salir</button>
           </div>
         </div>
         <div id="collection-focus-bar" class="collection-builder-bar is-hidden" role="region" aria-label="Vista de conjunto CP o CC en mosaico">
-          <div id="cf-summary-text" class="cb-summary-text">Conjunto en mosaico</div>
+          <div id="cf-summary-text" class="cb-summary-text" data-i18n="shell.cfSummary">Conjunto en mosaico</div>
           <div class="cb-actions">
-            <button type="button" id="cf-offer-btn" class="cb-btn cb-btn-primary">Ofertar / Comprar</button>
-            <button type="button" id="cf-exit-btn" class="cb-btn cb-btn-secondary">Salir</button>
+            <button type="button" id="cf-offer-btn" class="cb-btn cb-btn-primary" data-i18n="shell.offerBuy">Ofertar / Comprar</button>
+            <button type="button" id="cf-exit-btn" class="cb-btn cb-btn-secondary" data-i18n="shell.exit">Salir</button>
           </div>
         </div>
         <div id="app-update-pill" class="app-update-pill is-hidden" role="status" aria-live="polite">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          <span id="aup-label" class="aup-label">Mejora disponible</span>
-          <button type="button" id="aup-action-btn" class="aup-action-btn">Actualizar</button>
-          <button type="button" id="aup-help-btn" class="aup-icon-btn" aria-label="Cómo actualizar" title="Cómo actualizar">?</button>
-          <button type="button" id="aup-dismiss-btn" class="aup-icon-btn" aria-label="Recordar después" title="Recordar después">×</button>
+          <span id="aup-label" class="aup-label" data-i18n="shell.updateAvailable">Mejora disponible</span>
+          <button type="button" id="aup-action-btn" class="aup-action-btn" data-i18n="shell.updateNow">Actualizar</button>
+          <button type="button" id="aup-help-btn" class="aup-icon-btn" aria-label="Cómo actualizar" title="Cómo actualizar" data-i18n-aria="shell.updateHelp" data-i18n-title="shell.updateHelp">?</button>
+          <button type="button" id="aup-dismiss-btn" class="aup-icon-btn" aria-label="Recordar después" title="Recordar después" data-i18n-aria="shell.remindLater" data-i18n-title="shell.remindLater">×</button>
         </div>
         <div id="mosaic-view-pill" class="mosaic-view-pill is-hidden" role="status" aria-live="polite">
-          <span id="mvp-label" class="mvp-label">Vista filtrada</span>
-          <button type="button" id="mvp-reset-btn" class="mvp-reset-btn">Ver UFI</button>
+          <span id="mvp-label" class="mvp-label" data-i18n="shell.filteredView">Vista filtrada</span>
+          <button type="button" id="mvp-reset-btn" class="mvp-reset-btn" data-i18n="shell.viewUfi">Ver UFI</button>
         </div>
         <div id="collection-suggest-pill" class="collection-suggest-pill is-hidden" role="status" aria-live="polite">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
           <span id="csp-label" class="csp-label"></span>
-          <button type="button" id="csp-action-btn" class="csp-action-btn">Armar colección</button>
-          <button type="button" id="csp-dismiss-btn" class="csp-dismiss-btn" aria-label="Ignorar sugerencia">×</button>
+          <button type="button" id="csp-action-btn" class="csp-action-btn" data-i18n="shell.buildCollection">Armar colección</button>
+          <button type="button" id="csp-dismiss-btn" class="csp-dismiss-btn" aria-label="Ignorar sugerencia" data-i18n-aria="shell.dismissSuggestion">×</button>
         </div>
         <div id="focal-obs-pill" class="focal-obs-pill is-hidden" role="button" tabindex="0" aria-expanded="false" aria-label="Observación IA del foco central">
           <span id="focal-obs-text" class="focal-obs-text"></span>
@@ -139,8 +139,8 @@
       </main>
 
       <!-- Barra inferior Material Design 3 -->
-      <footer class="bottom-bar-container" role="navigation" aria-label="Acciones principales">
-        <button class="md-icon-btn" id="btn-bottom-menu" type="button" aria-label="Panel y menú" title="Panel y menú">
+      <footer class="bottom-bar-container" role="navigation" aria-label="Acciones principales" data-i18n-aria="shell.bottomNavAria">
+        <button class="md-icon-btn" id="btn-bottom-menu" type="button" aria-label="Panel y menú" title="Panel y menú" data-i18n-aria="shell.bottomMenuTitle" data-i18n-title="shell.bottomMenuTitle">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
         </button>
 
@@ -149,7 +149,7 @@
           <span>pick</span>
         </button>
 
-        <button class="md-icon-btn" id="btn-bottom-home" type="button" aria-label="Restablecer inicio UFI" title="Inicio UFI">
+        <button class="md-icon-btn" id="btn-bottom-home" type="button" aria-label="Restablecer inicio UFI" title="Inicio UFI" data-i18n-aria="shell.homeUfiAria" data-i18n-title="shell.homeUfiTitle">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
         </button>
       </footer>

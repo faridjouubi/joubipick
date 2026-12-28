@@ -10,7 +10,7 @@ import { paymentService } from './services/payments.js';
 import { computeMarginalProtocolCommission } from './services/collectionsEngine.js';
 import { snapshotFilesToMemory, runResilientBatch } from './domain/batchIngest.js';
 import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
-import { detectInitialLang } from './i18n/index.js';
+import { detectInitialLang, applyDomI18n, subscribeLangChange } from './i18n/index.js';
 import {
   captureReferralFromLocation,
   reconcileReferralAttributionWithOwnNode,
@@ -4503,6 +4503,13 @@ async function reevaluateLegacyItems() {
 
 async function bootstrap() {
   detectInitialLang();
+  applyDomI18n();
+  subscribeLangChange(() => {
+    applyDomI18n();
+    if (typeof mapExplorer !== 'undefined' && mapExplorer && typeof mapExplorer.applyI18n === 'function') {
+      mapExplorer.applyI18n();
+    }
+  });
   captureReferralFromLocation(window.location, window.history);
   runOpeningSequence();
   modals.setState({ pwaInstall: getPwaInstallState() });

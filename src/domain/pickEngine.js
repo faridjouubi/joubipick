@@ -271,16 +271,22 @@ export function filterAndSortPickTerms(
     selectedTerms = new Set(),
     popularLimit = 40,
     expanded = false,
-    totalUfs = 0
+    totalUfs = 0,
+    labelResolver = null
   } = {}
 ) {
   const q = normalizePickText(filterText);
   const selSet = selectedTerms instanceof Set ? selectedTerms : new Set(Array.isArray(selectedTerms) ? selectedTerms : []);
+  const getLabel = typeof labelResolver === 'function' ? labelResolver : null;
 
   const filtered = (Array.isArray(entries) ? entries : []).filter((entry) => {
     if (!entry?.term) return false;
     const isSel = selSet.has(entry.term);
-    if (q && !normalizePickText(entry.term).includes(q)) return false;
+    if (q) {
+      const hitCanon = normalizePickText(entry.term).includes(q);
+      const hitLabel = getLabel ? normalizePickText(getLabel(entry.term)).includes(q) : false;
+      if (!hitCanon && !hitLabel) return false;
+    }
     if (mode === '5d' && dimension && dimension !== 'all' && !isSel) {
       if (!Array.isArray(entry.dims) || !entry.dims.includes(dimension)) return false;
     }
@@ -288,7 +294,14 @@ export function filterAndSortPickTerms(
   });
 
   const sorted = [...filtered].sort((a, b) => {
-    if (mode === 'az') return compareAlphaEs(a, b);
+    if (mode === 'az') {
+      if (getLabel) {
+        const la = String(getLabel(a.term) || a.term);
+        const lb = String(getLabel(b.term) || b.term);
+        return la.localeCompare(lb, undefined, { sensitivity: 'base' });
+      }
+      return compareAlphaEs(a, b);
+    }
     if (mode === 'popular') {
       const ag = a?.isGeneric !== undefined ? Boolean(a.isGeneric) : isGenericPickTerm(a.term, a.count, totalUfs);
       const bg = b?.isGeneric !== undefined ? Boolean(b.isGeneric) : isGenericPickTerm(b.term, b.count, totalUfs);

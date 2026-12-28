@@ -21,7 +21,7 @@ import {
   fetchCipAnalyticsHistoryFromUfi,
   captureCipAnalyticsSnapshotOnUfi
 } from '../services/ufiIndex.js';
-import { t, getLang, setLang, SUPPORTED_LANGS, formatNumber, formatPercent, formatDate } from '../i18n/index.js';
+import { t, getLang, setLang, SUPPORTED_LANGS, formatNumber, formatPercent, formatDate, getSpeechLocale } from '../i18n/index.js';
 import { translateCanonicalTag } from '../i18n/tagGlossary.js';
 import {
   ANALYTICS_OTHER_REGION_KEY,
@@ -2238,7 +2238,7 @@ export class ModalManager {
       { id: 'wa', label: 'WhatsApp', badge: 'WA', bg: '#25D366', href: `https://wa.me/?text=${encFull}` },
       { id: 'tg', label: 'Telegram', badge: 'TG', bg: '#229ED9', href: `https://t.me/share/url?url=${encUrl}&text=${encText}` },
       { id: 'ig', label: 'Instagram', badge: 'IG', bg: '#E1306C', instagram: true },
-      { id: 'mail', label: 'Correo', badge: '@', bg: '#EA4335', href: `mailto:?subject=${encSubj}&body=${encFull}` },
+      { id: 'mail', label: t('share.mail'), badge: '@', bg: '#EA4335', href: `mailto:?subject=${encSubj}&body=${encFull}` },
       { id: 'fb', label: 'Facebook', badge: 'f', bg: '#1877F2', href: `https://www.facebook.com/sharer/sharer.php?u=${encUrl}` },
       { id: 'x', label: 'X / Twitter', badge: 'X', bg: '#202124', href: `https://twitter.com/intent/tweet?text=${encText}&url=${encUrl}` }
     ];
@@ -2250,14 +2250,14 @@ export class ModalManager {
         <div class="share-head">
           <div>
             <div class="share-title">${this.escAttr(p.title)}</div>
-            <div class="share-sub">${this.escAttr(p.subtitle || 'Comparte este enlace directo de JoubiPick')}</div>
+            <div class="share-sub">${this.escAttr(p.subtitle || t('share.defaultSub'))}</div>
           </div>
-          <button type="button" class="g1-link-btn" id="share-back-btn">${p.returnToItem ? 'Volver' : 'Cerrar'}</button>
+          <button type="button" class="g1-link-btn" id="share-back-btn">${this.escAttr(p.returnToItem ? t('share.back') : t('share.close'))}</button>
         </div>
 
         <div class="share-url-row">
           <input type="text" readonly class="share-url-input" id="share-url-field" value="${this.escAttr(currentUrl)}" />
-          <button type="button" class="g1-pill-btn" id="share-copy-btn">Copiar</button>
+          <button type="button" class="g1-pill-btn" id="share-copy-btn">${this.escAttr(t('share.copy'))}</button>
         </div>
 
         ${needsPublicDomain ? `
@@ -2267,39 +2267,39 @@ export class ModalManager {
             </div>
             <div class="share-domain-row">
               <input type="url" class="share-domain-input" id="share-domain-input" placeholder="https://tu-dominio-o-tunel.com" value="${this.escAttr(savedDomain)}" />
-              <button type="button" class="g1-pill-btn" id="share-domain-save">Aplicar</button>
+              <button type="button" class="g1-pill-btn" id="share-domain-save">${this.escAttr(t('share.apply'))}</button>
             </div>
           </div>
         ` : savedDomain ? `
           <div class="share-domain-active">
-            <span>Dominio público activo: <strong>${this.escAttr(savedDomain)}</strong></span>
-            <button type="button" class="g1-link-btn" id="share-domain-clear">Usar local</button>
+            <span>${this.escAttr(t('share.activeDomain'))} <strong>${this.escAttr(savedDomain)}</strong></span>
+            <button type="button" class="g1-link-btn" id="share-domain-clear">${this.escAttr(t('share.useLocal'))}</button>
           </div>
         ` : ''}
 
         <div class="share-apps-grid">
-          ${targets.map((t) => `
-            <button type="button" class="share-app-btn" data-share-id="${t.id}">
-              <span class="share-app-badge" style="background:${t.bg};">${t.badge}</span>
-              <span>${t.label}</span>
+          ${targets.map((tg) => `
+            <button type="button" class="share-app-btn" data-share-id="${tg.id}">
+              <span class="share-app-badge" style="background:${tg.bg};">${tg.badge}</span>
+              <span>${tg.label}</span>
             </button>
           `).join('')}
         </div>
 
         ${p.kind === 'app' ? `
           <button type="button" class="sub-fn-btn tonal-md" id="share-intro-slides-btn" style="justify-content:center;margin-bottom:6px;">
-            <span class="jp-btn-ic">${this.ic('film')}<span>Enviar presentación JoubiPick (6 diapositivas)</span></span>
+            <span class="jp-btn-ic">${this.ic('film')}<span>${this.escAttr(t('share.introSlides'))}</span></span>
           </button>
         ` : ''}
 
         ${(p.kind === 'app' || p.kind === 'event' || p.kind === 'intro' || p.kind === 'economy' || p.kind === 'ponder' || p.kind === 'equalizer') ? `
           <button type="button" class="sub-fn-btn primary-md" id="share-story-card-btn" style="justify-content:center;margin-bottom:6px;">
-            <span class="jp-btn-ic">${this.ic('image')}<span>Guardar tarjeta 9:16 (Historia IG / Estado WA)</span></span>
+            <span class="jp-btn-ic">${this.ic('image')}<span>${this.escAttr(t('share.storyCard'))}</span></span>
           </button>
         ` : ''}
 
         <button type="button" class="sub-fn-btn tonal-md" id="share-native-btn">
-          Más apps del dispositivo (SMS, AirDrop, Nearby…)
+          ${this.escAttr(t('share.moreApps'))}
         </button>
       </div>
     `;
@@ -2565,8 +2565,7 @@ export class ModalManager {
     const pctRaw = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
     const pct = pctRaw > 0 && pctRaw < 1 ? '<1' : String(Math.min(100, Math.round(pctRaw)));
     const fmtSize = (b) => (b >= 1024 * 1024 * 1024 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`);
-    const usageDetail = `${fmtSize(usedBytes)} de ${fmtSize(quotaBytes)}`;
-    const planText = PROFILE_LABELS[this.userProfile] || 'JoubiPick Inicial (PI)';
+    const planText = t(`profile.${this.userProfile}`) || PROFILE_LABELS[this.userProfile] || t('profile.PI');
 
     let ppBalance = Number(this.payState?.account?.ppBalanceUsd);
     let withdrawableUsd = Number(this.payState?.account?.withdrawableUsd);
@@ -2582,65 +2581,62 @@ export class ModalManager {
     }
 
     const greetingText = this.userProfile === 'PI'
-      ? 'Hola, Bienvenido'
-      : `Hola, ${this.escAttr(this.getProfileDisplayName())}`;
+      ? t('account.greetingWelcome')
+      : t('account.greetingUser', { name: this.escAttr(this.getProfileDisplayName()) });
     const heroBtnLabel = this.userProfile === 'PI'
-      ? 'Subir a PE'
-      : (this.userProfile === 'PE' ? 'Subir a PP' : 'Ver beneficios');
+      ? t('account.upgradePe')
+      : (this.userProfile === 'PE' ? t('account.upgradePp') : t('account.viewBenefits'));
+    const usageDetail = t('account.usageDetail', { used: fmtSize(usedBytes), quota: fmtSize(quotaBytes) });
 
     stack.innerHTML = `
       <div class="g1-account-shell">
         <div class="g1-greeting" style="display:flex;align-items:center;justify-content:center;gap:8px;">
           <span>${greetingText}</span>
-          ${this.userProfile !== 'PI' ? '<button type="button" class="g1-link-btn" id="g1-edit-name-btn" style="font-size:0.72rem;">Editar</button>' : ''}
+          ${this.userProfile !== 'PI' ? `<button type="button" class="g1-link-btn" id="g1-edit-name-btn" style="font-size:0.72rem;">${this.escAttr(t('account.edit'))}</button>` : ''}
         </div>
 
         <div class="g1-hero-card">
           <div class="g1-hero-top">
             <div>
-              <div class="g1-hero-label">Nivel actual</div>
+              <div class="g1-hero-label">${this.escAttr(t('account.levelLabel'))}</div>
               <div class="g1-hero-title">${planText.replace('Plus', '<span class="accent-plus">Plus</span>')}</div>
             </div>
-            <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">${heroBtnLabel}</button>
+            <button type="button" class="g1-pill-btn" id="g1-upgrade-btn">${this.escAttr(heroBtnLabel)}</button>
           </div>
           <div class="g1-hero-sub">
-            ${this.userProfile === 'PI'
-              ? 'Puedes subir fotos y explorar el mapa'
-              : (this.userProfile === 'PE'
-                ? 'Perfil verificado · PP Profesional añade colecciones comerciales, certificados y valla.'
-                : 'Perfil profesional verificado activo')} · <button type="button" class="g1-link-btn" id="g1-benefits-btn">Ver beneficios</button>
+            ${this.escAttr(this.userProfile === 'PI' ? t('account.descPI') : (this.userProfile === 'PE' ? t('account.descPE') : t('account.descPP')))} · <button type="button" class="g1-link-btn" id="g1-benefits-btn">${this.escAttr(t('account.viewBenefits'))}</button>
           </div>
         </div>
 
-        <div class="g1-section-title">Administra tu cuenta y almacenamiento</div>
+        <div class="g1-section-title">${this.escAttr(t('account.sectionTitle'))}</div>
 
         <div class="g1-cards-grid">
           <div class="g1-mini-card">
-            <div class="g1-mini-title">Mis fotos</div>
+            <div class="g1-mini-title">${this.escAttr(t('account.myPhotos'))}</div>
             <div class="g1-ring">${userCount}</div>
-            <div class="g1-mini-sub">Galería y cámara</div>
-            <button type="button" class="g1-link-btn" id="g1-view-vault">Abrir</button>
+            <div class="g1-mini-sub">${this.escAttr(t('account.myPhotosSub'))}</div>
+            <button type="button" class="g1-link-btn" id="g1-view-vault">${this.escAttr(t('account.open'))}</button>
           </div>
 
           <div class="g1-mini-card">
-            <div class="g1-mini-title">Saldo y Pagos</div>
+            <div class="g1-mini-title">${this.escAttr(t('account.payments'))}</div>
             <div class="g1-mini-metric" style="font-size:1.02rem;padding:8px 0;">$${ppBalance.toFixed(2)} PP</div>
-            <div class="g1-mini-sub">${withdrawableUsd > 0 ? `$${withdrawableUsd.toFixed(2)} retirable` : 'Recargar · Escrow · Retirar'}</div>
-            <button type="button" class="g1-link-btn" id="g1-open-payments">Abrir pagos</button>
+            <div class="g1-mini-sub">${this.escAttr(withdrawableUsd > 0 ? t('account.withdrawable', { amount: withdrawableUsd.toFixed(2) }) : t('account.paymentsSub'))}</div>
+            <button type="button" class="g1-link-btn" id="g1-open-payments">${this.escAttr(t('account.openPayments'))}</button>
           </div>
 
           <div class="g1-mini-card">
-            <div class="g1-mini-title">Copia de seguridad</div>
-            <div class="g1-mini-metric" style="font-size:0.9rem;padding:8px 0;color:${this.state.consent?.accepted ? '#137333' : '#B06000'};">${this.state.consent?.accepted ? 'Activa' : 'Pendiente'}</div>
-            <div class="g1-mini-sub">${userCount} fotos tuyas</div>
-            <button type="button" class="g1-link-btn" id="g1-backup-btn">Guardar / Exportar</button>
+            <div class="g1-mini-title">${this.escAttr(t('account.backup'))}</div>
+            <div class="g1-mini-metric" style="font-size:0.9rem;padding:8px 0;color:${this.state.consent?.accepted ? '#137333' : '#B06000'};">${this.escAttr(this.state.consent?.accepted ? t('account.backupActive') : t('account.backupPending'))}</div>
+            <div class="g1-mini-sub">${this.escAttr(t('account.backupSub', { count: userCount }))}</div>
+            <button type="button" class="g1-link-btn" id="g1-backup-btn">${this.escAttr(t('account.saveExport'))}</button>
           </div>
 
           <div class="g1-mini-card">
-            <div class="g1-mini-title">Espacio usado</div>
+            <div class="g1-mini-title">${this.escAttr(t('account.spaceUsed'))}</div>
             <div class="g1-ring">${pct}%</div>
-            <div class="g1-mini-sub">${usageDetail}</div>
-            <button type="button" class="g1-link-btn" id="g1-view-gp">Ver mi galería</button>
+            <div class="g1-mini-sub">${this.escAttr(usageDetail)}</div>
+            <button type="button" class="g1-link-btn" id="g1-view-gp">${this.escAttr(t('account.viewGallery'))}</button>
           </div>
         </div>
 
@@ -2650,10 +2646,10 @@ export class ModalManager {
         </button>
 
         <details class="jp-tech-details" style="width:100%;margin-top:2px;">
-          <summary>Detalles de cuenta y mantenimiento</summary>
+          <summary>${this.escAttr(t('account.maintenanceTitle'))}</summary>
           <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:8px;">
-            <div>${gpCount} foto${gpCount === 1 ? '' : 's'} en tu galería · ${usageDetail}</div>
-            <div>Saldo PP: <strong>$${ppBalance.toFixed(2)}</strong> · Retirable: <strong>$${withdrawableUsd.toFixed(2)}</strong></div>
+            <div>${gpCount} foto${gpCount === 1 ? '' : 's'} · ${this.escAttr(usageDetail)}</div>
+            <div>PP: <strong>$${ppBalance.toFixed(2)}</strong> · ${this.escAttr(t('account.withdrawable', { amount: withdrawableUsd.toFixed(2) }))}</div>
             ${(() => {
               const blockedAcct = collectRemovableBlockedItems(this.state.allItems || [], {
                 activeCollections: loadCommercialCollections(),
@@ -2661,17 +2657,17 @@ export class ModalManager {
               });
               return blockedAcct.removable.length > 0 ? `
                 <button type="button" class="sub-fn-btn" id="g1-clean-blocked-btn" style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:700;">
-                  Limpiar bloqueadas (${blockedAcct.removable.length})
+                  ${this.escAttr(t('account.cleanBlocked', { count: blockedAcct.removable.length }))}
                 </button>
               ` : '';
             })()}
             ${userCount > 0 ? `
               <button type="button" class="sub-fn-btn" id="g1-clear-gallery-btn" style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:600;">
-                Borrar galería completa…
+                ${this.escAttr(t('account.clearGallery'))}
               </button>
             ` : `
               <button type="button" class="sub-fn-btn" id="g1-reset-filters-btn" style="width:100%;justify-content:center;">
-                Restablecer filtros de vista
+                ${this.escAttr(t('account.resetFilters'))}
               </button>
             `}
           </div>
@@ -2684,7 +2680,7 @@ export class ModalManager {
 
     document.getElementById('g1-edit-name-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      const next = window.prompt('Nombre de usuario para tu perfil:', this.getProfileDisplayName());
+      const next = window.prompt(t('account.promptName'), this.getProfileDisplayName());
       if (next && next.trim()) {
         try { localStorage.setItem('joubipick_profile_name', next.trim()); } catch {}
         this.render();
@@ -2969,38 +2965,38 @@ export class ModalManager {
     const MENU_GROUPS = [
       {
         id: 'principal',
-        label: 'Mis fotos y galería',
+        label: t('menu.principal'),
         icon: 'folder',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: `Mis fotos y cámara (${this.state.userUploadCount || 0})`, act: 'openVault' },
-          { label: 'Permisos y privacidad', act: 'openAuth' },
+          { label: t('menu.myPhotos', { count: this.state.userUploadCount || 0 }), act: 'openVault' },
+          { label: t('menu.permissions'), act: 'openAuth' },
           {
-            label: `Ver solo mis fotos (${this.state.gpTotalCount ?? this.state.gpCount ?? 0})`,
+            label: t('menu.onlyMyPhotos', { count: this.state.gpTotalCount ?? this.state.gpCount ?? 0 }),
             act: 'filterMyGallery',
             minProfile: 'PI',
             isActive: Boolean(this.state.onlyMyGallery)
           },
           {
-            label: `Ver solo colecciones (${this.state.collectionsItemsCount || 0})`,
+            label: t('menu.onlyCollections', { count: this.state.collectionsItemsCount || 0 }),
             act: 'filterCollectionsMode',
             minProfile: 'PI',
             isActive: Boolean(this.state.onlyCollectionsMode)
           },
           {
-            label: 'Filtrar por fechas',
+            label: t('menu.filterDates'),
             act: 'openDateRange',
             minProfile: 'PI',
             isActive: isDateFilterActive(this.state.dateFilter) && normalizeDateFilter(this.state.dateFilter).mode === 'range'
           },
-          { label: 'Compartir mi galería', act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
-          { label: 'Catálogo de colecciones', act: 'openCollections' }
+          { label: t('menu.shareGallery'), act: 'shareCp', minProfile: 'PE', featureId: 'shareCp' },
+          { label: t('menu.catalog'), act: 'openCollections' }
         ]
       },
       {
         id: 'dimensiones',
-        label: 'Ordenar por estilo (5 criterios)',
+        label: t('menu.dimensions'),
         icon: 'layers',
         theme: 'theme-gold',
         profiles: ['PI', 'PE', 'PP'],
@@ -3008,31 +3004,31 @@ export class ModalManager {
       },
       {
         id: 'mercado',
-        label: 'Precios y ganancias',
+        label: t('menu.market'),
         icon: 'market',
         theme: 'theme-green',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: 'Calcular precio de la foto central', act: 'inspectCenter' },
-          { label: 'Crear una colección', act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
-          { label: 'Certificados de autenticidad', act: 'openCertificate', minProfile: 'PP', featureId: 'iduCertificates' }
+          { label: t('menu.inspectCenter'), act: 'inspectCenter' },
+          { label: t('menu.createCollection'), act: 'openCollectionBuilder', minProfile: 'PP', featureId: 'createCollections' },
+          { label: t('menu.certificates'), act: 'openCertificate', minProfile: 'PP', featureId: 'iduCertificates' }
         ]
       },
       {
         id: 'ai',
-        label: 'IA y etiquetas',
+        label: t('menu.ai'),
         icon: 'ai',
         theme: 'theme-cyan',
         profiles: ['PI', 'PE', 'PP'],
         functions: [
-          { label: 'Activar y ejecutar IA', act: 'openAiHub', tab: 'engine' },
-          { label: 'Lista de mis fotos analizadas', act: 'openAiHub', tab: 'ad' },
-          { label: 'Nube de palabras', act: 'openAiHub', tab: 'cjt' }
+          { label: t('menu.aiRun'), act: 'openAiHub', tab: 'engine' },
+          { label: t('menu.aiList'), act: 'openAiHub', tab: 'ad' },
+          { label: t('menu.aiCloud'), act: 'openAiHub', tab: 'cjt' }
         ]
       },
       {
         id: 'config',
-        label: 'Configuración y perfil',
+        label: t('menu.config'),
         icon: 'sliders',
         theme: 'theme-red',
         profiles: ['PI', 'PE', 'PP'],
@@ -3057,7 +3053,7 @@ export class ModalManager {
       head.innerHTML = `
         ${this.renderFlatIcon(group.icon || 'globe', groupIdx)}
         <span class="float-box-label">${group.label}</span>
-        ${unlocked ? '' : '<span class="float-box-meta">Bloq.</span>'}
+        ${unlocked ? '' : `<span class="float-box-meta">${this.escAttr(t('menu.locked'))}</span>`}
       `;
       head.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3075,7 +3071,7 @@ export class ModalManager {
           const testMode = isProfileTestModeEnabled();
           const title = document.createElement('div');
           title.style.cssText = 'font-size:0.74rem;font-weight:600;color:var(--md-text-secondary);margin-bottom:4px;';
-          title.textContent = `Nivel actual: ${PROFILE_LABELS[this.userProfile] || this.userProfile}${verified.verifiedAt ? ' · Verificado' : ''}`;
+          title.textContent = `${t('profile.currentLevel', { level: t(`profile.${this.userProfile}`) })}${verified.verifiedAt ? ` · ${t('profile.verified')}` : ''}`;
           body.appendChild(title);
 
           const langBox = document.createElement('div');
@@ -3108,8 +3104,8 @@ export class ModalManager {
             upBtn.className = 'sub-fn-btn primary-md';
             upBtn.style.justifyContent = 'center';
             upBtn.textContent = this.userProfile === 'PI'
-              ? 'Verificar y cambiar a perfil PE / PP'
-              : 'Solicitar actualización a perfil PP Profesional';
+              ? t('profile.upgradeToPe')
+              : t('profile.upgradeToPp');
             upBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Actualización de perfil desde Configuración');
@@ -3517,14 +3513,14 @@ export class ModalManager {
 
     const curDateFilter = normalizeDateFilter(this.state.dateFilter || DEFAULT_DATE_FILTER);
     const curDateActive = isDateFilterActive(curDateFilter);
-    const curDateLabel = curDateActive ? formatDateFilterSummary(curDateFilter) : 'Todo';
+    const curDateLabel = curDateActive ? formatDateFilterSummary(curDateFilter) : t('entry.all');
 
     const entryGroups = [
-      { id: 'audio', label: 'Audio' },
-      { id: 'texto', label: 'Texto' },
-      { id: 'geo', label: 'Ubicación (Mapa)' },
-      { id: 'fecha', label: 'Fecha / Plazo' },
-      { id: 'imagen', label: 'Fotos / Cámara' }
+      { id: 'audio', label: t('entry.audio') },
+      { id: 'texto', label: t('entry.text') },
+      { id: 'geo', label: t('entry.geo') },
+      { id: 'fecha', label: t('entry.date') },
+      { id: 'imagen', label: t('entry.image') }
     ];
 
     entryGroups.forEach((grp) => {
@@ -3567,10 +3563,10 @@ export class ModalManager {
 
         if (grp.id === 'texto') {
           body.innerHTML = `
-            <input id="entry-search-input" class="entry-input" type="text" placeholder="Buscar palabras (ej. camioneta verde bosque)..." value="${this.escAttr(this.state.textQuery)}" />
+            <input id="entry-search-input" class="entry-input" type="text" placeholder="${this.escAttr(t('entry.searchPlaceholder'))}" value="${this.escAttr(this.state.textQuery)}" />
             <div style="display:flex;gap:6px;">
-              <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">Buscar</button>
-              <button type="button" class="sub-fn-btn" id="btn-entry-clear" style="width:auto;">Limpiar</button>
+              <button type="button" class="sub-fn-btn primary-md" id="btn-entry-search" style="flex:1;">${this.escAttr(t('entry.search'))}</button>
+              <button type="button" class="sub-fn-btn" id="btn-entry-clear" style="width:auto;">${this.escAttr(t('entry.clear'))}</button>
             </div>
           `;
           box.appendChild(body);
@@ -3600,32 +3596,32 @@ export class ModalManager {
           const voiceSupported = isVoiceSearchSupported();
           body.innerHTML = `
             <button type="button" class="sub-fn-btn ${this.voiceState.listening ? 'is-listening' : 'primary-md'}" id="btn-voice-mic">
-              <span class="jp-btn-ic">${this.ic(this.voiceState.listening ? 'pause' : 'mic')}<span>${this.voiceState.listening ? 'Detener micrófono (escuchando…)' : 'Activar micrófono y hablar'}</span></span>
+              <span class="jp-btn-ic">${this.ic(this.voiceState.listening ? 'pause' : 'mic')}<span>${this.escAttr(this.voiceState.listening ? t('entry.micStop') : t('entry.micStart'))}</span></span>
             </button>
             <div class="voice-live-box">
               <div class="voice-status-line" id="voice-status-line">
                 ${this.voiceState.error
                   ? `<span style="color:var(--md-error);">${this.escAttr(this.voiceState.error)}</span>`
                   : this.voiceState.listening
-                    ? (this.voiceState.interim ? `Escuchando: "${this.escAttr(this.voiceState.interim)}"` : 'Habla normal y di qué buscas (ej. «playa al atardecer»).')
+                    ? (this.voiceState.interim ? this.escAttr(t('entry.voiceListening', { text: this.voiceState.interim })) : this.escAttr(t('entry.voiceHint')))
                     : (this.voiceState.transcript
-                      ? `Voz capturada: "${this.escAttr(this.voiceState.transcript)}"`
+                      ? this.escAttr(t('entry.voiceCaptured', { text: this.voiceState.transcript }))
                       : (voiceSupported
-                        ? 'Habla normal y di qué buscas (ej. «playa al atardecer»).'
-                        : 'Reconocimiento de voz disponible en Chrome, Edge o app Android.'))}
+                        ? this.escAttr(t('entry.voiceHint'))
+                        : this.escAttr(t('entry.voiceUnsupported'))))}
               </div>
               ${currentTerms.length > 0 ? `
-                <div style="font-size:0.71rem;color:var(--md-text-secondary);font-weight:600;">Palabras agregadas a entrada:</div>
+                <div style="font-size:0.71rem;color:var(--md-text-secondary);font-weight:600;">${this.escAttr(t('entry.voiceAdded'))}</div>
                 <div class="tag-cloud" id="voice-extracted-terms">
                   ${currentTerms.map((term) => `
-                    <button type="button" class="cyan-chip active" data-remove-voice-term="${this.escAttr(term)}" title="Toca para quitar">
+                    <button type="button" class="cyan-chip active" data-remove-voice-term="${this.escAttr(term)}">
                       ${this.escAttr(term)} ×
                     </button>
                   `).join('')}
                 </div>
                 <div style="display:flex;gap:6px;margin-top:4px;">
-                  <button type="button" class="sub-fn-btn primary-md" id="btn-voice-apply" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('search')}<span>Buscar en UFI</span></span></button>
-                  <button type="button" class="sub-fn-btn" id="btn-voice-clear" style="width:auto;">Limpiar</button>
+                  <button type="button" class="sub-fn-btn primary-md" id="btn-voice-apply" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('search')}<span>${this.escAttr(t('entry.voiceSearchUfi'))}</span></span></button>
+                  <button type="button" class="sub-fn-btn" id="btn-voice-clear" style="width:auto;">${this.escAttr(t('entry.clear'))}</button>
                 </div>
               ` : ''}
             </div>
@@ -3644,11 +3640,11 @@ export class ModalManager {
               this.voiceState.interim = '';
 
               const rec = startVoiceKeywordCapture({
-                lang: 'es-ES',
+                lang: getSpeechLocale(getLang()),
                 onInterim: (rawText) => {
                   this.voiceState.interim = rawText;
                   const stEl = document.getElementById('voice-status-line');
-                  if (stEl) stEl.textContent = `Escuchando: "${rawText}"`;
+                  if (stEl) stEl.textContent = t('entry.voiceListening', { text: rawText });
                 },
                 onResult: (finalText, newKeywords) => {
                   this.voiceState.transcript = finalText;
@@ -3733,7 +3729,7 @@ export class ModalManager {
           rangeShortcut.type = 'button';
           rangeShortcut.className = 'sub-fn-btn';
           rangeShortcut.style.cssText = 'margin-top:6px;justify-content:space-between;font-size:0.72rem;';
-          rangeShortcut.innerHTML = `<span class="jp-btn-ic">${this.ic('sliders', { size: 13 })}<span>Elegir fechas exactas</span></span><span>→</span>`;
+          rangeShortcut.innerHTML = `<span class="jp-btn-ic">${this.ic('sliders', { size: 13 })}<span>${this.escAttr(t('entry.pickExactDates'))}</span></span><span>→</span>`;
           rangeShortcut.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.open('dateRange');
@@ -3744,7 +3740,7 @@ export class ModalManager {
           const btnVault = document.createElement('button');
           btnVault.type = 'button';
           btnVault.className = 'sub-fn-btn primary-md';
-          btnVault.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>Mi Galeria JoubiPick y Cámara (${this.state.userUploadCount || 0})</span></span>`;
+          btnVault.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>${this.escAttr(t('entry.myVaultBtn', { count: this.state.userUploadCount || 0 }))}</span></span>`;
           btnVault.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.open('vault');
@@ -3854,9 +3850,10 @@ export class ModalManager {
         })
       : null;
 
+    const lang = getLang();
     const headTitle = effectiveScope === 'focal'
-      ? `${focalTerms.length} palabras · Esta foto`
-      : `Top lote · ${catalog.allEntries.length} palabras`;
+      ? t('pick.headFocal', { count: focalTerms.length })
+      : t('pick.headBatch', { count: catalog.allEntries.length });
 
     const card = document.createElement('div');
     card.className = 'pick-dropdown-card';
@@ -3866,11 +3863,11 @@ export class ModalManager {
       <div class="pick-dropdown-head">
         <div class="pick-head-info">
           <span class="pick-head-title">${headTitle}</span>
-          <span class="pick-head-sub">${catalog.totalUfs} UF en foco${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
+          <span class="pick-head-sub">${this.escAttr(t('pick.subCount', { count: catalog.totalUfs }))}${this.state.textQuery ? ` · "${this.escAttr(this.state.textQuery)}"` : ''}</span>
         </div>
         <div class="pick-head-actions">
-          ${activeSelected.length > 0 ? `<button type="button" class="g1-link-btn" id="btn-pick-reset">Limpiar</button>` : ''}
-          <button type="button" class="g1-link-btn" id="btn-pick-close">Listo</button>
+          ${activeSelected.length > 0 ? `<button type="button" class="g1-link-btn" id="btn-pick-reset">${this.escAttr(t('pick.clear'))}</button>` : ''}
+          <button type="button" class="g1-link-btn" id="btn-pick-close">${this.escAttr(t('pick.done'))}</button>
         </div>
       </div>
       ${effectiveScope === 'focal' && focalItem ? `
@@ -3878,43 +3875,43 @@ export class ModalManager {
           ${focalThumb ? `<img class="pick-focal-thumb" src="${focalThumb}" alt="${this.escAttr(humanFocalTitle)}" />` : ''}
           <div class="pick-focal-meta">
             <span class="pick-focal-title">${this.escAttr(humanFocalTitle)}</span>
-            <span class="pick-focal-sub">Toca palabras de esta foto para encontrar afines</span>
+            <span class="pick-focal-sub">${this.escAttr(t('pick.focalHint'))}</span>
           </div>
         </div>
       ` : ''}
       <div class="pick-controls-bar">
         ${effectiveScope === 'focal' ? `
-          <div class="pick-mode-tabs" role="tablist" aria-label="Orden de etiquetas">
-            <button type="button" class="pick-mode-tab${this.pickSortMode === 'relevant' ? ' active' : ''}" data-pick-mode="relevant">Relevantes</button>
-            <button type="button" class="pick-mode-tab${this.pickSortMode === 'az' ? ' active' : ''}" data-pick-mode="az">A–Z</button>
-            <button type="button" class="pick-mode-tab${this.pickSortMode === '5d' ? ' active' : ''}" data-pick-mode="5d">5D</button>
+          <div class="pick-mode-tabs" role="tablist">
+            <button type="button" class="pick-mode-tab${this.pickSortMode === 'relevant' ? ' active' : ''}" data-pick-mode="relevant">${this.escAttr(t('pick.tabRelevant'))}</button>
+            <button type="button" class="pick-mode-tab${this.pickSortMode === 'az' ? ' active' : ''}" data-pick-mode="az">${this.escAttr(t('pick.tabAz'))}</button>
+            <button type="button" class="pick-mode-tab${this.pickSortMode === '5d' ? ' active' : ''}" data-pick-mode="5d">${this.escAttr(t('pick.tab5d'))}</button>
           </div>
           ${this.pickSortMode === '5d' ? `
             <div class="pick-dim-strip">
               ${PICK_DIMENSIONS.map((d) => `
-                <button type="button" class="pick-chip${this.pickDimFilter === d.id ? ' active' : ''}" data-pick-dim="${d.id}">${d.label}</button>
+                <button type="button" class="pick-chip${this.pickDimFilter === d.id ? ' active' : ''}" data-pick-dim="${d.id}">${this.escAttr(d.id === 'all' ? t('entry.all') : t(`dim.${d.id}`))}</button>
               `).join('')}
             </div>
           ` : ''}
         ` : `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span style="font-size:0.69rem;font-weight:700;color:var(--md-text-secondary);">Top 40 del lote (${catalog.totalUfs} UF)</span>
-            ${focalTerms.length > 0 ? '<button type="button" class="g1-link-btn" id="btn-pick-back-focal">← Solo esta foto</button>' : ''}
+            <span style="font-size:0.69rem;font-weight:700;color:var(--md-text-secondary);">${this.escAttr(t('pick.top40Batch', { count: catalog.totalUfs }))}</span>
+            ${focalTerms.length > 0 ? `<button type="button" class="g1-link-btn" id="btn-pick-back-focal">${this.escAttr(t('pick.backFocal'))}</button>` : ''}
           </div>
         `}
-        <input type="search" id="pick-filter-input" class="pick-filter-input" placeholder="Filtrar palabras…" value="${this.escAttr(this.pickFilterQuery)}" autocomplete="off" />
+        <input type="search" id="pick-filter-input" class="pick-filter-input" placeholder="${this.escAttr(t('pick.filterPlaceholder'))}" value="${this.escAttr(this.pickFilterQuery)}" autocomplete="off" />
       </div>
       ${activeSelected.length > 0 ? `
         <div class="pick-active-strip" id="pick-active-strip">
-          ${activeSelected.map((t) => `
-            <button type="button" class="pick-chip active" data-pick-toggle="${this.escAttr(t)}">${this.escAttr(t)} ×</button>
+          ${activeSelected.map((termKey) => `
+            <button type="button" class="pick-chip active" data-pick-toggle="${this.escAttr(termKey)}">${this.escAttr(translateCanonicalTag(termKey, lang))} ×</button>
           `).join('')}
         </div>
       ` : ''}
       <div class="pick-terms-scroll" id="pick-terms-scroll"></div>
       <div class="pick-footer-actions">
         <button type="button" class="pick-foot-btn is-atlas" id="btn-pick-open-atlas">
-          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver en Atlas</span></span>
+          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>${this.escAttr(t('pick.viewAtlas'))}</span></span>
         </button>
         ${colSuggestion ? `
           <button type="button" class="pick-foot-btn is-collect${colSuggestion.mode === 'upgrade_hint' ? ' is-pe-hint' : ''}" id="btn-pick-collect">
@@ -3944,11 +3941,12 @@ export class ModalManager {
         selectedTerms: this.state.selectedTerms,
         popularLimit: 40,
         expanded: this.pickShowAllPopular,
-        totalUfs: catalog.totalUfs
+        totalUfs: catalog.totalUfs,
+        labelResolver: (x) => translateCanonicalTag(x, lang)
       });
       scrollEl.innerHTML = '';
       if (res.visible.length === 0) {
-        scrollEl.innerHTML = `<div class="pick-empty-msg">Sin palabras para este filtro.</div>`;
+        scrollEl.innerHTML = `<div class="pick-empty-msg">${this.escAttr(t('pick.empty'))}</div>`;
         return;
       }
       const frag = document.createDocumentFragment();
@@ -3958,7 +3956,7 @@ export class ModalManager {
         row.type = 'button';
         row.className = `pick-term-row${isActive ? ' active' : ''}`;
         row.innerHTML = `
-          <span class="pick-term-label">${this.escAttr(term)}</span>
+          <span class="pick-term-label">${this.escAttr(translateCanonicalTag(term, lang))}</span>
           <span class="pick-term-count">${isActive ? '✓' : count}</span>
         `;
         row.addEventListener('click', (ev) => {
@@ -3971,7 +3969,7 @@ export class ModalManager {
         const batchBtn = document.createElement('button');
         batchBtn.type = 'button';
         batchBtn.className = 'pick-more-btn';
-        batchBtn.textContent = `Ver Top 40 del lote (${catalog.totalUfs} UF)`;
+        batchBtn.textContent = t('pick.seeTop40', { count: catalog.totalUfs });
         batchBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           this.pickScope = 'batch';
@@ -3984,7 +3982,7 @@ export class ModalManager {
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'pick-more-btn';
-        moreBtn.textContent = `Ver todas (${res.totalMatching})`;
+        moreBtn.textContent = t('pick.seeAll', { count: res.totalMatching });
         moreBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           this.pickShowAllPopular = true;
@@ -4650,31 +4648,31 @@ export class ModalManager {
       <div class="float-box theme-cyan is-expanded theme-card">
         <div class="float-box-head" style="padding:10px 14px;">
           <span class="md-head-dot"></span>
-          <span class="float-box-label" style="font-weight:700;">${this.escAttr(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 46 }))}</span>
+          <span class="float-box-label" style="font-weight:700;">${this.escAttr(formatDisplayTitle(item, { fallback: t('card6d.defaultTitle'), maxLen: 46 }))}</span>
         </div>
         <div class="float-box-body" style="flex-direction:row;gap:6px;padding:8px 12px;">
           <button type="button" class="sub-fn-btn ${saved ? 'tonal-md' : 'primary-md'}" id="btn-save-cp" style="flex:1;justify-content:center;">
-            ${saved ? '★ Guardada' : '☆ Guardar'}
+            ${saved ? `★ ${this.escAttr(t('card6d.saved'))}` : `☆ ${this.escAttr(t('card6d.save'))}`}
           </button>
           <button type="button" class="sub-fn-btn" id="btn-share-idu" style="width:auto;padding:9px 14px;justify-content:center;">
-            Compartir
+            ${this.escAttr(t('card6d.share'))}
           </button>
-          ${this.adAccessPoints.card6d ? `<button type="button" class="sub-fn-btn" id="btn-open-ad-6d" style="width:auto;padding:9px 12px;justify-content:center;">Más datos</button>` : ''}
+          ${this.adAccessPoints.card6d ? `<button type="button" class="sub-fn-btn" id="btn-open-ad-6d" style="width:auto;padding:9px 12px;justify-content:center;">${this.escAttr(t('card6d.moreData'))}</button>` : ''}
         </div>
       </div>
 
       <div class="dim-card-pdf social">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('social', { size: 20, circular: true })}<span>1. Qué muestra (Social)</span></div>
+          <div class="dim-title-group">${renderDimIcon('social', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim1'))}</span></div>
           <span class="dim-score-badge">${Number(dims.social ?? 0).toFixed(2)}</span>
         </div>
-        <div class="dim-tags-text dim-tags-two-lines">${cardData.socialTerms.join(', ') || 'Sin etiquetas descriptivas'}</div>
-        <div class="dim-tags-subnote dim-note-single-line">${cardData.totalTagsCount} palabras detectadas${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}</div>
+        <div class="dim-tags-text dim-tags-two-lines">${cardData.socialTerms.join(', ') || this.escAttr(t('card6d.noTags'))}</div>
+        <div class="dim-tags-subnote dim-note-single-line">${this.escAttr(t('card6d.tagsDetected', { count: cardData.totalTagsCount }))}${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}</div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('tecnica', { size: 20, circular: true })}<span>2. Calidad (Técnica)</span></div>
+          <div class="dim-title-group">${renderDimIcon('tecnica', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim2'))}</span></div>
           <span class="dim-score-badge">${Number(dims.tecnica ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-desc-pdf">
@@ -4683,13 +4681,13 @@ export class ModalManager {
             const dimLine = tb ? formatImageDimensionsLine(tb) : `${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'}`;
             return `<span style="display:inline-block;background:${q.color};color:#FFFFFF;font-weight:700;font-size:0.68rem;padding:1px 7px;border-radius:999px;margin-right:5px;">${q.tier}</span><strong>${dimLine}</strong>${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}`;
           })()}
-          ${tb ? `<br/>Nitidez <strong>${tb.nitidez}%</strong> · Rango <strong>${tb.rangoDinamico}%</strong> · Res <strong>${tb.resolucion}%</strong> · Limpieza <strong>${tb.limpieza}%</strong>` : ''}
+          ${tb ? `<br/>${this.escAttr(t('card6d.sharpness'))} <strong>${tb.nitidez}%</strong> · ${this.escAttr(t('card6d.dynamicRange'))} <strong>${tb.rangoDinamico}%</strong> · ${this.escAttr(t('card6d.resolution'))} <strong>${tb.resolucion}%</strong> · ${this.escAttr(t('card6d.cleanliness'))} <strong>${tb.limpieza}%</strong>` : ''}
         </div>
       </div>
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('artistica', { size: 20, circular: true })}<span>3. Estilo (Artística)</span></div>
+          <div class="dim-title-group">${renderDimIcon('artistica', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim3'))}</span></div>
           <span class="dim-score-badge">${Number(dims.artistica ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.artisticTerms.join(', ')}</div>
@@ -4697,7 +4695,7 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('comercial', { size: 20, circular: true })}<span>4. Uso posible (Comercial)</span></div>
+          <div class="dim-title-group">${renderDimIcon('comercial', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim4'))}</span></div>
           <span class="dim-score-badge">${Number(dims.comercial ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.industries.join(' · ')}</div>
@@ -4705,38 +4703,38 @@ export class ModalManager {
 
       <div class="dim-card-pdf standard">
         <div class="dim-head-pdf">
-          <div class="dim-title-group">${renderDimIcon('cultural', { size: 20, circular: true })}<span>5. Zona aproximada (Cultural)</span></div>
+          <div class="dim-title-group">${renderDimIcon('cultural', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim5'))}</span></div>
           <span class="dim-score-badge">${Number(dims.cultural ?? 0).toFixed(2)}</span>
         </div>
         <div class="dim-tags-text dim-tags-two-lines">${cardData.culturalLine}</div>
-        <div class="dim-tags-subnote dim-note-single-line">Tu dirección exacta nunca se comparte.</div>
+        <div class="dim-tags-subnote dim-note-single-line">${this.escAttr(t('card6d.geoPrivacy'))}</div>
       </div>
 
       ${opondVal > 0.50 ? `
         <div class="dim-card-pdf control">
           <div class="dim-head-pdf">
-            <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>6. Alerta de moderación (OPOND)</span></div>
+            <div class="dim-title-group">${renderDimIcon('opond', { size: 20, circular: true })}<span>${this.escAttr(t('card6d.dim6'))}</span></div>
             <span class="dim-score-badge">OPOND: ${opondVal.toFixed(2)}</span>
           </div>
-          <div class="dim-tags-subnote dim-note-single-line">Contenido con restricción ética o privacidad reforzada.</div>
+          <div class="dim-tags-subnote dim-note-single-line">${this.escAttr(t('card6d.opondRestricted'))}</div>
         </div>
       ` : (opondVal > 0.25 ? `
         <div style="font-size:0.70rem;background:#FEF7E0;color:#78350F;border:1px solid #EA8600;border-radius:10px;padding:5px 9px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-          <span>${this.ic('alert', { size: 13 })}</span><span>Revisión preventiva · Señal moderada (OPOND: ${opondVal.toFixed(2)})</span>
+          <span>${this.ic('alert', { size: 13 })}</span><span>${this.escAttr(t('card6d.opondModerate', { val: opondVal.toFixed(2) }))}</span>
         </div>
       ` : `
         <div style="font-size:0.70rem;background:#E6F4EA;color:#0D652D;border:1px solid #137333;border-radius:10px;padding:5px 9px;font-weight:700;display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-          <span>${this.ic('shield', { size: 13 })}</span><span>Foto verificada · Sin alertas de seguridad</span>
+          <span>${this.ic('shield', { size: 13 })}</span><span>${this.escAttr(t('card6d.opondSafe'))}</span>
         </div>
       `)}
 
       <div class="metrics-row-pdf" style="grid-template-columns:repeat(2,minmax(0,1fr));">
-        <div class="metric-box-pdf">Puntuación: <strong>${Number(item.omega ?? 0).toFixed(2)}</strong></div>
-        <div class="metric-box-pdf">Valor base (100%): <strong>$${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</strong></div>
+        <div class="metric-box-pdf">${this.escAttr(t('card6d.score'))}: <strong>${Number(item.omega ?? 0).toFixed(2)}</strong></div>
+        <div class="metric-box-pdf">${this.escAttr(t('card6d.baseValue'))}: <strong>$${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</strong></div>
       </div>
 
       <details class="jp-tech-details" style="margin-bottom:6px;">
-        <summary>Ver detalle técnico y legal (IDU · 6D · Ω · Kc)</summary>
+        <summary>${this.escAttr(t('card6d.techSummary'))}</summary>
         <div class="jp-tech-details-body">
           <div><strong>IDU:</strong> <code>${this.escAttr(item.id)}</code> · <strong>Origen zona:</strong> ${this.escAttr(geoSourceLabel)} (<code>geoExact: null</code>)</div>
           <div><strong>Ω (UVF):</strong> ${Number(item.omega ?? 0).toFixed(2)} · <strong>Clúster Kc:</strong> ${item.clusterKc ?? 1} · <strong>JPK:</strong> ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)} · <strong>VF:</strong> $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
@@ -4747,17 +4745,17 @@ export class ModalManager {
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
         <button type="button" class="vault-mini-btn secondary" id="btn-6d-learn-eco" style="flex:1;justify-content:center;font-size:0.68rem;">
-          <span class="jp-btn-ic">${this.ic('book', { size: 12 })}<span>¿Cómo se calcula? Conoce más</span></span>
+          <span class="jp-btn-ic">${this.ic('book', { size: 12 })}<span>${this.escAttr(t('card6d.learnEco'))}</span></span>
         </button>
         <button type="button" class="vault-mini-btn secondary" id="btn-6d-open-eq" style="flex:1;justify-content:center;font-size:0.68rem;">
-          <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simular en Ecualizador</span></span>
+          <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>${this.escAttr(t('card6d.openEq'))}</span></span>
         </button>
       </div>
 
       ${reservingCollection ? `
         <div style="background:#EEF4FF;border:1px solid #0B57D0;border-radius:12px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;color:#041E49;">
           <span><strong>Reservada en ${reservingCollection.kind} (${this.escAttr(reservingCollection.id)}):</strong> disponible en conjunto (${this.escAttr(COLLECTION_LICENSE_LABELS[reservingCollection.licenseType] || reservingCollection.licenseType)} · <strong>$${Number(reservingCollection.currentPriceUsd || 0).toFixed(2)} USD</strong> por ${reservingCollection.iduIds?.length || 0} UF).</span>
-          <button type="button" class="vault-mini-btn" id="btn-6d-open-col">Ver conjunto</button>
+          <button type="button" class="vault-mini-btn" id="btn-6d-open-col">${this.escAttr(t('card6d.viewCollection'))}</button>
         </div>
       ` : ''}
 
@@ -4774,7 +4772,7 @@ export class ModalManager {
           </div>` : '';
         if (reservingCollection) return privacyCard;
         if (!isAvailable || !elig.eligible) {
-          return `${privacyCard}<div class="jp-status-blocked">${!isAvailable ? 'UF no disponible (&amp; bloqueado · Privada)' : this.escAttr(elig.badgeLabel)}</div>`;
+          return `${privacyCard}<div class="jp-status-blocked">${!isAvailable ? this.escAttr(t('card6d.unavailable')) : this.escAttr(elig.badgeLabel)}</div>`;
         }
         const vfVal = Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0);
         const exclLocked = Boolean(item.exclusiveLocked || item.hasPriorNonExclusiveSale || item.exclusiveSold || lic.total?.available === false);
@@ -4787,7 +4785,7 @@ export class ModalManager {
         ${privacyCard}
         <div style="font-size:0.70rem;background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:var(--md-text-primary);">
           <span style="display:inline-block;background:${qTier.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${qTier.tier}</span>
-          <strong>Uso sugerido:</strong> ${this.escAttr(qTier.usage)}.
+          <strong>${this.escAttr(t('card6d.suggestedUse'))}:</strong> ${this.escAttr(qTier.usage)}.
         </div>
         ${warnMeta ? `
         <div style="font-size:0.70rem;background:${warnMeta.bannerBg};border:1px solid ${warnMeta.bannerBorder};border-radius:10px;padding:6px 8px;margin-bottom:6px;line-height:1.38;color:${warnMeta.bannerText};display:flex;align-items:flex-start;gap:6px;">
@@ -4797,12 +4795,12 @@ export class ModalManager {
         <div class="lic-row-pdf">
           ${!exclLocked ? `
           <button type="button" class="lic-btn-pdf" data-type="total" data-price="${totalPrice}">
-            <span class="lic-type-pdf">Licencia comercial exclusiva</span>
+            <span class="lic-type-pdf">${this.escAttr(t('card6d.licTotal'))}</span>
             <span class="lic-price-pdf">$${totalPrice.toFixed(2)}</span>
           </button>
           ` : ''}
           <button type="button" class="lic-btn-pdf" data-type="parcial" data-price="${parcialPrice}">
-            <span class="lic-type-pdf">Licencia comercial compartida</span>
+            <span class="lic-type-pdf">${this.escAttr(t('card6d.licPartial'))}</span>
             <span class="lic-price-pdf">$${parcialPrice.toFixed(2)}</span>
           </button>
           <button type="button" class="lic-btn-pdf" data-type="contemplativa" data-price="${contempPrice}">
@@ -5028,53 +5026,53 @@ export class ModalManager {
     card.style.maxHeight = 'calc(100vh - 148px)';
     card.style.overflowY = 'auto';
     card.innerHTML = `
-      <div class="auth-badge">Mercado, eventos y ayuda (${this.userProfile})</div>
-      <div class="auth-title" style="font-size:0.95rem;">¿Qué quieres hacer?</div>
+      <div class="auth-badge">${this.escAttr(t('bottom.badge', { profile: this.userProfile }))}</div>
+      <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(t('bottom.title'))}</div>
       <div style="display:flex;flex-direction:column;gap:7px;">
         <button type="button" class="sub-fn-btn" id="bm-open-commercial">
-          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>Saldo y mercado</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('market', 0)}<span>${this.escAttr(t('bottom.balanceMarket'))}</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-events">
-          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${canAdminBillboard ? 'Concursos, eventos y valla' : 'Concursos y eventos'}</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('target', 1)}<span>${this.escAttr(canAdminBillboard ? t('bottom.eventsAndBillboard') : t('bottom.eventsOnly'))}</span></span>
           <span>${canManageContests ? '›' : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>PE</span></span>`}</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-guide">
-          <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>Guía y ayuda</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('book', 5)}<span>${this.escAttr(t('bottom.guideHelp'))}</span></span>
           <span>›</span>
         </button>
         <button type="button" class="sub-fn-btn" id="bm-open-about">
-          <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>Sobre JoubiPick</span></span>
+          <span class="menu-flat-label">${this.renderFlatIcon('info', 0)}<span>${this.escAttr(t('bottom.about'))}</span></span>
           <span>›</span>
         </button>
         ${canAccessMasterCounter() ? `
           <button type="button" class="sub-fn-btn tonal-md" id="bm-open-governance">
-            <span class="menu-flat-label">${this.renderFlatIcon('sliders', 4)}<span>Contador Maestro y Solicitudes AD (${getGovernanceRole()})</span></span>
+            <span class="menu-flat-label">${this.renderFlatIcon('sliders', 4)}<span>${this.escAttr(t('bottom.masterCounter', { role: getGovernanceRole() }))}</span></span>
             <span>›</span>
           </button>
         ` : ''}
       </div>
       ${this.userProfile === 'PI' ? `
         <button type="button" class="sub-fn-btn tonal-md" id="bm-upgrade-pe" style="margin-top:7px;justify-content:center;font-size:0.73rem;">
-          <span class="jp-btn-ic">${this.ic('spark', { size: 13 })}<span>Verificar perfil a PE (retiros y concursos)</span></span>
+          <span class="jp-btn-ic">${this.ic('spark', { size: 13 })}<span>${this.escAttr(t('bottom.verifyPe'))}</span></span>
         </button>
       ` : ''}
       <details id="bm-legend-details" style="margin-top:6px;padding:6px 9px;background:var(--md-surface-2);border-radius:10px;font-size:0.68rem;line-height:1.45;color:var(--md-text-secondary);">
         <summary style="list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:700;color:var(--md-text-primary);user-select:none;">
-          <span>Leyenda de marcos en el mosaico</span>
+          <span>${this.escAttr(t('bottom.legendTitle'))}</span>
           <span style="display:inline-flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--md-text-secondary);">
             <span style="color:#0B57D0;">●</span><span style="color:#F5B400;">●</span><span style="color:#D93025;">●</span><span style="color:#7C3AED;">●</span><span style="color:#137333;">●</span><span style="color:#007B83;">●</span>
             <span>▾</span>
           </span>
         </summary>
         <div style="display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline);">
-          <span><strong style="color:#0B57D0;">■</strong> Foco central</span>
-          <span><strong style="color:#F5B400;">■</strong> Cámara en vivo + GPS</span>
-          <span><strong style="color:#D93025;">■</strong> GPS propio (EXIF)</span>
-          <span><strong style="color:#7C3AED;">■</strong> Evento / Misión</span>
-          <span><strong style="color:#137333;">■</strong> Alta valoración IA (HD/HD+)</span>
-          <span><strong style="color:#007B83;">■</strong> Conjunto ráfaga</span>
-          <span><strong style="color:#0B57D0;">CP</strong> / <strong style="color:#007B83;">CC</strong> En colección</span>
+          <span><strong style="color:#0B57D0;">■</strong> ${this.escAttr(t('bottom.legendCenter'))}</span>
+          <span><strong style="color:#F5B400;">■</strong> ${this.escAttr(t('bottom.legendLive'))}</span>
+          <span><strong style="color:#D93025;">■</strong> ${this.escAttr(t('bottom.legendExif'))}</span>
+          <span><strong style="color:#7C3AED;">■</strong> ${this.escAttr(t('bottom.legendEvent'))}</span>
+          <span><strong style="color:#137333;">■</strong> ${this.escAttr(t('bottom.legendAi'))}</span>
+          <span><strong style="color:#007B83;">■</strong> ${this.escAttr(t('bottom.legendBurst'))}</span>
+          <span><strong style="color:#0B57D0;">CP</strong> / <strong style="color:#007B83;">CC</strong> ${this.escAttr(t('bottom.legendCol'))}</span>
         </div>
       </details>
     `;
@@ -5444,19 +5442,19 @@ export class ModalManager {
     const upd = this.state.appUpdateState || null;
     const latestVersion = upd?.latestVersion || '';
     const apkUrl = upd?.apkUrl || 'https://joubipick.pages.dev/apk';
-    const guide = getUpdateInstructionsForPlatform(platform, { latestVersion, apkUrl });
+    const guide = getUpdateInstructionsForPlatform(platform, { latestVersion, apkUrl, lang: getLang() });
     const curVer = isNative ? `APK ${CURRENT_APK_VERSION_NAME}` : CURRENT_PWA_VERSION;
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">Actualizaciones · ${this.escAttr(curVer)}</div>
+        <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">${this.escAttr(t('update.badge', { ver: curVer }))}</div>
         <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(guide.title)}</div>
-        ${upd?.notes ? `<div style="font-size:0.73rem;color:var(--md-text-primary);background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:7px 9px;line-height:1.4;"><strong>Qué mejora:</strong> ${this.escAttr(upd.notes)}</div>` : ''}
+        ${upd?.notes ? `<div style="font-size:0.73rem;color:var(--md-text-primary);background:#F8F9FA;border:1px solid #DADCE0;border-radius:10px;padding:7px 9px;line-height:1.4;"><strong>${this.escAttr(t('update.whatsNew'))}:</strong> ${this.escAttr(upd.notes)}</div>` : ''}
 
         <div class="jp-section">
-          <div class="jp-section-title">Cómo actualizar en tu dispositivo</div>
+          <div class="jp-section-title">${this.escAttr(t('update.howTo'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
             ${guide.steps.map((step, i) => `<div><strong>${i + 1}.</strong> ${this.escAttr(step)}</div>`).join('')}
           </div>
@@ -5467,8 +5465,8 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-          <button type="button" class="sub-fn-btn primary-md" id="upd-guide-action-btn" style="flex:1;justify-content:center;">${this.escAttr(upd?.updateAvailable ? guide.actionLabel : 'Buscar mejoras ahora')}</button>
-          <button type="button" class="sub-fn-btn" id="upd-guide-close-btn" style="flex:1;justify-content:center;">Cerrar</button>
+          <button type="button" class="sub-fn-btn primary-md" id="upd-guide-action-btn" style="flex:1;justify-content:center;">${this.escAttr(upd?.updateAvailable ? guide.actionLabel : t('update.checkNow'))}</button>
+          <button type="button" class="sub-fn-btn" id="upd-guide-close-btn" style="flex:1;justify-content:center;">${this.escAttr(t('update.close'))}</button>
         </div>
       </div>
     `;

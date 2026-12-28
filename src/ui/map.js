@@ -1,4 +1,5 @@
 import { renderInlineIcon } from './icons.js';
+import { t } from '../i18n/index.js';
 import {
   ATLAS_KNOWN_HUBS,
   normalizeAtlasText,
@@ -198,6 +199,25 @@ export class MapExplorer {
     this.buildDom();
   }
 
+  applyI18n() {
+    if (this.searchInput) this.searchInput.setAttribute('placeholder', t('atlas.searchPlaceholder'));
+    if (this.clearInputBtn) this.clearInputBtn.setAttribute('aria-label', t('atlas.clearSearch'));
+    if (this.fitAllBtn) {
+      this.fitAllBtn.setAttribute('title', t('atlas.fitAllTitle'));
+      this.fitAllBtn.setAttribute('aria-label', t('atlas.fitAllTitle'));
+    }
+    if (this.locateBtn) {
+      this.locateBtn.setAttribute('title', t('atlas.locateTitle'));
+      this.locateBtn.setAttribute('aria-label', t('atlas.locateTitle'));
+    }
+    if (this.backBtn) this.backBtn.textContent = t('atlas.backToMosaic');
+    if (this.mode !== 'atlas' && this.applyBtn) this.applyBtn.textContent = t('atlas.viewMosaic');
+    if (this.mode === 'atlas') {
+      if (typeof this.renderAtlasFilters === 'function') this.renderAtlasFilters();
+      if (typeof this.renderChips === 'function') this.renderChips();
+    }
+  }
+
   buildDom() {
     this.layerEl.innerHTML = `
       <div class="map-canvas-host" id="jp-map-host"></div>
@@ -206,8 +226,8 @@ export class MapExplorer {
       <div class="map-top-panel">
         <div class="map-search-box">
           ${renderInlineIcon('search', { size: 16, color: '#5F6368' })}
-          <input id="jp-map-search" class="map-search-input" type="text" placeholder="Escribe sitio, calle, ciudad o país…" autocomplete="off" />
-          <button type="button" id="jp-map-clear-input" class="map-clear-btn" aria-label="Limpiar búsqueda" style="display:none;">
+          <input id="jp-map-search" class="map-search-input" type="text" placeholder="${t('atlas.searchPlaceholder')}" autocomplete="off" />
+          <button type="button" id="jp-map-clear-input" class="map-clear-btn" aria-label="${t('atlas.clearSearch')}" style="display:none;">
             ${renderInlineIcon('close', { size: 13, color: '#5F6368' })}
           </button>
         </div>
@@ -218,18 +238,18 @@ export class MapExplorer {
 
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
-      <button type="button" class="map-locate-btn map-fitall-btn" id="jp-map-fit-all" title="Ver todas las UF del mosaico en el mapa" aria-label="Ver todas las UF del mosaico en el mapa">
+      <button type="button" class="map-locate-btn map-fitall-btn" id="jp-map-fit-all" title="${t('atlas.fitAllTitle')}" aria-label="${t('atlas.fitAllTitle')}">
         ${renderInlineIcon('globe', { size: 17, color: 'currentColor' })}
       </button>
-      <button type="button" class="map-locate-btn" id="jp-map-locate" title="Ir a mi ubicación real" aria-label="Ir a mi ubicación real">
+      <button type="button" class="map-locate-btn" id="jp-map-locate" title="${t('atlas.locateTitle')}" aria-label="${t('atlas.locateTitle')}">
         ${renderInlineIcon('target', { size: 18, color: 'currentColor' })}
       </button>
 
       <div class="map-bottom-panel" id="jp-map-bottom">
-        <div class="map-hint" id="jp-map-hint">Cargando mapa vectorial…</div>
+        <div class="map-hint" id="jp-map-hint">${t('atlas.loading')}</div>
         <div class="map-bottom-actions">
-          <button type="button" class="sub-fn-btn" id="jp-map-back" style="width:auto;padding:10px 16px;">Volver al mosaico</button>
-          <button type="button" class="sub-fn-btn primary-md" id="jp-map-apply" style="flex:1;">Ver mosaico</button>
+          <button type="button" class="sub-fn-btn" id="jp-map-back" style="width:auto;padding:10px 16px;">${t('atlas.backToMosaic')}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="jp-map-apply" style="flex:1;">${t('atlas.viewMosaic')}</button>
         </div>
       </div>
     `;
@@ -898,17 +918,17 @@ export class MapExplorer {
     }
     const part = this.lastAtlasPartition;
     const filters = [
-      { id: 'all', icon: 'globe', label: `Todo (${part.mapped.length})` }
+      { id: 'all', icon: 'globe', label: t('atlas.filterAll', { count: part.mapped.length }) }
     ];
     if (this.searchActive && this.matchedItemIds && this.matchedItemIds.size > 0) {
       const matchedMappedCount = part.mapped.filter((e) => this.matchedItemIds.has(e.item?.id)).length;
       filters.push({ id: 'matched', icon: 'search', label: `Coincidencias (${matchedMappedCount})` });
     }
     filters.push(
-      { id: 'own', icon: 'camera', label: `Mías (${part.ownCount})` },
+      { id: 'own', icon: 'camera', label: t('atlas.filterOwn', { count: part.ownCount }) },
       { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount})` },
-      { id: 'cc', icon: 'layers', label: `Colecciones (${this.atlasCollections.length})` },
-      { id: 'events', icon: 'trophy', label: `Eventos (${this.atlasEvents.length})` }
+      { id: 'cc', icon: 'layers', label: t('atlas.filterCols', { count: this.atlasCollections.length }) },
+      { id: 'events', icon: 'trophy', label: t('atlas.filterEvents', { count: this.atlasEvents.length }) }
     );
     if (part.unlocatedCount > 0) {
       filters.push({ id: 'unlocated', icon: 'image', label: `Sin mapa (${part.unlocatedCount})` });
@@ -1361,7 +1381,7 @@ export class MapExplorer {
       this.applyBtn.textContent =
         this.userProfile === 'PE' || this.userProfile === 'PP'
           ? `+ Instalar evento (${this.userProfile})`
-          : (hasFocusedOnMap && !this._piCenteredFocus ? 'Centrar foco' : 'Ver todo el planeta');
+          : (hasFocusedOnMap && !this._piCenteredFocus ? t('atlas.centerFocus') : t('atlas.viewWorld'));
       return;
     }
 

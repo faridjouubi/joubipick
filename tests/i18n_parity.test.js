@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   normalizeLangCode,
   getDictionaryKeys,
   getRawDictionary,
+  getSpeechLocale,
   t,
   setLang,
   formatNumber
 } from '../src/i18n/index.js';
 import { translateCanonicalTag } from '../src/i18n/tagGlossary.js';
 import { expandMultilingualSearchTokens } from '../src/domain/filters.js';
+import { filterAndSortPickTerms } from '../src/domain/pickEngine.js';
+import { getUpdateInstructionsForPlatform } from '../src/domain/appUpdatePolicy.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -71,4 +75,51 @@ test('i18n: glosario offline converge PT/EN/ES al índice canónico', () => {
   assert.equal(translateCanonicalTag('playa', 'pt'), 'praia');
   assert.equal(translateCanonicalTag('playa', 'en'), 'beach');
   assert.equal(translateCanonicalTag('playa', 'es'), 'playa');
+});
+
+test('i18n Paquete A: getSpeechLocale, atributos data-i18n* de index.html, pick labelResolver y updates multilingües', () => {
+  assert.equal(getSpeechLocale('es'), 'es-ES');
+  assert.equal(getSpeechLocale('en'), 'en-US');
+  assert.equal(getSpeechLocale('pt'), 'pt-BR');
+
+  const html = fs.readFileSync('index.html', 'utf8');
+  const attrRegex = /data-i18n(?:-(?:aria|title|placeholder))?="([^"]+)"/g;
+  const htmlKeys = new Set();
+  let match;
+  while ((match = attrRegex.exec(html)) !== null) {
+    htmlKeys.add(match[1]);
+  }
+  assert.ok(htmlKeys.size >= 25, `index.html debe declarar atributos data-i18n* (encontrados: ${htmlKeys.size})`);
+  const esDict = getRawDictionary('es');
+  const enDict = getRawDictionary('en');
+  const ptDict = getRawDictionary('pt');
+  for (const key of htmlKeys) {
+    assert.ok(Object.prototype.hasOwnProperty.call(esDict, key), `falta clave de index.html en es.js: ${key}`);
+    assert.ok(Object.prototype.hasOwnProperty.call(enDict, key), `falta clave de index.html en en.js: ${key}`);
+    assert.ok(Object.prototype.hasOwnProperty.call(ptDict, key), `falta clave de index.html en pt.js: ${key}`);
+  }
+
+  const pickEntries = [
+    { term: 'playa', count: 5, dims: ['social'] },
+    { term: 'perro', count: 3, dims: ['social'] }
+  ];
+  const enRes = filterAndSortPickTerms(pickEntries, {
+    mode: 'az',
+    filterText: 'beach',
+    labelResolver: (x) => translateCanonicalTag(x, 'en')
+  });
+  assert.equal(enRes.visible.length, 1);
+  assert.equal(enRes.visible[0].term, 'playa');
+
+  const ptRes = filterAndSortPickTerms(pickEntries, {
+    mode: 'az',
+    filterText: 'cachorro',
+    labelResolver: (x) => translateCanonicalTag(x, 'pt')
+  });
+  assert.equal(ptRes.visible.length, 1);
+  assert.equal(ptRes.visible[0].term, 'perro');
+
+  assert.equal(getUpdateInstructionsForPlatform('android_apk', { lang: 'en' }).actionLabel, 'Download update');
+  assert.equal(getUpdateInstructionsForPlatform('android_apk', { lang: 'pt' }).actionLabel, 'Baixar melhoria');
+  assert.equal(getUpdateInstructionsForPlatform('android_apk').actionLabel, 'Descargar mejora');
 });

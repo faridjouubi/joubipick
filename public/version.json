@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v57",
-  "apkVersionCode": 22,
-  "apkVersionName": "1.21",
+  "pwaVersion": "v58",
+  "apkVersionCode": 23,
+  "apkVersionName": "1.22",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Cimiento trilingüe ES/EN/PT, Diccionario Canónico (CP Colección Personal / CC Colección Colectiva), hardening CSP y Centro de Analítica v1 (Panel de Usuario + Centro de Datos CIP exclusivo OWNER/ADMIN con corte diario inmutable $0 y geoExact: null).",
+  "notes": "i18n Paquete A (Español / English / Português): carcasa principal, menú, Mi Cuenta, Entrada (voz localizada), pick con filtrado multilingüe en vivo, Atlas, Compartir, Ficha 6D y guía de actualizaciones.",
   "releasedAt": "2026-12-28"
 }

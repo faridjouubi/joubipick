@@ -6,9 +6,9 @@
  * - Nunca fuerza recargas automáticas ni interrumpe subidas de fotos en curso.
  */
 
-export const CURRENT_PWA_VERSION = 'v57';
-export const CURRENT_APK_VERSION_CODE = 22;
-export const CURRENT_APK_VERSION_NAME = '1.21';
+export const CURRENT_PWA_VERSION = 'v58';
+export const CURRENT_APK_VERSION_CODE = 23;
+export const CURRENT_APK_VERSION_NAME = '1.22';
 export const UPDATE_MANIFEST_PUBLIC_URL = 'https://joubipick.pages.dev/version.json';
 export const APK_PUBLIC_DOWNLOAD_URL = 'https://joubipick.pages.dev/apk';
 export const UPDATE_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -94,9 +94,98 @@ export function evaluateRemoteUpdate(
 
 export function getUpdateInstructionsForPlatform(
   platform,
-  { latestVersion = '', apkUrl = APK_PUBLIC_DOWNLOAD_URL } = {}
+  { latestVersion = '', apkUrl = APK_PUBLIC_DOWNLOAD_URL, lang = 'es' } = {}
 ) {
   const verSuffix = latestVersion ? ` (${latestVersion})` : '';
+  const safeLang = lang === 'en' || lang === 'pt' ? lang : 'es';
+  if (safeLang === 'en') {
+    if (platform === 'android_apk') {
+      return {
+        title: `Android update${verSuffix}`,
+        actionLabel: 'Download update',
+        steps: [
+          `Tap "Download update" to get the new version from ${apkUrl}.`,
+          'Open the downloaded file and select "Update" to install over the existing app.'
+        ],
+        reassurance: 'Do not uninstall the previous app so your local photos and account remain intact.'
+      };
+    }
+    if (platform === 'pwa_standalone') {
+      return {
+        title: `Update available${verSuffix}`,
+        actionLabel: 'Update now',
+        steps: [
+          'Tap "Update now" to apply the new version in one click.',
+          'If you still see the old version, close the installed app completely and reopen it.'
+        ],
+        reassurance: 'Your local photos, collections and account stay intact.'
+      };
+    }
+    if (platform === 'mobile_browser') {
+      return {
+        title: `Update available${verSuffix}`,
+        actionLabel: 'Update now',
+        steps: [
+          'Tap "Update now" to reload with the new version.',
+          'If your browser keeps the cached copy, pull down to refresh twice (wait 3 seconds).'
+        ],
+        reassurance: 'Your local photos, collections and account stay intact.'
+      };
+    }
+    return {
+      title: `Update available${verSuffix}`,
+      actionLabel: 'Update now',
+      steps: [
+        'Tap "Update now" to load the new version in one click.',
+        'You can also press Ctrl + Shift + R on your keyboard.'
+      ],
+      reassurance: 'Your local photos, collections and account stay intact.'
+    };
+  }
+  if (safeLang === 'pt') {
+    if (platform === 'android_apk') {
+      return {
+        title: `Atualização Android${verSuffix}`,
+        actionLabel: 'Baixar melhoria',
+        steps: [
+          `Toque em "Baixar melhoria" para baixar a nova versão em ${apkUrl}.`,
+          'Abra o arquivo baixado e selecione "Atualizar" para instalar por cima.'
+        ],
+        reassurance: 'Não desinstale o app anterior: assim suas fotos locais e sua conta permanecem intactas.'
+      };
+    }
+    if (platform === 'pwa_standalone') {
+      return {
+        title: `Melhoria disponível${verSuffix}`,
+        actionLabel: 'Atualizar agora',
+        steps: [
+          'Toque em "Atualizar agora" para aplicar a nova versão em um clique.',
+          'Se ainda vir a versão antiga, feche o app instalado por completo e abra novamente.'
+        ],
+        reassurance: 'Suas fotos locais, coleções e conta permanecem intactas.'
+      };
+    }
+    if (platform === 'mobile_browser') {
+      return {
+        title: `Melhoria disponível${verSuffix}`,
+        actionLabel: 'Atualizar agora',
+        steps: [
+          'Toque em "Atualizar agora" para recarregar com a nova versão.',
+          'Se o navegador mantiver a versão anterior, puxe para baixo para recarregar duas vezes (aguarde 3 segundos).'
+        ],
+        reassurance: 'Suas fotos locais, coleções e conta permanecem intactas.'
+      };
+    }
+    return {
+      title: `Melhoria disponível${verSuffix}`,
+      actionLabel: 'Atualizar agora',
+      steps: [
+        'Toque em "Atualizar agora" para carregar a nova versão em um clique.',
+        'Você também pode pressionar Ctrl + Shift + R no teclado.'
+      ],
+      reassurance: 'Suas fotos locais, coleções e conta permanecem intactas.'
+    };
+  }
   if (platform === 'android_apk') {
     return {
       title: `Actualización Android${verSuffix}`,

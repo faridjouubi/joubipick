@@ -137,3 +137,38 @@ export function getDictionaryKeys(lang) {
 export function getRawDictionary(lang) {
   return DICTIONARIES[normalizeLangCode(lang)] || DICTIONARIES.es;
 }
+
+/**
+ * Devuelve el locale BCP-47 adecuado para reconocimiento de voz (`SpeechRecognition`).
+ */
+export function getSpeechLocale(lang = null) {
+  const code = lang ? normalizeLangCode(lang) : _activeLang;
+  if (code === 'en') return 'en-US';
+  if (code === 'pt') return 'pt-BR';
+  return 'es-ES';
+}
+
+/**
+ * Aplica traducciones en caliente sobre los atributos declarativos `data-i18n*`.
+ */
+export function applyDomI18n(root = typeof document !== 'undefined' ? document : null) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  try {
+    root.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      if (key) el.textContent = t(key);
+    });
+    root.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-aria');
+      if (key) el.setAttribute('aria-label', t(key));
+    });
+    root.querySelectorAll('[data-i18n-title]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-title');
+      if (key) el.setAttribute('title', t(key));
+    });
+    root.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+      const key = el.getAttribute('data-i18n-placeholder');
+      if (key) el.setAttribute('placeholder', t(key));
+    });
+  } catch {}
+}
