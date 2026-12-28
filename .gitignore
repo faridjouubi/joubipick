@@ -30,3 +30,10 @@ data/galeria-joubipick/
 Thumbs.db
 .vscode/
 .idea/
+
+# Llaves de firma Android y secretos locales (NUNCA subir a GitHub)
+*.jks
+*.keystore
+*.p12
+*.pfx
+secrets/

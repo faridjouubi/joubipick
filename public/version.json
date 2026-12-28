@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v64",
-  "apkVersionCode": 29,
-  "apkVersionName": "1.28",
+  "pwaVersion": "v65",
+  "apkVersionCode": 30,
+  "apkVersionName": "1.29",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Fix respaldo Android 11+ (file not created -> fallback automático EXTERNAL/DATA), optimización −95 % escrituras KV en Worker a costo $0 y limpieza de títulos crudos JPEG_*.",
+  "notes": "Firma oficial persistente (PKCS12) para JoubiPick.apk: elimina conflictos de paquete y permite actualizar versiones futuras encima sin desinstalar.",
   "releasedAt": "2026-12-28"
 }
