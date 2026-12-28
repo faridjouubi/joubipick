@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   CURRENT_PWA_VERSION,
   CURRENT_APK_VERSION_CODE,
+  CURRENT_APK_VERSION_NAME,
   UPDATE_CHECK_COOLDOWN_MS,
   UPDATE_HOME_COOLDOWN_MS,
   parsePwaVersionNumber,
@@ -99,4 +101,20 @@ test('dismissUpdateVersion recuerda el descarte solo para la versión indicada',
   dismissUpdateVersion('pwa:v47', st);
   assert.equal(isUpdateVersionDismissed('pwa:v47', st), true);
   assert.equal(isUpdateVersionDismissed('pwa:v48', st), false);
+});
+
+test('paridad exacta de versiones entre appUpdatePolicy, version.json, sw.js y build.gradle', () => {
+  const versionJson = JSON.parse(fs.readFileSync(new URL('../public/version.json', import.meta.url), 'utf8'));
+  const swJs = fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const buildGradle = fs.readFileSync(new URL('../android/app/build.gradle', import.meta.url), 'utf8');
+
+  assert.equal(CURRENT_PWA_VERSION, versionJson.pwaVersion);
+  assert.equal(CURRENT_APK_VERSION_CODE, versionJson.apkVersionCode);
+  assert.equal(CURRENT_APK_VERSION_NAME, versionJson.apkVersionName);
+  assert.ok(swJs.includes(`CACHE_NAME = 'joubipick-${CURRENT_PWA_VERSION}'`));
+  assert.ok(buildGradle.includes(`versionCode ${CURRENT_APK_VERSION_CODE}`));
+  assert.ok(buildGradle.includes(`versionName "${CURRENT_APK_VERSION_NAME}"`));
+
+  assert.equal(evaluateRemoteUpdate(versionJson, { isNativeAndroid: false }).updateAvailable, false);
+  assert.equal(evaluateRemoteUpdate(versionJson, { isNativeAndroid: true }).updateAvailable, false);
 });
