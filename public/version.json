@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v49",
-  "apkVersionCode": 14,
-  "apkVersionName": "1.13",
+  "pwaVersion": "v50",
+  "apkVersionCode": 15,
+  "apkVersionName": "1.14",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Títulos limpios en mosaico y ficha IDU, y publicación global de concursos sin exigir GPS.",
+  "notes": "Pagos Fase 4 (Opción A desacoplada): recarga PP USDT/USDC (Polygon y BEP-20), escrow solo para premios en dinero y retiros.",
   "releasedAt": "2026-12-27"
 }

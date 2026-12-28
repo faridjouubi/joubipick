@@ -6,6 +6,8 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 
 import { IDU } from './domain/idu.js';
+import { paymentService } from './services/payments.js';
+import { computeMarginalProtocolCommission } from './services/collectionsEngine.js';
 import { snapshotFilesToMemory, runResilientBatch } from './domain/batchIngest.js';
 import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
 import {
@@ -2358,7 +2360,37 @@ const modals = new ModalManager({
   onLaunchSuggestedCollection: (sug) => launchCollectionSuggestion(sug),
   onSelectLicense: async (item, licenseType) => {
     if (!serverConnected) {
-      showToast('Enciende el servidor (npm run server) para cotizar y liquidar licencias reales');
+      const priceUsd = Number(item?.licenses?.[licenseType]?.priceUsd ?? item?.licenses?.[licenseType]?.priceJpk ?? 0);
+      if (!(priceUsd > 0)) {
+        showToast('Precio de licencia no disponible para esta UF');
+        return;
+      }
+      const authorNode = /^NODE-[a-f0-9]{14}$/i.test(item?.nodeId || '')
+        ? `NODE-${item.nodeId.slice(5).toLowerCase()}`
+        : '';
+      const authorNetUsd = Math.max(0, Math.round((priceUsd - computeMarginalProtocolCommission(priceUsd)) * 10000) / 10000);
+      const payouts = authorNode && authorNetUsd > 0
+        ? [{ nodeId: authorNode, amountUsd: authorNetUsd }]
+        : [];
+      const res = await paymentService.spendBalance({
+        amountUsd: priceUsd,
+        purpose: 'license_purchase',
+        referenceId: `${item.id}:${licenseType}`,
+        title: `${item.title || item.id} (${licenseType})`,
+        payouts
+      });
+      if (res?.success && res.receipt) {
+        modals.close();
+        showToast(
+          `Licencia ${licenseType} confirmada · $${Number(res.receipt.chargedAmountUsd).toFixed(2)} PP (${res.receipt.receiptId.slice(0, 12)})`
+        );
+      } else if (res?.error === 'insufficient_pp_balance') {
+        showToast(`Saldo PP insuficiente ($${Number(res.availableUsd || 0).toFixed(2)}). Recarga en Saldo y Pagos.`);
+        modals.commercialTab = 'topup';
+        modals.open('commercial');
+      } else {
+        showToast(res?.error || 'No se pudo liquidar la licencia');
+      }
       return;
     }
     const quote = await api.quoteLicense(item.id, licenseType);

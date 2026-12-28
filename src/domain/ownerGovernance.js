@@ -239,6 +239,23 @@ export function lockGovernanceSession() {
   _session = null;
 }
 
+export async function signGovernanceAction(actionPayload = {}) {
+  if (!_session || (_session.role !== GOVERNANCE_SESSION_ROLES.OWNER && _session.role !== GOVERNANCE_SESSION_ROLES.ADMIN)) {
+    return { ok: false, error: 'Se requiere sesión activa de Propietario (OWNER) o Administrador.' };
+  }
+  if (!actionPayload || typeof actionPayload !== 'object') {
+    return { ok: false, error: 'Acción de gobernanza inválida.' };
+  }
+  const envelope = {
+    ...actionPayload,
+    signerRole: _session.role,
+    signerKeyId: _session.keyId,
+    issuedAt: new Date().toISOString()
+  };
+  const signature = await signText(_session.privateKey, canonicalStringify(envelope));
+  return { ok: true, envelope, signature };
+}
+
 /* ---------------- política firmada ---------------- */
 
 function sanitizeDelegates(list) {

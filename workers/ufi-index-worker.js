@@ -95,6 +95,326 @@ const MAX_SNAPSHOT_BYTES = 18000000;
 const MAX_BATCH_FICHAS = 25;
 const UTF8_ENCODER = new TextEncoder();
 
+// --- Fase 4: Pagos USDT/USDC (Polygon / BEP-20) — prefijo KV aislado `pay:` ---
+const PAY_VERSION = 'pay-v1';
+const PAY_MIN_PP_TOPUP_USDT = 5;
+const PAY_DEFAULT_WITHDRAW_MIN_USDT = 20;
+const PAY_ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const PAY_OWNER_PUBLIC_KEY_JWK = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: '7cRglT7d_2iXQPBgR9AS02OV1Kb7cqT2nuIufGwfN-s',
+  y: 'UMZJDvh4bxIY3kWmIZOBjE7SiYVEUpilPAQ6_NQ1PbI'
+};
+const PAY_NETWORKS = {
+  polygon: {
+    id: 'polygon',
+    label: 'Polygon (PoS)',
+    chainId: 137,
+    explorerTxBase: 'https://polygonscan.com/tx/',
+    explorerAddrBase: 'https://polygonscan.com/address/',
+    rpcUrls: ['https://polygon-bor-rpc.publicnode.com', 'https://rpc.ankr.com/polygon']
+  },
+  bep20: {
+    id: 'bep20',
+    label: 'BNB Smart Chain (BEP-20)',
+    chainId: 56,
+    explorerTxBase: 'https://bscscan.com/tx/',
+    explorerAddrBase: 'https://bscscan.com/address/',
+    rpcUrls: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org']
+  }
+};
+const PAY_TOKENS = {
+  polygon: {
+    USDT: { symbol: 'USDT', contract: '0xc2132d05d31c914a87c6611c10748aeb04b58e8f', legacyContracts: [], decimals: 6 },
+    USDC: { symbol: 'USDC', contract: '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359', legacyContracts: ['0x2791bca1f2de4661ed88a30c99a7a9449aa84174'], decimals: 6 }
+  },
+  bep20: {
+    USDT: { symbol: 'USDT', contract: '0x55d398326f99059ff775485246999027b3197955', legacyContracts: [], decimals: 18 },
+    USDC: { symbol: 'USDC', contract: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d', legacyContracts: [], decimals: 18 }
+  }
+};
+const PAY_SIGNED_MAX_SKEW_MS = 15 * 60 * 1000;
+const PAY_PENDING_QUEUE_KEY = 'pay:pending_queue';
+
+function payRound(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 10000) / 10000;
+}
+
+function payNormChain(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'polygon' || s === 'matic' || s === 'pos' || s === '137') return 'polygon';
+  if (s === 'bep20' || s === 'bep-20' || s === 'bsc' || s === 'bnb' || s === '56') return 'bep20';
+  return null;
+}
+
+function payNormToken(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  return s === 'USDT' || s === 'USDC' ? s : null;
+}
+
+function payIsValidEvmAddress(addr) {
+  return /^0x[a-fA-F0-9]{40}$/.test(String(addr || '').trim());
+}
+
+function payNormTxHash(raw) {
+  const s = String(raw || '').trim();
+  const direct = s.match(/^0x([a-fA-F0-9]{64})$/);
+  if (direct) return `0x${direct[1].toLowerCase()}`;
+  const explorer = s.match(/\/tx\/(0x[a-fA-F0-9]{64})(?:[/?#]|$)/i);
+  if (explorer) return explorer[1].toLowerCase();
+  const hexOnly = s.match(/^([a-fA-F0-9]{64})$/);
+  if (hexOnly) return `0x${hexOnly[1].toLowerCase()}`;
+  return null;
+}
+
+function payParseTokenUnitsToUsd(hexData, decimals) {
+  const cleanHex = String(hexData || '').trim();
+  if (!/^0x[0-9a-fA-F]+$/.test(cleanHex)) return 0;
+  const raw = BigInt(cleanHex);
+  if (raw <= 0n) return 0;
+  const scale = 10n ** BigInt(Math.max(0, Math.min(30, Math.floor(Number(decimals) || 0))));
+  const factor = 10000n;
+  const scaled = (raw * factor + scale / 2n) / scale;
+  return Number(scaled) / 10000;
+}
+
+function payTopicToAddr(topic) {
+  const s = String(topic || '').trim().toLowerCase();
+  return /^0x[0-9a-f]{64}$/.test(s) ? `0x${s.slice(26)}` : null;
+}
+
+function payExtractTransferFromReceipt(receipt, { chain, token, treasuryAddress }) {
+  if (!receipt || typeof receipt !== 'object') return { ok: false, reason: 'receipt_missing', amountUsd: 0 };
+  if (String(receipt.status || '').toLowerCase() !== '0x1') return { ok: false, reason: 'tx_failed_onchain', amountUsd: 0 };
+  const target = String(treasuryAddress || '').trim().toLowerCase();
+  if (!payIsValidEvmAddress(target)) return { ok: false, reason: 'treasury_not_configured', amountUsd: 0 };
+  const spec = PAY_TOKENS[chain]?.[token];
+  if (!spec) return { ok: false, reason: 'unsupported_network_or_token', amountUsd: 0 };
+  const allowed = new Set([spec.contract, ...(spec.legacyContracts || [])].map((x) => x.toLowerCase()));
+  let totalRaw = 0n;
+  let matched = 0;
+  let fromAddr = null;
+  let contract = null;
+  for (const log of (Array.isArray(receipt.logs) ? receipt.logs : [])) {
+    const addr = String(log?.address || '').trim().toLowerCase();
+    if (!allowed.has(addr)) continue;
+    const topics = Array.isArray(log?.topics) ? log.topics : [];
+    if (topics.length < 3 || String(topics[0] || '').toLowerCase() !== PAY_ERC20_TRANSFER_TOPIC) continue;
+    if (payTopicToAddr(topics[2]) !== target) continue;
+    const dataHex = String(log?.data || '').trim();
+    if (!/^0x[0-9a-fA-F]+$/.test(dataHex)) continue;
+    const val = BigInt(dataHex);
+    if (val <= 0n) continue;
+    totalRaw += val;
+    matched++;
+    fromAddr = payTopicToAddr(topics[1]);
+    contract = addr;
+  }
+  if (matched === 0 || totalRaw <= 0n) return { ok: false, reason: 'no_matching_transfer_to_treasury', amountUsd: 0 };
+  const amountUsd = payParseTokenUnitsToUsd(`0x${totalRaw.toString(16)}`, spec.decimals);
+  let blockNumber = null;
+  if (typeof receipt.blockNumber === 'string' && /^0x[0-9a-fA-F]+$/.test(receipt.blockNumber)) {
+    blockNumber = Number(BigInt(receipt.blockNumber));
+  } else if (Number.isFinite(Number(receipt.blockNumber))) {
+    blockNumber = Number(receipt.blockNumber);
+  }
+  return { ok: true, amountUsd, from: fromAddr, to: target, contract, blockNumber, decimals: spec.decimals };
+}
+
+function payEmptyAccount(nodeId) {
+  return {
+    nodeId,
+    ppBalanceUsd: 0,
+    heldEscrowUsd: 0,
+    withdrawableUsd: 0,
+    totalDepositedUsd: 0,
+    totalEarnedUsd: 0,
+    totalWithdrawnUsd: 0,
+    escrowIds: [],
+    withdrawIds: [],
+    txKeys: [],
+    history: [],
+    updatedAt: null
+  };
+}
+
+function payAppendHistory(acct, entry) {
+  const list = Array.isArray(acct.history) ? acct.history : [];
+  acct.history = [{ ...entry, at: entry.at || new Date().toISOString() }, ...list].slice(0, 40);
+  acct.updatedAt = new Date().toISOString();
+}
+
+function payCanonicalStringifyNoUndef(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(payCanonicalStringifyNoUndef).join(',')}]`;
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${payCanonicalStringifyNoUndef(value[k])}`).join(',')}}`;
+}
+
+async function verifyEcdsaPayload(publicKeyJwk, payload, signatureB64) {
+  try {
+    if (!publicKeyJwk || !signatureB64 || !payload || typeof payload !== 'object') return false;
+    const pubKey = await crypto.subtle.importKey(
+      'jwk',
+      { kty: 'EC', crv: publicKeyJwk.crv, x: publicKeyJwk.x, y: publicKeyJwk.y, ext: true },
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    const msg = new TextEncoder().encode(payCanonicalStringifyNoUndef(payload));
+    return await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      pubKey,
+      base64ToBytes(String(signatureB64)),
+      msg
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function verifySignedPayAction(body) {
+  const payload = body?.payload;
+  const signature = body?.signature;
+  const publicKeyJwk = body?.publicKeyJwk;
+  if (!payload || typeof payload !== 'object' || !signature || !publicKeyJwk) {
+    return { ok: false, status: 401, error: 'missing_signature' };
+  }
+  const nodeId = String(payload.nodeId || '').trim();
+  if (!/^NODE-[a-f0-9]{14}$/.test(nodeId)) {
+    return { ok: false, status: 400, error: 'invalid_node_id' };
+  }
+  const pubHash = await sha256Hex(canonicalStringify({ x: publicKeyJwk.x, y: publicKeyJwk.y, crv: publicKeyJwk.crv }));
+  const derivedNodeId = `NODE-${pubHash.slice(0, 14)}`;
+  if (derivedNodeId !== nodeId) {
+    return { ok: false, status: 401, error: 'node_id_key_mismatch' };
+  }
+  const issuedMs = Date.parse(String(payload.issuedAt || ''));
+  if (!Number.isFinite(issuedMs) || Math.abs(Date.now() - issuedMs) > PAY_SIGNED_MAX_SKEW_MS) {
+    return { ok: false, status: 401, error: 'signature_expired' };
+  }
+  const ok = await verifyEcdsaPayload(publicKeyJwk, payload, signature);
+  if (!ok) return { ok: false, status: 401, error: 'invalid_signature' };
+  return { ok: true, nodeId, payload };
+}
+
+async function verifyOwnerPayAuth(body, env) {
+  if (body?.adminToken && env.ADMIN_TOKEN && String(body.adminToken) === String(env.ADMIN_TOKEN)) {
+    return { ok: true, role: 'ADMIN', envelope: body.envelope || body.payload || {} };
+  }
+  const envelope = body?.envelope;
+  const signature = body?.signature;
+  if (!envelope || typeof envelope !== 'object' || !signature) {
+    return { ok: false, status: 401, error: 'owner_auth_required' };
+  }
+  const issuedMs = Date.parse(String(envelope.issuedAt || ''));
+  if (!Number.isFinite(issuedMs) || Math.abs(Date.now() - issuedMs) > PAY_SIGNED_MAX_SKEW_MS) {
+    return { ok: false, status: 401, error: 'owner_signature_expired' };
+  }
+  const ownerPub = env.__testOwnerPublicKeyJwk || PAY_OWNER_PUBLIC_KEY_JWK;
+  const ownerKeyHash = await sha256Hex(payCanonicalStringifyNoUndef({ crv: ownerPub.crv, x: ownerPub.x, y: ownerPub.y }));
+  const expectedKeyId = `KEY-${ownerKeyHash.slice(0, 14)}`;
+  if (envelope.signerKeyId && envelope.signerKeyId !== expectedKeyId) {
+    return { ok: false, status: 403, error: 'signer_not_owner' };
+  }
+  const ok = await verifyEcdsaPayload(ownerPub, envelope, signature);
+  if (!ok) return { ok: false, status: 401, error: 'invalid_owner_signature' };
+  return { ok: true, role: 'OWNER', envelope };
+}
+
+async function verifyErc20DepositOnChain(env, { chain, token, txHash, treasuryAddress }) {
+  const net = PAY_NETWORKS[chain];
+  if (!net || !payIsValidEvmAddress(treasuryAddress)) {
+    return { ok: false, rpcUnavailable: false, reason: 'treasury_not_configured' };
+  }
+  const fetchFn = typeof env.__payFetch === 'function' ? env.__payFetch : fetch;
+  let lastError = 'rpc_unavailable';
+  for (const rpcUrl of net.rpcUrls) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+    try {
+      const res = await fetchFn(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'eth_getTransactionReceipt',
+          params: [txHash]
+        }),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      if (!res.ok) { lastError = `rpc_http_${res.status}`; continue; }
+      const json = await res.json().catch(() => null);
+      if (!json || json.error) { lastError = 'rpc_error'; continue; }
+      if (json.result === null || json.result === undefined) {
+        return { ok: false, rpcUnavailable: false, reason: 'tx_not_mined_yet' };
+      }
+      const extracted = payExtractTransferFromReceipt(json.result, { chain, token, treasuryAddress });
+      if (!extracted.ok) {
+        return { ok: false, rpcUnavailable: false, reason: extracted.reason };
+      }
+      return { ok: true, ...extracted };
+    } catch {
+      lastError = 'rpc_network_error';
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return { ok: false, rpcUnavailable: true, reason: lastError };
+}
+
+async function payLoadAccount(env, nodeId) {
+  const raw = await env.UFI_INDEX.get(`pay:acct:${nodeId}`, { type: 'json' });
+  if (raw && typeof raw === 'object') return { ...payEmptyAccount(nodeId), ...raw, nodeId };
+  return payEmptyAccount(nodeId);
+}
+
+async function paySaveAccount(env, acct) {
+  acct.ppBalanceUsd = payRound(Math.max(0, Number(acct.ppBalanceUsd) || 0));
+  acct.heldEscrowUsd = payRound(Math.max(0, Number(acct.heldEscrowUsd) || 0));
+  acct.withdrawableUsd = payRound(Math.max(0, Number(acct.withdrawableUsd) || 0));
+  acct.totalDepositedUsd = payRound(Math.max(0, Number(acct.totalDepositedUsd) || 0));
+  acct.totalEarnedUsd = payRound(Math.max(0, Number(acct.totalEarnedUsd) || 0));
+  acct.totalWithdrawnUsd = payRound(Math.max(0, Number(acct.totalWithdrawnUsd) || 0));
+  await env.UFI_INDEX.put(`pay:acct:${acct.nodeId}`, JSON.stringify(acct));
+}
+
+async function payLoadQueue(env) {
+  const q = await env.UFI_INDEX.get(PAY_PENDING_QUEUE_KEY, { type: 'json' });
+  return Array.isArray(q) ? q : [];
+}
+
+async function payUpsertQueue(env, item) {
+  const q = await payLoadQueue(env);
+  const next = [item, ...q.filter((x) => x && x.id !== item.id)].slice(0, 100);
+  await env.UFI_INDEX.put(PAY_PENDING_QUEUE_KEY, JSON.stringify(next));
+}
+
+async function payRemoveQueue(env, id) {
+  const q = await payLoadQueue(env);
+  const next = q.filter((x) => x && x.id !== id);
+  await env.UFI_INDEX.put(PAY_PENDING_QUEUE_KEY, JSON.stringify(next));
+}
+
+function payGetTreasury(env) {
+  const raw = String(env.TREASURY_EVM_ADDRESS || '').trim();
+  return payIsValidEvmAddress(raw) ? raw.toLowerCase() : '';
+}
+
+function payGetMinTopUp(env) {
+  const n = Number(env.MIN_PP_TOPUP_USDT);
+  return Number.isFinite(n) && n > 0 ? payRound(n) : PAY_MIN_PP_TOPUP_USDT;
+}
+
+function payGetMinWithdraw(env) {
+  const n = Number(env.WITHDRAW_MIN_USDT);
+  return Number.isFinite(n) && n > 0 ? payRound(n) : PAY_DEFAULT_WITHDRAW_MIN_USDT;
+}
+
 function trimFichasForSnapshot(items = []) {
   const byIdu = new Map();
   for (const it of items) {
@@ -407,7 +727,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/health') {
-      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v7' });
+      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v7', paymentsVersion: PAY_VERSION });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
@@ -992,6 +1312,632 @@ export default {
         await env.UFI_INDEX.put('__data_policy__', JSON.stringify({ ...nextPolicy, updatedAt: new Date().toISOString() }));
         return jsonResponse({ success: true });
       }
+    }
+
+    // --- Fase 4: Endpoints aislados /api/pay/* (cero lectura/escritura en snapshots UFI) ---
+    if (request.method === 'GET' && url.pathname === '/api/pay/config') {
+      const treasuryAddress = payGetTreasury(env);
+      return jsonResponse({
+        success: true,
+        paymentsVersion: PAY_VERSION,
+        provider: 'semi_manual_onchain_v1',
+        treasuryConfigured: Boolean(treasuryAddress),
+        treasuryAddress: treasuryAddress || null,
+        minTopUpUsd: payGetMinTopUp(env),
+        minWithdrawUsd: payGetMinWithdraw(env),
+        prizeEscrowMoneyOnly: true,
+        networks: Object.values(PAY_NETWORKS).map((n) => ({
+          id: n.id,
+          label: n.label,
+          chainId: n.chainId,
+          explorerTxBase: n.explorerTxBase,
+          explorerAddrBase: n.explorerAddrBase,
+          tokens: Object.values(PAY_TOKENS[n.id]).map((t) => ({
+            symbol: t.symbol,
+            contract: t.contract,
+            decimals: t.decimals
+          }))
+        }))
+      });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/pay/balance') {
+      const nodeId = String(url.searchParams.get('nodeId') || '').trim();
+      if (!/^NODE-[a-f0-9]{14}$/.test(nodeId)) {
+        return jsonResponse({ success: false, error: 'invalid_node_id' }, 400);
+      }
+      const acct = await payLoadAccount(env, nodeId);
+      const escrowList = (await Promise.all(
+        (Array.isArray(acct.escrowIds) ? acct.escrowIds.slice(0, 15) : [])
+          .map((id) => env.UFI_INDEX.get(`pay:escrow:${id}`, { type: 'json' }))
+      )).filter(Boolean);
+      const withdrawList = (await Promise.all(
+        (Array.isArray(acct.withdrawIds) ? acct.withdrawIds.slice(0, 15) : [])
+          .map((id) => env.UFI_INDEX.get(`pay:wd:${id}`, { type: 'json' }))
+      )).filter(Boolean);
+      const depositList = (await Promise.all(
+        (Array.isArray(acct.txKeys) ? acct.txKeys.slice(0, 15) : [])
+          .map((k) => env.UFI_INDEX.get(`pay:tx:${k}`, { type: 'json' }))
+      )).filter(Boolean);
+      return jsonResponse({
+        success: true,
+        paymentsVersion: PAY_VERSION,
+        account: {
+          nodeId: acct.nodeId,
+          ppBalanceUsd: acct.ppBalanceUsd,
+          heldEscrowUsd: acct.heldEscrowUsd,
+          withdrawableUsd: acct.withdrawableUsd,
+          totalDepositedUsd: acct.totalDepositedUsd,
+          totalEarnedUsd: acct.totalEarnedUsd,
+          totalWithdrawnUsd: acct.totalWithdrawnUsd,
+          updatedAt: acct.updatedAt
+        },
+        escrows: escrowList,
+        withdrawals: withdrawList,
+        deposits: depositList,
+        history: Array.isArray(acct.history) ? acct.history.slice(0, 25) : []
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/deposit/verify') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const chain = payNormChain(auth.payload.chain);
+      const token = payNormToken(auth.payload.token);
+      const txHash = payNormTxHash(auth.payload.txHash);
+      const declaredAmountUsd = payRound(auth.payload.amountUsd);
+      const purpose = String(auth.payload.purpose || 'pp_topup').slice(0, 40);
+      const minTopUp = payGetMinTopUp(env);
+
+      if (!chain || !token || !txHash) {
+        return jsonResponse({ success: false, error: 'invalid_deposit_params' }, 400);
+      }
+      if (purpose === 'pp_topup' && declaredAmountUsd > 0 && declaredAmountUsd < minTopUp) {
+        return jsonResponse({ success: false, error: 'below_min_topup', minTopUpUsd: minTopUp }, 400);
+      }
+
+      const txSubKey = `${chain}:${txHash}`;
+      const txKey = `pay:tx:${txSubKey}`;
+      const existingTx = await env.UFI_INDEX.get(txKey, { type: 'json' });
+      if (existingTx) {
+        if (existingTx.status === 'verified') {
+          return jsonResponse({ success: false, error: 'tx_already_used', deposit: existingTx }, 409);
+        }
+        return jsonResponse({ success: true, status: existingTx.status, deposit: existingTx, alreadyRecorded: true });
+      }
+
+      const treasuryAddress = payGetTreasury(env);
+      const onchain = await verifyErc20DepositOnChain(env, { chain, token, txHash, treasuryAddress });
+      const nowIso = new Date().toISOString();
+
+      if (onchain.ok) {
+        const creditedUsd = payRound(onchain.amountUsd);
+        if (purpose === 'pp_topup' && creditedUsd < minTopUp) {
+          return jsonResponse({
+            success: false,
+            error: 'onchain_amount_below_min_topup',
+            amountUsd: creditedUsd,
+            minTopUpUsd: minTopUp
+          }, 400);
+        }
+        const depositRec = {
+          id: txSubKey,
+          nodeId: auth.nodeId,
+          chain,
+          token,
+          txHash,
+          purpose,
+          declaredAmountUsd,
+          amountUsd: creditedUsd,
+          from: onchain.from,
+          to: onchain.to,
+          contract: onchain.contract,
+          blockNumber: onchain.blockNumber,
+          status: 'verified',
+          verificationMode: 'onchain_rpc',
+          createdAt: nowIso,
+          verifiedAt: nowIso
+        };
+        await env.UFI_INDEX.put(txKey, JSON.stringify(depositRec));
+
+        const acct = await payLoadAccount(env, auth.nodeId);
+        acct.ppBalanceUsd = payRound(acct.ppBalanceUsd + creditedUsd);
+        acct.totalDepositedUsd = payRound(acct.totalDepositedUsd + creditedUsd);
+        acct.txKeys = [txSubKey, ...(acct.txKeys || []).filter((k) => k !== txSubKey)].slice(0, 30);
+        payAppendHistory(acct, {
+          type: 'deposit_verified',
+          amountUsd: creditedUsd,
+          chain,
+          token,
+          txHash,
+          status: 'verified',
+          at: nowIso
+        });
+        await paySaveAccount(env, acct);
+        return jsonResponse({
+          success: true,
+          status: 'verified',
+          verificationMode: 'onchain_rpc',
+          deposit: depositRec,
+          account: acct
+        });
+      }
+
+      if (onchain.reason === 'tx_failed_onchain' || onchain.reason === 'no_matching_transfer_to_treasury') {
+        return jsonResponse({ success: false, error: onchain.reason }, 400);
+      }
+
+      // Fallback semi-manual: RPC no disponible, tesorería aún no configurada o tx todavía en confirmación
+      const pendingRec = {
+        id: txSubKey,
+        nodeId: auth.nodeId,
+        chain,
+        token,
+        txHash,
+        purpose,
+        declaredAmountUsd: declaredAmountUsd > 0 ? declaredAmountUsd : 0,
+        amountUsd: declaredAmountUsd > 0 ? declaredAmountUsd : 0,
+        status: 'pending_manual',
+        verificationMode: 'manual_review',
+        reason: onchain.reason || 'pending_review',
+        createdAt: nowIso
+      };
+      await env.UFI_INDEX.put(txKey, JSON.stringify(pendingRec));
+      await payUpsertQueue(env, {
+        id: `dep:${txSubKey}`,
+        kind: 'deposit',
+        txSubKey,
+        nodeId: auth.nodeId,
+        chain,
+        token,
+        txHash,
+        amountUsd: pendingRec.declaredAmountUsd,
+        reason: pendingRec.reason,
+        createdAt: nowIso
+      });
+      const acct = await payLoadAccount(env, auth.nodeId);
+      acct.txKeys = [txSubKey, ...(acct.txKeys || []).filter((k) => k !== txSubKey)].slice(0, 30);
+      payAppendHistory(acct, {
+        type: 'deposit_pending_manual',
+        amountUsd: pendingRec.declaredAmountUsd,
+        chain,
+        token,
+        txHash,
+        status: 'pending_manual',
+        at: nowIso
+      });
+      await paySaveAccount(env, acct);
+      return jsonResponse({
+        success: true,
+        status: 'pending_manual',
+        verificationMode: 'manual_review',
+        reason: pendingRec.reason,
+        deposit: pendingRec,
+        account: acct
+      }, 202);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/escrow/lock') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const prizeType = String(auth.payload.prizeType || 'non_money').toLowerCase();
+      const amountUsd = payRound(auth.payload.amountUsd);
+      const moneyOnly = auth.payload.prizeEscrowMoneyOnly !== false;
+      const referenceKind = String(auth.payload.referenceKind || 'contest').slice(0, 32);
+      const referenceId = String(auth.payload.referenceId || '').trim().slice(0, 80);
+      const title = String(auth.payload.title || referenceId || 'Convocatoria').trim().slice(0, 120);
+
+      if (referenceKind === 'contest' && moneyOnly && (prizeType !== 'money' || amountUsd <= 0)) {
+        return jsonResponse({
+          success: true,
+          escrowRequired: false,
+          reason: 'non_money_prize_no_escrow',
+          escrow: null
+        });
+      }
+      if (amountUsd <= 0 || !referenceId) {
+        return jsonResponse({ success: false, error: 'invalid_escrow_params' }, 400);
+      }
+
+      const acct = await payLoadAccount(env, auth.nodeId);
+      if (acct.ppBalanceUsd + 0.0001 < amountUsd) {
+        return jsonResponse({
+          success: false,
+          error: 'insufficient_pp_balance',
+          availableUsd: acct.ppBalanceUsd,
+          requiredUsd: amountUsd
+        }, 402);
+      }
+
+      const escrowId = `esc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      const escrow = {
+        id: escrowId,
+        ownerNodeId: auth.nodeId,
+        referenceId,
+        referenceKind,
+        title,
+        prizeType: prizeType === 'money' ? 'money' : 'non_money',
+        amountUsd,
+        status: 'held',
+        recipientNodeId: null,
+        protocolFeeUsd: 0,
+        createdAt: nowIso,
+        resolvedAt: null
+      };
+      await env.UFI_INDEX.put(`pay:escrow:${escrowId}`, JSON.stringify(escrow));
+
+      acct.ppBalanceUsd = payRound(acct.ppBalanceUsd - amountUsd);
+      acct.heldEscrowUsd = payRound(acct.heldEscrowUsd + amountUsd);
+      acct.escrowIds = [escrowId, ...(acct.escrowIds || []).filter((id) => id !== escrowId)].slice(0, 30);
+      payAppendHistory(acct, {
+        type: 'escrow_lock',
+        escrowId,
+        referenceId,
+        title,
+        amountUsd,
+        status: 'held',
+        at: nowIso
+      });
+      await paySaveAccount(env, acct);
+      return jsonResponse({ success: true, escrowRequired: true, escrow, account: acct }, 201);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/escrow/release') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const escrowId = String(auth.payload.escrowId || '').trim();
+      const recipientNodeId = String(auth.payload.recipientNodeId || '').trim();
+      const protocolFeeUsd = payRound(Math.max(0, Number(auth.payload.protocolFeeUsd) || 0));
+      if (!escrowId || !/^NODE-[a-f0-9]{14}$/.test(recipientNodeId)) {
+        return jsonResponse({ success: false, error: 'invalid_release_params' }, 400);
+      }
+      const escrow = await env.UFI_INDEX.get(`pay:escrow:${escrowId}`, { type: 'json' });
+      if (!escrow) return jsonResponse({ success: false, error: 'escrow_not_found' }, 404);
+      if (escrow.ownerNodeId !== auth.nodeId) return jsonResponse({ success: false, error: 'forbidden_not_escrow_owner' }, 403);
+      if (escrow.status !== 'held') return jsonResponse({ success: false, error: 'escrow_already_resolved', escrow }, 409);
+
+      const fee = Math.min(escrow.amountUsd, protocolFeeUsd);
+      const netUsd = payRound(Math.max(0, escrow.amountUsd - fee));
+      const nowIso = new Date().toISOString();
+      escrow.status = 'released';
+      escrow.recipientNodeId = recipientNodeId;
+      escrow.protocolFeeUsd = fee;
+      escrow.netReleasedUsd = netUsd;
+      escrow.resolvedAt = nowIso;
+      await env.UFI_INDEX.put(`pay:escrow:${escrowId}`, JSON.stringify(escrow));
+
+      const ownerAcct = await payLoadAccount(env, auth.nodeId);
+      ownerAcct.heldEscrowUsd = payRound(Math.max(0, ownerAcct.heldEscrowUsd - escrow.amountUsd));
+      payAppendHistory(ownerAcct, {
+        type: 'escrow_released_out',
+        escrowId,
+        recipientNodeId,
+        amountUsd: escrow.amountUsd,
+        status: 'released',
+        at: nowIso
+      });
+      await paySaveAccount(env, ownerAcct);
+
+      const recAcct = recipientNodeId === auth.nodeId ? ownerAcct : await payLoadAccount(env, recipientNodeId);
+      recAcct.withdrawableUsd = payRound(recAcct.withdrawableUsd + netUsd);
+      recAcct.totalEarnedUsd = payRound(recAcct.totalEarnedUsd + netUsd);
+      payAppendHistory(recAcct, {
+        type: 'escrow_received',
+        escrowId,
+        fromNodeId: auth.nodeId,
+        amountUsd: netUsd,
+        status: 'released',
+        at: nowIso
+      });
+      await paySaveAccount(env, recAcct);
+
+      return jsonResponse({ success: true, escrow, ownerAccount: ownerAcct, recipientNetUsd: netUsd });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/escrow/refund') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const escrowId = String(auth.payload.escrowId || '').trim();
+      const escrow = await env.UFI_INDEX.get(`pay:escrow:${escrowId}`, { type: 'json' });
+      if (!escrow) return jsonResponse({ success: false, error: 'escrow_not_found' }, 404);
+      if (escrow.ownerNodeId !== auth.nodeId) return jsonResponse({ success: false, error: 'forbidden_not_escrow_owner' }, 403);
+      if (escrow.status !== 'held') return jsonResponse({ success: false, error: 'escrow_already_resolved', escrow }, 409);
+
+      const nowIso = new Date().toISOString();
+      escrow.status = 'refunded';
+      escrow.resolvedAt = nowIso;
+      await env.UFI_INDEX.put(`pay:escrow:${escrowId}`, JSON.stringify(escrow));
+
+      const acct = await payLoadAccount(env, auth.nodeId);
+      acct.heldEscrowUsd = payRound(Math.max(0, acct.heldEscrowUsd - escrow.amountUsd));
+      acct.ppBalanceUsd = payRound(acct.ppBalanceUsd + escrow.amountUsd);
+      payAppendHistory(acct, {
+        type: 'escrow_refunded',
+        escrowId,
+        amountUsd: escrow.amountUsd,
+        status: 'refunded',
+        at: nowIso
+      });
+      await paySaveAccount(env, acct);
+      return jsonResponse({ success: true, escrow, account: acct });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/spend') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const amountUsd = payRound(auth.payload.amountUsd);
+      const purpose = String(auth.payload.purpose || 'license_purchase').slice(0, 40);
+      const referenceId = String(auth.payload.referenceId || '').trim().slice(0, 80);
+      const title = String(auth.payload.title || referenceId || 'Compra JoubiPick').trim().slice(0, 120);
+      const rawPayouts = Array.isArray(auth.payload.payouts) ? auth.payload.payouts : [];
+      if (amountUsd <= 0 || !referenceId) {
+        return jsonResponse({ success: false, error: 'invalid_spend_params' }, 400);
+      }
+
+      const buyerAcct = await payLoadAccount(env, auth.nodeId);
+      if (buyerAcct.ppBalanceUsd + 0.0001 < amountUsd) {
+        return jsonResponse({
+          success: false,
+          error: 'insufficient_pp_balance',
+          availableUsd: buyerAcct.ppBalanceUsd,
+          requiredUsd: amountUsd
+        }, 402);
+      }
+
+      const validPayouts = rawPayouts
+        .map((p) => ({
+          nodeId: String(p?.nodeId || '').trim(),
+          amountUsd: payRound(p?.amountUsd)
+        }))
+        .filter((p) => /^NODE-[a-f0-9]{14}$/.test(p.nodeId) && p.amountUsd > 0);
+      const payoutsSum = validPayouts.reduce((s, p) => s + p.amountUsd, 0);
+      if (payoutsSum > amountUsd + 0.01) {
+        return jsonResponse({ success: false, error: 'payouts_exceed_gross' }, 400);
+      }
+
+      const receiptId = `rcpt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      buyerAcct.ppBalanceUsd = payRound(buyerAcct.ppBalanceUsd - amountUsd);
+      payAppendHistory(buyerAcct, {
+        type: purpose,
+        receiptId,
+        referenceId,
+        title,
+        amountUsd: -amountUsd,
+        status: 'settled',
+        at: nowIso
+      });
+      await paySaveAccount(env, buyerAcct);
+
+      const credited = [];
+      for (const p of validPayouts) {
+        const recAcct = p.nodeId === auth.nodeId ? buyerAcct : await payLoadAccount(env, p.nodeId);
+        recAcct.withdrawableUsd = payRound(recAcct.withdrawableUsd + p.amountUsd);
+        recAcct.totalEarnedUsd = payRound(recAcct.totalEarnedUsd + p.amountUsd);
+        payAppendHistory(recAcct, {
+          type: 'sale_earning',
+          receiptId,
+          referenceId,
+          title,
+          fromNodeId: auth.nodeId,
+          amountUsd: p.amountUsd,
+          status: 'settled',
+          at: nowIso
+        });
+        await paySaveAccount(env, recAcct);
+        credited.push(p);
+      }
+
+      return jsonResponse({
+        success: true,
+        receipt: {
+          receiptId,
+          buyerNodeId: auth.nodeId,
+          purpose,
+          referenceId,
+          title,
+          chargedAmountUsd: amountUsd,
+          credited,
+          protocolResidualUsd: payRound(Math.max(0, amountUsd - payoutsSum)),
+          settledAt: nowIso
+        },
+        account: buyerAcct
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/withdraw/request') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifySignedPayAction(body);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const chain = payNormChain(auth.payload.chain);
+      const token = payNormToken(auth.payload.token);
+      const destinationAddress = String(auth.payload.destinationAddress || '').trim().toLowerCase();
+      const amountUsd = payRound(auth.payload.amountUsd);
+      const minWithdraw = payGetMinWithdraw(env);
+
+      if (!chain || !token || !payIsValidEvmAddress(destinationAddress) || amountUsd <= 0) {
+        return jsonResponse({ success: false, error: 'invalid_withdraw_params' }, 400);
+      }
+      if (amountUsd < minWithdraw) {
+        return jsonResponse({ success: false, error: 'below_min_withdraw', minWithdrawUsd: minWithdraw }, 400);
+      }
+
+      const acct = await payLoadAccount(env, auth.nodeId);
+      if (acct.withdrawableUsd + 0.0001 < amountUsd) {
+        return jsonResponse({
+          success: false,
+          error: 'insufficient_withdrawable_balance',
+          availableUsd: acct.withdrawableUsd,
+          requiredUsd: amountUsd
+        }, 402);
+      }
+
+      const wdId = `wd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      const wdRec = {
+        id: wdId,
+        nodeId: auth.nodeId,
+        amountUsd,
+        chain,
+        token,
+        destinationAddress,
+        status: 'requested',
+        payoutTxHash: null,
+        createdAt: nowIso,
+        settledAt: null
+      };
+      await env.UFI_INDEX.put(`pay:wd:${wdId}`, JSON.stringify(wdRec));
+      await payUpsertQueue(env, {
+        id: `wd:${wdId}`,
+        kind: 'withdraw',
+        withdrawId: wdId,
+        nodeId: auth.nodeId,
+        chain,
+        token,
+        destinationAddress,
+        amountUsd,
+        createdAt: nowIso
+      });
+
+      acct.withdrawableUsd = payRound(acct.withdrawableUsd - amountUsd);
+      acct.withdrawIds = [wdId, ...(acct.withdrawIds || []).filter((id) => id !== wdId)].slice(0, 30);
+      payAppendHistory(acct, {
+        type: 'withdraw_requested',
+        withdrawId: wdId,
+        amountUsd,
+        chain,
+        token,
+        destinationAddress,
+        status: 'requested',
+        at: nowIso
+      });
+      await paySaveAccount(env, acct);
+      return jsonResponse({ success: true, withdrawal: wdRec, account: acct }, 201);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/admin/queue') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyOwnerPayAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+      const queue = await payLoadQueue(env);
+      return jsonResponse({ success: true, queue });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/pay/admin/settle') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyOwnerPayAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const action = String(auth.envelope.action || '').trim();
+      const nowIso = new Date().toISOString();
+
+      if (action === 'approve_deposit') {
+        const txSubKey = String(auth.envelope.txSubKey || '').trim();
+        const creditUsd = payRound(auth.envelope.amountUsd);
+        const rec = await env.UFI_INDEX.get(`pay:tx:${txSubKey}`, { type: 'json' });
+        if (!rec) return jsonResponse({ success: false, error: 'deposit_not_found' }, 404);
+        if (rec.status === 'verified') return jsonResponse({ success: false, error: 'tx_already_used' }, 409);
+        const finalAmt = creditUsd > 0 ? creditUsd : payRound(rec.declaredAmountUsd);
+        if (finalAmt <= 0) return jsonResponse({ success: false, error: 'invalid_credit_amount' }, 400);
+        rec.amountUsd = finalAmt;
+        rec.status = 'verified';
+        rec.verificationMode = 'owner_manual_approval';
+        rec.verifiedAt = nowIso;
+        await env.UFI_INDEX.put(`pay:tx:${txSubKey}`, JSON.stringify(rec));
+        await payRemoveQueue(env, `dep:${txSubKey}`);
+
+        const acct = await payLoadAccount(env, rec.nodeId);
+        acct.ppBalanceUsd = payRound(acct.ppBalanceUsd + finalAmt);
+        acct.totalDepositedUsd = payRound(acct.totalDepositedUsd + finalAmt);
+        payAppendHistory(acct, {
+          type: 'deposit_manual_approved',
+          amountUsd: finalAmt,
+          chain: rec.chain,
+          token: rec.token,
+          txHash: rec.txHash,
+          status: 'verified',
+          at: nowIso
+        });
+        await paySaveAccount(env, acct);
+        return jsonResponse({ success: true, deposit: rec, account: acct });
+      }
+
+      if (action === 'reject_deposit') {
+        const txSubKey = String(auth.envelope.txSubKey || '').trim();
+        const rec = await env.UFI_INDEX.get(`pay:tx:${txSubKey}`, { type: 'json' });
+        if (!rec) return jsonResponse({ success: false, error: 'deposit_not_found' }, 404);
+        rec.status = 'rejected';
+        rec.rejectedAt = nowIso;
+        rec.note = String(auth.envelope.note || '').slice(0, 140);
+        await env.UFI_INDEX.put(`pay:tx:${txSubKey}`, JSON.stringify(rec));
+        await payRemoveQueue(env, `dep:${txSubKey}`);
+        return jsonResponse({ success: true, deposit: rec });
+      }
+
+      if (action === 'mark_withdraw_paid') {
+        const withdrawId = String(auth.envelope.withdrawId || '').trim();
+        const payoutTxHash = payNormTxHash(auth.envelope.payoutTxHash);
+        if (!withdrawId || !payoutTxHash) return jsonResponse({ success: false, error: 'invalid_payout_tx_hash' }, 400);
+        const wd = await env.UFI_INDEX.get(`pay:wd:${withdrawId}`, { type: 'json' });
+        if (!wd) return jsonResponse({ success: false, error: 'withdraw_not_found' }, 404);
+        if (wd.status !== 'requested') return jsonResponse({ success: false, error: 'withdraw_already_settled' }, 409);
+        wd.status = 'paid';
+        wd.payoutTxHash = payoutTxHash;
+        wd.settledAt = nowIso;
+        await env.UFI_INDEX.put(`pay:wd:${withdrawId}`, JSON.stringify(wd));
+        await payRemoveQueue(env, `wd:${withdrawId}`);
+
+        const acct = await payLoadAccount(env, wd.nodeId);
+        acct.totalWithdrawnUsd = payRound(acct.totalWithdrawnUsd + wd.amountUsd);
+        payAppendHistory(acct, {
+          type: 'withdraw_paid',
+          withdrawId,
+          amountUsd: wd.amountUsd,
+          payoutTxHash,
+          status: 'paid',
+          at: nowIso
+        });
+        await paySaveAccount(env, acct);
+        return jsonResponse({ success: true, withdrawal: wd, account: acct });
+      }
+
+      if (action === 'reject_withdraw') {
+        const withdrawId = String(auth.envelope.withdrawId || '').trim();
+        const wd = await env.UFI_INDEX.get(`pay:wd:${withdrawId}`, { type: 'json' });
+        if (!wd) return jsonResponse({ success: false, error: 'withdraw_not_found' }, 404);
+        if (wd.status !== 'requested') return jsonResponse({ success: false, error: 'withdraw_already_settled' }, 409);
+        wd.status = 'rejected';
+        wd.settledAt = nowIso;
+        wd.note = String(auth.envelope.note || '').slice(0, 140);
+        await env.UFI_INDEX.put(`pay:wd:${withdrawId}`, JSON.stringify(wd));
+        await payRemoveQueue(env, `wd:${withdrawId}`);
+
+        const acct = await payLoadAccount(env, wd.nodeId);
+        acct.withdrawableUsd = payRound(acct.withdrawableUsd + wd.amountUsd);
+        payAppendHistory(acct, {
+          type: 'withdraw_rejected_refund',
+          withdrawId,
+          amountUsd: wd.amountUsd,
+          status: 'rejected',
+          at: nowIso
+        });
+        await paySaveAccount(env, acct);
+        return jsonResponse({ success: true, withdrawal: wd, account: acct });
+      }
+
+      return jsonResponse({ success: false, error: 'unknown_admin_action' }, 400);
     }
 
     return jsonResponse({ success: false, error: 'not_found' }, 404);

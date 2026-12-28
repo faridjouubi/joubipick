@@ -34,7 +34,7 @@ export function buildCollectionActionConfirmation({ action, collection, amountUs
       summaryLine: `${titleText} · ${ufCount} UF · $${usdText} USD`,
       rightsLine: LICENSE_RIGHTS_PLAIN[collection.licenseType] || LICENSE_RIGHTS_PLAIN.compartida,
       amountUsd: usd,
-      billingNote: 'Acción irreversible. En Fase 3 registra el cierre de prueba sin cargo bancario; en Fase 4 debitará desde saldo/pasarela USDT/USDC.',
+      billingNote: 'Acción irreversible. En Fase 4 se debita desde tu saldo PP (recarga USDT/USDC BEP-20 o Polygon) y acredita ganancias al autor.',
       confirmLabel: `Confirmar compra ($${usdText} USD)`,
       cancelLabel: 'Cancelar',
       tone: 'purchase'
@@ -91,7 +91,7 @@ export function buildIndividualLicenseConfirmation({ item, licenseType, priceUsd
     summaryLine: `${item.title || item.id} · ${label} · $${priceStr} USD`,
     rightsLine: LICENSE_RIGHTS_PLAIN[licenseType] || '',
     amountUsd: usd,
-    billingNote: 'Acción irreversible. En Fase 3 solicita confirmación al servidor local; en Fase 4 aplicará pasarela USDT/USDC.',
+    billingNote: 'Acción irreversible. En Fase 4 se debita desde tu saldo PP (recarga USDT/USDC BEP-20 o Polygon) y emite recibo.',
     confirmLabel: `Confirmar licencia ($${priceStr} USD)`,
     cancelLabel: 'Cancelar',
     tone: 'purchase'

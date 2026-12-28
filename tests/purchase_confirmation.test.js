@@ -21,8 +21,8 @@ test('buildCollectionActionConfirmation genera advertencias completas para buy, 
   assert.match(buy.summaryLine, /Petroleo y su gente/);
   assert.match(buy.summaryLine, /6 UF/);
   assert.match(buy.rightsLine, /9 %/);
-  assert.match(buy.billingNote, /Fase 3/);
   assert.match(buy.billingNote, /Fase 4/);
+  assert.match(buy.billingNote, /USDT\/USDC/);
 
   const accept = buildCollectionActionConfirmation({
     action: 'accept',

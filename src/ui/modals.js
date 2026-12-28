@@ -125,6 +125,14 @@ import {
   buildCollectionActionConfirmation,
   buildIndividualLicenseConfirmation
 } from '../domain/purchaseConfirmation.js';
+import { paymentService } from '../services/payments.js';
+import {
+  PAYMENT_NETWORKS,
+  MIN_PP_TOPUP_USDT,
+  evaluateEscrowRequirement,
+  validateTopUpRequest,
+  validateWithdrawRequest
+} from '../domain/paymentsPolicy.js';
 import {
   PICK_DIMENSIONS,
   extractFocalItemTerms,
@@ -140,6 +148,7 @@ import {
   loadCommercialCollections,
   evaluateCollectionEligibility,
   computeCollectionEconomics,
+  computeMarginalProtocolCommission,
   computeNextNegotiationAmount,
   createCommercialCollection,
   submitCollectionOffer,
@@ -334,6 +343,29 @@ export class ModalManager {
     };
     this.expandedBoxId = null;
     this.authDetailsOpen = false;
+    this.commercialTab = 'topup';
+    this.payState = {
+      loaded: false,
+      loading: false,
+      config: null,
+      account: null,
+      escrows: [],
+      deposits: [],
+      withdrawals: [],
+      history: [],
+      adminQueue: [],
+      error: ''
+    };
+    this.payForm = {
+      chain: 'polygon',
+      token: 'USDT',
+      amountUsd: String(MIN_PP_TOPUP_USDT),
+      txHash: '',
+      wdChain: 'polygon',
+      wdToken: 'USDT',
+      wdAmountUsd: String(Number(getPolicyParam('withdrawMinUsdt') ?? 20)),
+      wdAddress: ''
+    };
     this.vaultCameraOpen = false;
     this.vaultCameraDirty = false;
     this.vaultBackupOpen = false;
@@ -5038,20 +5070,76 @@ export class ModalManager {
     });
   }
 
+  async refreshPayState({ includeAdminQueue = false } = {}) {
+    if (this.payState.loading) return;
+    this.payState = { ...this.payState, loading: true, error: '' };
+    try {
+      const [cfg, bal] = await Promise.all([
+        paymentService.getConfig(),
+        paymentService.getBalance()
+      ]);
+      let adminQueue = this.payState.adminQueue || [];
+      if (includeAdminQueue && isOwnerSessionActive()) {
+        const qRes = await paymentService.fetchAdminQueue();
+        if (qRes?.success && Array.isArray(qRes.queue)) adminQueue = qRes.queue;
+      }
+      this.payState = {
+        loaded: true,
+        loading: false,
+        config: cfg?.success ? cfg : (this.payState.config || cfg),
+        account: bal?.success ? bal.account : (this.payState.account || null),
+        escrows: bal?.success && Array.isArray(bal.escrows) ? bal.escrows : [],
+        deposits: bal?.success && Array.isArray(bal.deposits) ? bal.deposits : [],
+        withdrawals: bal?.success && Array.isArray(bal.withdrawals) ? bal.withdrawals : [],
+        history: bal?.success && Array.isArray(bal.history) ? bal.history : [],
+        adminQueue,
+        error: (!cfg?.success && !bal?.success) ? (bal?.error || cfg?.error || 'Sin conexión con nodo de pagos') : ''
+      };
+    } catch (err) {
+      this.payState = { ...this.payState, loaded: true, loading: false, error: err?.message || 'Error al consultar saldo' };
+    }
+    if (this.activeOverlay === 'commercial') this.render();
+  }
+
   renderCommercialModuleOverlay() {
     const allItems = this.state.allItems || [];
     const userUploads = allItems.filter((it) => Boolean(it.isUserUpload));
     const totalAdLocal = allItems.length;
     const ufiStats = this.state.ufiGlobalStats || { connected: false, uniqueNodes: 0, totalGlobalAd: 0 };
     const ufiCfg = getUfiNodeConfig();
-    const estimatedUsers = Math.max(1, Number(ufiStats.uniqueNodes || 0) || (this.state.serverConnected ? 1 : 1));
+    const estimatedUsers = Math.max(1, Number(ufiStats.uniqueNodes || 0) || 1);
     const totalUfiEstimate = Math.max(totalAdLocal, Number(ufiStats.totalGlobalAd || 0));
 
-    let commState = { balanceJpk: 0, pendingOps: [], history: [] };
+    let commState = { balanceJpk: 0, heldEscrowJpk: 0, withdrawableJpk: 0, pendingOps: [], history: [] };
     try {
       const saved = JSON.parse(localStorage.getItem('joubipick_commercial_ledger_v1') || 'null');
       if (saved && typeof saved === 'object') commState = { ...commState, ...saved };
     } catch {}
+
+    if (!this.payState.loaded && !this.payState.loading) {
+      this.refreshPayState({ includeAdminQueue: isOwnerSessionActive() });
+    }
+
+    const acct = this.payState.account;
+    const payCfg = this.payState.config;
+    const ppBalance = acct ? Number(acct.ppBalanceUsd || 0) : Number(commState.balanceJpk || 0);
+    const heldEscrow = acct ? Number(acct.heldEscrowUsd || 0) : Number(commState.heldEscrowJpk || 0);
+    const withdrawable = acct ? Number(acct.withdrawableUsd || 0) : Number(commState.withdrawableJpk || 0);
+    const minTopUp = Number(payCfg?.minTopUpUsd ?? MIN_PP_TOPUP_USDT);
+    const minWithdraw = Number(payCfg?.minWithdrawUsd ?? getPolicyParam('withdrawMinUsdt') ?? 20);
+    const treasuryAddr = payCfg?.treasuryAddress || '';
+    const treasuryReady = Boolean(payCfg?.treasuryConfigured && treasuryAddr);
+    const activeTab = ['topup', 'escrow', 'withdraw'].includes(this.commercialTab) ? this.commercialTab : 'topup';
+    const selChain = this.payForm.chain === 'bep20' ? 'bep20' : 'polygon';
+    const netMeta = PAYMENT_NETWORKS[selChain] || PAYMENT_NETWORKS.polygon;
+    const withdrawAccess = evaluateFeatureAccess(this.userProfile, 'withdrawEarnings');
+    const isOwner = isOwnerSessionActive();
+    const escrows = Array.isArray(this.payState.escrows) ? this.payState.escrows : [];
+    const deposits = Array.isArray(this.payState.deposits) ? this.payState.deposits : [];
+    const withdrawals = Array.isArray(this.payState.withdrawals) ? this.payState.withdrawals : [];
+    const historyRows = (Array.isArray(this.payState.history) && this.payState.history.length > 0)
+      ? this.payState.history.map((h) => ({ date: String(h.at || '').slice(0, 10), type: h.type || 'op', amount: Number(h.amountUsd ?? 0), status: h.status || '' }))
+      : (commState.history || []).map((h) => ({ date: h.date || '', type: h.type || 'op', amount: Number(h.amountJpk ?? 0), status: h.status || '' }));
 
     const canFederate = evaluateFeatureAccess(this.userProfile, 'ufiNodeFederation').allowed;
     const needsUfiSetup = canFederate && !ufiStats.connected;
@@ -5059,49 +5147,158 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Saldo y mercado</span></div>
-        <div class="auth-title" style="font-size:0.96rem;">Tu saldo y movimientos</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">${this.renderFlatIcon('market', 0)}<span>Saldo y Pagos (Fase 4)</span></div>
+          <button type="button" class="vault-mini-btn secondary" id="pay-refresh-btn" style="font-size:0.68rem;">${this.payState.loading ? 'Actualizando...' : 'Actualizar'}</button>
+        </div>
+        <div class="auth-title" style="font-size:0.96rem;">Saldo PP, escrow y retiros USDT/USDC</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">1. Tu saldo</div>
           <div class="jp-kv-grid">
-            <div>Saldo disponible: <strong>${Number(commState.balanceJpk || 0).toFixed(2)} JPK</strong></div>
-            <div>En curso: <strong>${commState.pendingOps.length}</strong></div>
-            <div>Movimientos: <strong>${commState.history.length}</strong></div>
-            <div>Revisión compra: <strong>24–48 h</strong></div>
+            <div>Saldo PP disponible: <strong>$${ppBalance.toFixed(2)}</strong></div>
+            <div>En escrow (premios): <strong>$${heldEscrow.toFixed(2)}</strong></div>
+            <div>Retirable (ganancias): <strong>$${withdrawable.toFixed(2)}</strong></div>
+            <div>Redes: <strong>Polygon · BEP-20</strong></div>
           </div>
-          ${commState.pendingOps.length > 0 ? `
-            <div style="font-size:0.72rem;margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-              ${commState.pendingOps.map((op) => `<div>• <strong>${this.escAttr(op.idu || 'IDU')}</strong> · ${this.escAttr(op.license || 'Recreativa')} · <em>${this.escAttr(op.status || 'En revisión')}</em></div>`).join('')}
-            </div>
-          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);margin-top:4px;">Aún no tienes operaciones en curso.</div>`}
+          ${this.payState.error ? `<div style="font-size:0.69rem;color:#B91C1C;margin-top:5px;">Aviso: ${this.escAttr(this.payState.error)}</div>` : ''}
         </div>
 
-        <div class="jp-section">
-          <div class="jp-section-title">2. Equivalencias y retiros</div>
-          <div class="jp-kv-grid">
-            <div>Equivalencia: <strong>1 JPK = \$1 USD</strong></div>
-            <div>Recarga inicial: <strong>5 USDT/USDC</strong></div>
-            <div>Retiro mínimo: <strong>20 USDT/USDC</strong></div>
-            <div>Redes: <strong>BEP-20 · Polygon</strong></div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
-            <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
-              <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Cómo funciona (7 diap.)</span></span>
-            </button>
-            <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
-              <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simulador de precios</span></span>
-            </button>
-          </div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <button type="button" class="vault-mini-btn ${activeTab === 'topup' ? 'primary' : 'secondary'}" data-pay-tab="topup" style="flex:1;justify-content:center;font-size:0.71rem;">Recargar PP</button>
+          <button type="button" class="vault-mini-btn ${activeTab === 'escrow' ? 'primary' : 'secondary'}" data-pay-tab="escrow" style="flex:1;justify-content:center;font-size:0.71rem;">Escrow y mov.</button>
+          <button type="button" class="vault-mini-btn ${activeTab === 'withdraw' ? 'primary' : 'secondary'}" data-pay-tab="withdraw" style="flex:1;justify-content:center;font-size:0.71rem;">Retirar</button>
         </div>
 
-        <div class="jp-section">
-          <div class="jp-section-title">3. Historial</div>
-          ${commState.history.length > 0 ? `
-            <div style="font-size:0.72rem;display:flex;flex-direction:column;gap:4px;max-height:110px;overflow-y:auto;">
-              ${commState.history.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date || '')} · <strong>${this.escAttr(h.type || 'Operación')}</strong> · ${this.escAttr(String(h.amountJpk ?? 0))} JPK (${this.escAttr(h.status || 'Cerrada')})</div>`).join('')}
+        ${activeTab === 'topup' ? `
+          <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="jp-section-title">Recargar saldo prepago PP (mínimo ${minTopUp} USDT/USDC)</div>
+            <div style="display:flex;gap:6px;">
+              <select id="pay-topup-chain" class="auth-key-input" style="flex:1;">
+                <option value="polygon" ${this.payForm.chain === 'polygon' ? 'selected' : ''}>Polygon (PoS)</option>
+                <option value="bep20" ${this.payForm.chain === 'bep20' ? 'selected' : ''}>BNB Smart Chain (BEP-20)</option>
+              </select>
+              <select id="pay-topup-token" class="auth-key-input" style="width:94px;">
+                <option value="USDT" ${this.payForm.token === 'USDT' ? 'selected' : ''}>USDT</option>
+                <option value="USDC" ${this.payForm.token === 'USDC' ? 'selected' : ''}>USDC</option>
+              </select>
             </div>
-          ` : `<div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no registras operaciones cerradas.</div>`}
+            <div style="font-size:0.70rem;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:8px;padding:7px 8px;display:flex;flex-direction:column;gap:4px;">
+              ${treasuryReady ? `
+                <div>Envía <strong>${this.escAttr(this.payForm.token)}</strong> por <strong>${this.escAttr(netMeta.label)}</strong> a:</div>
+                <div style="font-family:monospace;font-size:0.68rem;word-break:break-all;color:#0F172A;font-weight:700;">${this.escAttr(treasuryAddr)}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                  <button type="button" class="vault-mini-btn secondary" id="pay-copy-treasury" style="font-size:0.67rem;">Copiar dirección</button>
+                  <a href="${this.escAttr(netMeta.explorerAddrBase + treasuryAddr)}" target="_blank" rel="noopener" class="vault-mini-btn secondary" style="font-size:0.67rem;text-decoration:none;">Ver en explorador</a>
+                </div>
+              ` : `
+                <div style="color:#78350F;"><strong>Tesorería pendiente de activar en Cloudflare</strong> (<code>TREASURY_EVM_ADDRESS</code>). Puedes registrar tu <code>txHash</code> y quedará en revisión manual del propietario.</div>
+              `}
+            </div>
+            <input id="pay-topup-amount" type="number" min="${minTopUp}" step="0.01" class="auth-key-input" placeholder="Monto en USD/USDT (mín. ${minTopUp})" value="${this.escAttr(this.payForm.amountUsd)}" />
+            <input id="pay-topup-txhash" type="text" class="auth-key-input" placeholder="Pega tu txHash (0x...) o enlace PolygonScan/BscScan" value="${this.escAttr(this.payForm.txHash)}" />
+            <button type="button" class="sub-fn-btn primary-md" id="pay-verify-deposit-btn" style="justify-content:center;">Verificar pago</button>
+            <div style="font-size:0.67rem;color:var(--md-text-secondary);">Verificación automática on-chain sin comisión ($0). 1 JPK = 1 USDT = 1 USDC. Sin transferencias P2P libres.</div>
+            ${deposits.length > 0 ? `
+              <div style="font-size:0.68rem;border-top:1px solid #DADCE0;padding-top:5px;display:flex;flex-direction:column;gap:3px;">
+                <strong>Depósitos recientes:</strong>
+                ${deposits.slice(0, 5).map((d) => `<div>• ${this.escAttr(d.token)} ${this.escAttr(String(d.chain || '').toUpperCase())} · $${Number(d.amountUsd || d.declaredAmountUsd || 0).toFixed(2)} · <em>${this.escAttr(d.status)}</em></div>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        ${activeTab === 'escrow' ? `
+          <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="jp-section-title">Escrow activo (solo premios en dinero)</div>
+            ${escrows.length > 0 ? escrows.slice(0, 8).map((esc) => `
+              <div style="font-size:0.70rem;border:1px solid #DADCE0;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;justify-content:space-between;gap:6px;">
+                  <strong>${this.escAttr(esc.title || esc.referenceId)}</strong>
+                  <span>$${Number(esc.amountUsd || 0).toFixed(2)} · <em>${this.escAttr(esc.status)}</em></span>
+                </div>
+                ${esc.status === 'held' ? `
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+                    <input type="text" class="auth-key-input" data-esc-recipient="${this.escAttr(esc.id)}" placeholder="NODE-xxxxxxxxxxxxxx ganador" style="flex:1;min-width:140px;font-size:0.67rem;padding:4px 6px;" />
+                    <button type="button" class="vault-mini-btn primary" data-esc-release="${this.escAttr(esc.id)}" style="font-size:0.67rem;">Liberar</button>
+                    <button type="button" class="vault-mini-btn secondary" data-esc-refund="${this.escAttr(esc.id)}" style="font-size:0.67rem;">Reembolsar</button>
+                  </div>
+                ` : ''}
+              </div>
+            `).join('') : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">No tienes fondos retenidos en escrow. Los premios no monetarios no bloquean saldo.</div>`}
+
+            <div class="jp-section-title" style="margin-top:4px;">Movimientos recientes</div>
+            ${historyRows.length > 0 ? `
+              <div style="font-size:0.69rem;display:flex;flex-direction:column;gap:3px;max-height:110px;overflow-y:auto;">
+                ${historyRows.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date)} · <strong>${this.escAttr(h.type)}</strong> · $${Number(h.amount || 0).toFixed(2)} (${this.escAttr(h.status)})</div>`).join('')}
+              </div>
+            ` : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">Aún no registras movimientos.</div>`}
+
+            ${isOwner ? `
+              <details class="jp-tech-details" style="margin-top:6px;">
+                <summary>Revisión Propietario (cola manual: ${this.payState.adminQueue.length})</summary>
+                <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:5px;">
+                  <button type="button" class="vault-mini-btn secondary" id="pay-admin-refresh-q" style="font-size:0.67rem;align-self:flex-start;">Cargar cola</button>
+                  ${this.payState.adminQueue.map((q) => `
+                    <div style="font-size:0.67rem;border:1px solid #DADCE0;border-radius:6px;padding:5px 7px;display:flex;flex-direction:column;gap:4px;">
+                      <div><strong>${q.kind === 'withdraw' ? 'RETIRO' : 'DEPÓSITO'}</strong> · ${this.escAttr(q.nodeId)} · $${Number(q.amountUsd || 0).toFixed(2)} (${this.escAttr(q.token)} ${this.escAttr(q.chain)})</div>
+                      ${q.kind === 'deposit' ? `
+                        <div style="display:flex;gap:4px;">
+                          <button type="button" class="vault-mini-btn primary" data-admin-approve-dep="${this.escAttr(q.txSubKey)}" data-admin-amt="${Number(q.amountUsd || 0)}" style="font-size:0.65rem;">Aprobar</button>
+                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-dep="${this.escAttr(q.txSubKey)}" style="font-size:0.65rem;">Rechazar</button>
+                        </div>
+                      ` : `
+                        <div style="display:flex;gap:4px;align-items:center;">
+                          <input type="text" class="auth-key-input" data-admin-wd-hash="${this.escAttr(q.withdrawId)}" placeholder="txHash pago 0x..." style="flex:1;font-size:0.65rem;padding:3px 6px;" />
+                          <button type="button" class="vault-mini-btn primary" data-admin-pay-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">Marcar pagado</button>
+                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">Rechazar</button>
+                        </div>
+                      `}
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        ${activeTab === 'withdraw' ? `
+          <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="jp-section-title">Retirar ganancias (mínimo ${minWithdraw} USDT/USDC · perfil PE/PP)</div>
+            ${withdrawAccess.allowed ? `
+              <div style="font-size:0.70rem;">Disponible para retiro: <strong>$${withdrawable.toFixed(2)} USD</strong></div>
+              <div style="display:flex;gap:6px;">
+                <select id="pay-wd-chain" class="auth-key-input" style="flex:1;">
+                  <option value="polygon" ${this.payForm.wdChain === 'polygon' ? 'selected' : ''}>Polygon (PoS)</option>
+                  <option value="bep20" ${this.payForm.wdChain === 'bep20' ? 'selected' : ''}>BNB Smart Chain (BEP-20)</option>
+                </select>
+                <select id="pay-wd-token" class="auth-key-input" style="width:94px;">
+                  <option value="USDT" ${this.payForm.wdToken === 'USDT' ? 'selected' : ''}>USDT</option>
+                  <option value="USDC" ${this.payForm.wdToken === 'USDC' ? 'selected' : ''}>USDC</option>
+                </select>
+              </div>
+              <input id="pay-wd-amount" type="number" min="${minWithdraw}" step="0.01" class="auth-key-input" placeholder="Monto a retirar (mín. ${minWithdraw})" value="${this.escAttr(this.payForm.wdAmountUsd)}" />
+              <input id="pay-wd-address" type="text" class="auth-key-input" placeholder="Tu wallet destino EVM (0x...)" value="${this.escAttr(this.payForm.wdAddress)}" />
+              <button type="button" class="sub-fn-btn primary-md" id="pay-wd-submit-btn" style="justify-content:center;">Solicitar retiro</button>
+              ${withdrawals.length > 0 ? `
+                <div style="font-size:0.68rem;border-top:1px solid #DADCE0;padding-top:5px;display:flex;flex-direction:column;gap:3px;">
+                  <strong>Retiros recientes:</strong>
+                  ${withdrawals.slice(0, 5).map((w) => `<div>• ${this.escAttr(w.token)} ${this.escAttr(String(w.chain || '').toUpperCase())} · $${Number(w.amountUsd || 0).toFixed(2)} · <em>${this.escAttr(w.status)}</em></div>`).join('')}
+                </div>
+              ` : ''}
+            ` : `
+              <div style="font-size:0.72rem;color:var(--md-text-secondary);">Verifica tu perfil a PE o PP para retirar ganancias acumuladas desde ${minWithdraw} USDT/USDC.</div>
+              <button type="button" class="sub-fn-btn tonal-md" id="comm-upgrade-pe-btn" style="justify-content:center;"><span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Subir a PE para retirar</span></span></button>
+            `}
+          </div>
+        ` : ''}
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
+            <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Cómo funciona (7 diap.)</span></span>
+          </button>
+          <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
+            <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simulador de precios</span></span>
+          </button>
         </div>
 
         <details class="jp-tech-details" ${needsUfiSetup ? 'open' : ''}>
@@ -5144,9 +5341,7 @@ export class ModalManager {
           </div>
         </details>
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn primary-md" id="comm-topup-btn" style="flex:1;justify-content:center;">+ Recargar</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="comm-withdraw-btn" style="flex:1;justify-content:center;">${evaluateFeatureAccess(this.userProfile, 'withdrawEarnings').allowed ? 'Retirar' : `<span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Retirar (PE)</span></span>`}</button>
+        <div style="display:flex;gap:6px;justify-content:flex-end;">
           <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
         </div>
       </div>
@@ -5155,6 +5350,195 @@ export class ModalManager {
     const adCard = stack.querySelector('.jp-detail-card');
     adCard?.addEventListener('click', (e) => e.stopPropagation());
     this.attachCardSwipeNavigation(adCard);
+
+    stack.querySelectorAll('[data-pay-tab]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.commercialTab = btn.dataset.payTab || 'topup';
+        this.render();
+      });
+    });
+    document.getElementById('pay-refresh-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.refreshPayState({ includeAdminQueue: isOwner });
+    });
+
+    document.getElementById('pay-topup-chain')?.addEventListener('change', (e) => {
+      this.payForm.chain = e.target.value;
+      this.render();
+    });
+    document.getElementById('pay-topup-token')?.addEventListener('change', (e) => {
+      this.payForm.token = e.target.value;
+      this.render();
+    });
+    document.getElementById('pay-topup-amount')?.addEventListener('input', (e) => {
+      this.payForm.amountUsd = e.target.value;
+    });
+    document.getElementById('pay-topup-txhash')?.addEventListener('input', (e) => {
+      this.payForm.txHash = e.target.value;
+    });
+    document.getElementById('pay-copy-treasury')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard?.writeText(treasuryAddr);
+        this.onShowToast?.('Dirección de tesorería copiada');
+      } catch {
+        this.onShowToast?.('No se pudo copiar automáticamente');
+      }
+    });
+    document.getElementById('pay-verify-deposit-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const check = validateTopUpRequest({
+        chain: this.payForm.chain,
+        token: this.payForm.token,
+        amountUsd: this.payForm.amountUsd,
+        txHash: this.payForm.txHash,
+        minTopUpUsd: minTopUp
+      });
+      if (!check.ok) { this.onShowToast?.(check.error); return; }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Verificando...';
+      const res = await paymentService.verifyDeposit({
+        chain: check.chain,
+        token: check.token,
+        amountUsd: check.amountUsd,
+        txHash: check.txHash,
+        purpose: 'pp_topup'
+      });
+      if (res?.success && res.status === 'verified') {
+        this.payForm.txHash = '';
+        this.onShowToast?.(`Recarga verificada: +$${Number(res.deposit?.amountUsd || check.amountUsd).toFixed(2)} PP`);
+      } else if (res?.success && res.status === 'pending_manual') {
+        this.payForm.txHash = '';
+        this.onShowToast?.('Pago registrado en revisión manual del propietario');
+      } else {
+        this.onShowToast?.(res?.error || 'No se pudo verificar el pago');
+      }
+      await this.refreshPayState({ includeAdminQueue: isOwner });
+    });
+
+    stack.querySelectorAll('[data-esc-release]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const escId = btn.dataset.escRelease;
+        const recInp = stack.querySelector(`[data-esc-recipient="${escId}"]`);
+        const recipientNodeId = String(recInp?.value || '').trim();
+        if (!/^NODE-[a-f0-9]{14}$/.test(recipientNodeId)) {
+          this.onShowToast?.('Ingresa un NodeID válido del ganador (NODE-...)');
+          return;
+        }
+        const res = await paymentService.releaseEscrow({ escrowId: escId, recipientNodeId });
+        if (res?.success) this.onShowToast?.(`Escrow liberado a ${recipientNodeId}`);
+        else this.onShowToast?.(res?.error || 'No se pudo liberar el escrow');
+        await this.refreshPayState({ includeAdminQueue: isOwner });
+      });
+    });
+    stack.querySelectorAll('[data-esc-refund]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const escId = btn.dataset.escRefund;
+        const res = await paymentService.refundEscrow({ escrowId: escId });
+        if (res?.success) this.onShowToast?.('Escrow reembolsado a tu saldo PP');
+        else this.onShowToast?.(res?.error || 'No se pudo reembolsar');
+        await this.refreshPayState({ includeAdminQueue: isOwner });
+      });
+    });
+
+    document.getElementById('pay-admin-refresh-q')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.refreshPayState({ includeAdminQueue: true });
+    });
+    stack.querySelectorAll('[data-admin-approve-dep]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await paymentService.adminSettle({
+          action: 'approve_deposit',
+          txSubKey: btn.dataset.adminApproveDep,
+          amountUsd: Number(btn.dataset.adminAmt || 0)
+        });
+        this.onShowToast?.(res?.success ? 'Depósito aprobado y acreditado' : (res?.error || 'Error al aprobar'));
+        await this.refreshPayState({ includeAdminQueue: true });
+      });
+    });
+    stack.querySelectorAll('[data-admin-reject-dep]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await paymentService.adminSettle({
+          action: 'reject_deposit',
+          txSubKey: btn.dataset.adminRejectDep
+        });
+        this.onShowToast?.(res?.success ? 'Depósito rechazado' : (res?.error || 'Error al rechazar'));
+        await this.refreshPayState({ includeAdminQueue: true });
+      });
+    });
+    stack.querySelectorAll('[data-admin-pay-wd]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const wdId = btn.dataset.adminPayWd;
+        const hashInp = stack.querySelector(`[data-admin-wd-hash="${wdId}"]`);
+        const res = await paymentService.adminSettle({
+          action: 'mark_withdraw_paid',
+          withdrawId: wdId,
+          payoutTxHash: String(hashInp?.value || '').trim()
+        });
+        this.onShowToast?.(res?.success ? 'Retiro marcado como pagado' : (res?.error || 'Pega el txHash de pago'));
+        await this.refreshPayState({ includeAdminQueue: true });
+      });
+    });
+    stack.querySelectorAll('[data-admin-reject-wd]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const res = await paymentService.adminSettle({
+          action: 'reject_withdraw',
+          withdrawId: btn.dataset.adminRejectWd
+        });
+        this.onShowToast?.(res?.success ? 'Retiro rechazado y devuelto al saldo' : (res?.error || 'Error al rechazar'));
+        await this.refreshPayState({ includeAdminQueue: true });
+      });
+    });
+
+    document.getElementById('pay-wd-chain')?.addEventListener('change', (e) => {
+      this.payForm.wdChain = e.target.value;
+    });
+    document.getElementById('pay-wd-token')?.addEventListener('change', (e) => {
+      this.payForm.wdToken = e.target.value;
+    });
+    document.getElementById('pay-wd-amount')?.addEventListener('input', (e) => {
+      this.payForm.wdAmountUsd = e.target.value;
+    });
+    document.getElementById('pay-wd-address')?.addEventListener('input', (e) => {
+      this.payForm.wdAddress = e.target.value;
+    });
+    document.getElementById('pay-wd-submit-btn')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const check = validateWithdrawRequest({
+        amountUsd: this.payForm.wdAmountUsd,
+        availableWithdrawableUsd: withdrawable,
+        destinationAddress: this.payForm.wdAddress,
+        chain: this.payForm.wdChain,
+        token: this.payForm.wdToken,
+        minWithdrawUsd: minWithdraw
+      });
+      if (!check.ok) { this.onShowToast?.(check.error); return; }
+      const res = await paymentService.requestWithdraw({
+        chain: check.chain,
+        token: check.token,
+        amountUsd: check.amountUsd,
+        destinationAddress: check.destinationAddress
+      });
+      if (res?.success) {
+        this.onShowToast?.(`Solicitud de retiro creada: $${check.amountUsd.toFixed(2)} ${check.token}`);
+      } else {
+        this.onShowToast?.(res?.error || 'No se pudo solicitar el retiro');
+      }
+      await this.refreshPayState({ includeAdminQueue: isOwner });
+    });
+
+    document.getElementById('comm-upgrade-pe-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openProfileUpgrade('PE', `Verifica tu perfil a PE para retirar tus ganancias acumuladas (mínimo ${minWithdraw} USDT/USDC)`);
+    });
 
     document.getElementById('ufi-node-url-inp')?.addEventListener('input', () => this.applyVisualGuideCue());
     document.getElementById('ufi-sync-now-btn')?.addEventListener('click', async (e) => {
@@ -5165,19 +5549,6 @@ export class ModalManager {
       this.render();
     });
 
-    document.getElementById('comm-topup-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.onShowToast?.('Pasarela USDT/USDC (BEP-20 / Polygon / Binance Pay) se conectará en la Fase 4');
-    });
-    document.getElementById('comm-withdraw-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const acc = evaluateFeatureAccess(this.userProfile, 'withdrawEarnings');
-      if (!acc.allowed) {
-        this.openProfileUpgrade('PE', 'Verifica tu perfil a PE para retirar tus ganancias acumuladas (umbral mínimo 20 USDT/USDC)');
-        return;
-      }
-      this.onShowToast?.('Retiro USDT/USDC habilitado para perfiles verificados (mínimo 20 USDT)');
-    });
     document.getElementById('comm-open-eco-slides')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.close();
@@ -5230,7 +5601,14 @@ export class ModalManager {
               </select>
               <input id="evcfg-region" type="text" class="auth-key-input" style="flex:1;" placeholder="Región macro (ej. Global)" />
             </div>
-            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio JPK o llamado a la acción..." />
+            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Subtítulo, premio o llamado a la acción..." />
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="evcfg-prize-type" class="auth-key-input" style="flex:1;">
+                <option value="non_money">Premio no monetario (sin escrow)</option>
+                <option value="money">Premio en dinero (escrow saldo PP)</option>
+              </select>
+              <input id="evcfg-prize-usd" type="number" min="0" step="0.01" class="auth-key-input" placeholder="USD" style="width:92px;display:none;" />
+            </div>
             <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave contextuales (ej. cafe, taza, lago, taladro)" />
             <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases / normativa del concurso o aclaratoria del patrocinante (opcional)" />
             ${canAdminBillboard ? '<input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen publicitaria para la valla (opcional)" />' : ''}
@@ -5292,13 +5670,20 @@ export class ModalManager {
     this.attachCardSwipeNavigation(adCard);
 
     document.getElementById('evcfg-title')?.addEventListener('input', () => this.applyVisualGuideCue());
-    document.getElementById('evcfg-save-btn')?.addEventListener('click', (e) => {
+    const evPrizeTypeEl = document.getElementById('evcfg-prize-type');
+    const evPrizeUsdEl = document.getElementById('evcfg-prize-usd');
+    evPrizeTypeEl?.addEventListener('change', () => {
+      if (evPrizeUsdEl) evPrizeUsdEl.style.display = evPrizeTypeEl.value === 'money' ? 'block' : 'none';
+    });
+    document.getElementById('evcfg-save-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       const kind = document.getElementById('evcfg-kind')?.value || 'Patrocinado';
       const title = String(document.getElementById('evcfg-title')?.value || '').trim();
       const access = document.getElementById('evcfg-access')?.value || 'Abierta';
       const region = String(document.getElementById('evcfg-region')?.value || '').trim() || 'Global';
       const reward = String(document.getElementById('evcfg-reward')?.value || '').trim();
+      const prizeType = evPrizeTypeEl?.value === 'money' ? 'money' : 'non_money';
+      const prizeAmountUsd = prizeType === 'money' ? Math.max(0, Number(evPrizeUsdEl?.value) || 0) : 0;
       const keywords = String(document.getElementById('evcfg-keywords')?.value || '').trim();
       const rules = String(document.getElementById('evcfg-rules')?.value || '').trim();
       const imageUrl = String(document.getElementById('evcfg-img')?.value || '').trim();
@@ -5312,11 +5697,55 @@ export class ModalManager {
         return;
       }
       const id = `cmp_${Date.now().toString(36)}`;
-      const newEntry = { id, kind, title, access, region, reward, keywords, rules, imageUrl, linkUrl, createdAt: new Date().toISOString() };
+      const policyParams = getActivePolicy().params;
+      const escrowReq = evaluateEscrowRequirement(
+        { kind: 'contest', prizeType, prizeAmountUsd },
+        policyParams
+      );
+      let escrowId = null;
+      if (escrowReq.required) {
+        const lockRes = await paymentService.lockEscrow({
+          referenceId: id,
+          referenceKind: 'contest',
+          title,
+          prizeType,
+          amountUsd: escrowReq.amountUsd,
+          prizeEscrowMoneyOnly: policyParams.prizeEscrowMoneyOnly !== false
+        });
+        if (!lockRes?.success) {
+          if (lockRes?.error === 'insufficient_pp_balance') {
+            this.onShowToast?.(`Saldo PP insuficiente para bloquear $${escrowReq.amountUsd.toFixed(2)} USD. Recarga en Saldo y Pagos.`);
+            this.commercialTab = 'topup';
+            this.open('commercial');
+          } else {
+            this.onShowToast?.(lockRes?.error || 'No se pudo bloquear el escrow del premio monetario');
+          }
+          return;
+        }
+        escrowId = lockRes.escrow?.id || null;
+      }
+      const newEntry = {
+        id,
+        kind,
+        title,
+        access,
+        region,
+        reward,
+        prizeType,
+        prizeAmountUsd: escrowReq.required ? escrowReq.amountUsd : 0,
+        escrowId,
+        keywords,
+        rules,
+        imageUrl,
+        linkUrl,
+        createdAt: new Date().toISOString()
+      };
       configs.unshift(newEntry);
       try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
       this.onBillboardConfigChange?.(newEntry);
-      this.onShowToast?.(`Diapositiva [${kind}] añadida a la valla (${nextFreq} s)`);
+      this.onShowToast?.(escrowId
+        ? `[${kind}] publicado con escrow $${escrowReq.amountUsd.toFixed(2)} PP`
+        : `Diapositiva [${kind}] añadida a la valla (${nextFreq} s)`);
       this.render();
     });
 
@@ -6977,13 +7406,64 @@ export class ModalManager {
       this.pendingConfirm = null;
       this.render();
     });
-    document.getElementById('col-confirm-exec')?.addEventListener('click', (e) => {
+    document.getElementById('col-confirm-exec')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       const pending = this.pendingConfirm;
       if (!pending || pending.kind !== 'collection' || pending.collectionId !== col.id) return;
       this.pendingConfirm = null;
 
       if (pending.action === 'buy') {
+        const grossUsd = Number(col.currentPriceUsd || 0);
+        if (!col.isSeedGuide && grossUsd > 0) {
+          const resolveNode = (key) => {
+            const raw = String(key || '').trim();
+            const m = raw.match(/node-[a-f0-9]{14}/i);
+            if (m) return `NODE-${m[0].slice(5).toLowerCase()}`;
+            if ((raw === 'self:local' || raw === col.sponsorOwnerKey) && /^NODE-[a-f0-9]{14}$/i.test(col.sponsorNodeId || '')) {
+              return `NODE-${col.sponsorNodeId.slice(5).toLowerCase()}`;
+            }
+            return '';
+          };
+          const sponsorNode = /^NODE-[a-f0-9]{14}$/i.test(col.sponsorNodeId || '')
+            ? `NODE-${col.sponsorNodeId.slice(5).toLowerCase()}`
+            : '';
+          const payouts = [];
+          const snapItems = Array.isArray(col.itemSnapshots) ? col.itemSnapshots : [];
+          const totalRef = snapItems.reduce((s, it) => s + Math.max(0, Number(it?.vfUsd || 0)), 0);
+          const netPool = Math.max(0, Math.round((grossUsd - computeMarginalProtocolCommission(grossUsd)) * 10000) / 10000);
+          if (snapItems.length > 0 && totalRef > 0) {
+            const byNode = new Map();
+            for (const s of snapItems) {
+              const target = resolveNode(s.ownerKey) || sponsorNode;
+              if (!target) continue;
+              const share = Math.max(0, Number(s.vfUsd || 0)) / totalRef;
+              byNode.set(target, (byNode.get(target) || 0) + netPool * share);
+            }
+            for (const [nodeId, amt] of byNode.entries()) {
+              if (amt > 0) payouts.push({ nodeId, amountUsd: Math.round(amt * 10000) / 10000 });
+            }
+          } else if (sponsorNode && netPool > 0) {
+            payouts.push({ nodeId: sponsorNode, amountUsd: netPool });
+          }
+          const spendRes = await paymentService.spendBalance({
+            amountUsd: grossUsd,
+            purpose: 'collection_purchase',
+            referenceId: col.id,
+            title: col.title || col.id,
+            payouts
+          });
+          if (!spendRes?.success) {
+            if (spendRes?.error === 'insufficient_pp_balance') {
+              this.onShowToast?.(`Saldo PP insuficiente ($${Number(spendRes.availableUsd || 0).toFixed(2)} USD). Recarga para comprar.`);
+              this.commercialTab = 'topup';
+              this.open('commercial');
+            } else {
+              this.onShowToast?.(spendRes?.error || 'No se pudo debitar la compra en saldo PP');
+              this.render();
+            }
+            return;
+          }
+        }
         const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
         if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
         this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
