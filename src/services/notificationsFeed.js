@@ -7,6 +7,7 @@ import { EVENTS_CONFIG_KEY } from './billboardEngine.js';
 import { getGovernanceRole, GOVERNANCE_ROLES } from '../domain/profileAccess.js';
 import { getMasterDataCounter } from './dataTransferControl.js';
 import { getCollectionNotifications, loadCommercialCollections } from './collectionsEngine.js';
+import { t, formatNumber } from '../i18n/index.js';
 
 const READ_IDS_KEY = 'joubipick_notif_read_ids_v1';
 
@@ -51,68 +52,68 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
       id: 'evt-concurso-arquitectura',
       kind: 'Concurso',
       isExample: true,
-      title: 'Concurso Arquitectura y Luz Natural',
-      region: 'Global · Latinoamérica y Europa',
+      title: t('notif.ex.arch.title'),
+      region: t('notif.ex.arch.region'),
       keywords: 'arquitectura, edificio, luz, ventana, calle',
-      description: 'Ejemplo guía de concurso fotográfico enfocado en luz natural y composición 6D (/ Técnica y + Artística).',
-      deadline: 'Ejemplo guía',
+      description: t('notif.ex.arch.desc'),
+      deadline: t('notif.ex.deadline'),
       prizeType: 'non_money',
       prizeAmountUsd: 0,
-      reward: 'Reconocimiento comunitario (ejemplo guía)'
+      reward: t('notif.ex.arch.reward')
     },
     {
       id: 'evt-mision-agua',
       kind: 'Misión',
       isExample: true,
-      title: 'Misión Fotográfica: Fuentes de Agua y Humedales',
-      region: 'América · Cuencas y Costas',
+      title: t('notif.ex.water.title'),
+      region: t('notif.ex.water.region'),
       keywords: 'agua, rio, lago, laguna, mar, playa, costa',
-      description: 'Ejemplo guía de misión documental con ubicación macro (EXIF) para el Atlas ambiental abierto.',
-      deadline: 'Ejemplo guía',
+      description: t('notif.ex.water.desc'),
+      deadline: t('notif.ex.deadline'),
       prizeType: 'non_money',
       prizeAmountUsd: 0,
-      reward: 'Mención en Atlas (ejemplo guía)'
+      reward: t('notif.ex.water.reward')
     },
     {
       id: 'evt-investigacion-clima',
       kind: 'Investigación',
       isExample: true,
-      title: 'Investigación Ciudadana: Biodiversidad y Clima Urbano',
-      region: 'Global · Universidades aliadas',
+      title: t('notif.ex.climate.title'),
+      region: t('notif.ex.climate.region'),
       keywords: 'arbol, bosque, planta, cielo, nube, ciudad, naturaleza',
-      description: 'Ejemplo guía de ciencia ciudadana sobre vegetación y clima urbano con privacidad geoExact: null.',
-      deadline: 'Ejemplo guía',
+      description: t('notif.ex.climate.desc'),
+      deadline: t('notif.ex.deadline'),
       prizeType: 'non_money',
       prizeAmountUsd: 0,
-      reward: 'Crédito ciudadano (ejemplo guía)'
+      reward: t('notif.ex.climate.reward')
     },
     {
       id: 'evt-evento-patrimonio',
       kind: 'Evento',
       isExample: true,
-      title: 'Encuentro Global de Patrimonio y Vida Cotidiana',
-      region: 'Global · Ciudades históricas',
+      title: t('notif.ex.heritage.title'),
+      region: t('notif.ex.heritage.region'),
       keywords: 'cultura, plaza, tradicion, familia, cafe, reunion',
-      description: 'Ejemplo guía de exhibición colectiva en el mosaico UFI y el Atlas Fotográfico Mundial.',
-      deadline: 'Ejemplo guía',
+      description: t('notif.ex.heritage.desc'),
+      deadline: t('notif.ex.deadline'),
       prizeType: 'non_money',
       prizeAmountUsd: 0,
-      reward: 'Destacado en mosaico (ejemplo guía)'
+      reward: t('notif.ex.heritage.reward')
     }
   ];
 
   const mappedAtlas = (Array.isArray(defaultAtlasEvents) ? defaultAtlasEvents : []).map((ev, idx) => ({
     id: ev.id || `atlas-ev-${idx}`,
     kind: ev.kind || 'Evento',
-    title: ev.title || 'Evento en Atlas',
+    title: ev.title || t('notif.defaultAtlasTitle'),
     region: ev.region || ev.macro?.ciudad || ev.city || 'Global',
     keywords: Array.isArray(ev.keywords) ? ev.keywords.join(', ') : String(ev.keywords || (Array.isArray(ev.tags) ? ev.tags.join(', ') : '')),
-    description: ev.description || ev.rules || 'Convocatoria geográfica visible en el Atlas Fotográfico.',
+    description: ev.description || ev.rules || t('notif.defaultAtlasDesc'),
     rules: ev.rules || ev.description || '',
-    access: ev.access || 'Abierta',
-    deadline: ev.deadline || (ev.status === 'closed' ? 'Cerrada' : 'Activa'),
+    access: ev.access || t('notif.accessOpen'),
+    deadline: ev.deadline || (ev.status === 'closed' ? t('notif.statusClosed') : t('notif.statusActive')),
     reward: ev.reward || '',
-    sponsorName: ev.sponsorName || ev.organizer || 'Comunidad JoubiPick',
+    sponsorName: ev.sponsorName || ev.organizer || t('notif.defaultSponsor'),
     coverImageUrl: ev.coverImageUrl || ev.imageUrl || '',
     imageUrl: ev.imageUrl || ev.coverImageUrl || '',
     coverSourceIdu: ev.coverSourceIdu || null,
@@ -136,15 +137,15 @@ export function loadAllCatalogEvents(defaultAtlasEvents = []) {
     .map((c, idx) => ({
       id: c.id || `custom-ev-${idx}`,
       kind: c.kind || 'Evento',
-      title: c.title || 'Convocatoria UFI',
+      title: c.title || t('notif.defaultCustomTitle'),
       region: c.region || 'Global',
       keywords: Array.isArray(c.keywords) ? c.keywords.join(', ') : String(c.keywords || ''),
-      description: c.description || c.rules || 'Convocatoria configurada en JoubiPick.',
+      description: c.description || c.rules || t('notif.defaultCustomDesc'),
       rules: c.rules || c.description || '',
-      access: c.access || 'Abierta',
-      deadline: c.deadline || (c.status === 'closed' ? 'Cerrada' : 'Activa'),
+      access: c.access || t('notif.accessOpen'),
+      deadline: c.deadline || (c.status === 'closed' ? t('notif.statusClosed') : t('notif.statusActive')),
       reward: c.reward || '',
-      sponsorName: c.sponsorName || c.organizer || 'Comunidad JoubiPick',
+      sponsorName: c.sponsorName || c.organizer || t('notif.defaultSponsor'),
       coverImageUrl: c.coverImageUrl || c.imageUrl || '',
       imageUrl: c.imageUrl || c.coverImageUrl || '',
       coverSourceIdu: c.coverSourceIdu || null,
@@ -198,14 +199,14 @@ export function buildNotificationsAndNewsFeed({
   for (const cn of colNotifs.slice(0, 12)) {
     notifications.push({
       id: cn.id,
-      category: cn.category || 'Colección CP/CC',
-      title: cn.title || 'Actividad en colección',
+      category: cn.category || t('notif.colCategory'),
+      title: cn.title || t('notif.colDefaultTitle'),
       body: cn.body || '',
       accent: cn.accent || '#0B57D0',
       icon: cn.icon || 'layers',
       actionType: 'openCollection',
       collectionId: cn.collectionId,
-      actionLabel: 'Ver conjunto'
+      actionLabel: t('notif.viewSet')
     });
   }
 
@@ -213,77 +214,77 @@ export function buildNotificationsAndNewsFeed({
   notifications.push({
     id: 'notif-mission-invite-agua',
     isExample: true,
-    category: 'Ejemplo guía · Misión',
-    title: 'Misión de ejemplo: Fuentes de Agua y Humedales',
-    body: 'Así se verá una invitación directa para aportar fotografías con ubicación macro (EXIF) en el Atlas.',
+    category: t('notif.exMissionCat'),
+    title: t('notif.exMissionTitle'),
+    body: t('notif.exMissionBody'),
     accent: '#137333',
     icon: 'target',
     actionType: 'openEvent',
     eventId: 'evt-mision-agua',
-    actionLabel: 'Ver ejemplo'
+    actionLabel: t('notif.viewExample')
   });
 
   notifications.push({
     id: 'notif-collab-cc-invite',
     isExample: true,
-    category: 'Agrupación colaborativa (CC)',
-    title: 'Invitación a colección colaborativa regional',
-    body: 'Únete a la agrupación colaborativa de documentación urbana y patrimonio en el Atlas.',
+    category: t('notif.exCcCat'),
+    title: t('notif.exCcTitle'),
+    body: t('notif.exCcBody'),
     accent: '#007B83',
     icon: 'globe',
     actionType: 'openCatalog',
     filterKind: 'Evento',
-    actionLabel: 'Explorar'
+    actionLabel: t('notif.explore')
   });
 
   notifications.push({
     id: 'notif-contest-closing-arq',
     isExample: true,
-    category: 'Ejemplo guía · Concurso',
-    title: 'Concurso de ejemplo: Arquitectura y Luz Natural',
-    body: 'Consulta cómo se presentan las bases, el ranking comparativo 6D y el cierre con ganador.',
+    category: t('notif.exContestCat'),
+    title: t('notif.exContestTitle'),
+    body: t('notif.exContestBody'),
     accent: '#EA8600',
     icon: 'alert',
     actionType: 'openEvent',
     eventId: 'evt-concurso-arquitectura',
-    actionLabel: 'Ver bases'
+    actionLabel: t('notif.viewRules')
   });
 
   if (normProfile === 'PE' || normProfile === 'PP') {
     notifications.push({
       id: 'notif-ad-purchase-req',
       isExample: true,
-      category: 'Compra / Venta UF · AD',
-      title: 'Solicitud de licencia comercial disponible',
-      body: 'Tienes habilitada la recepción de pagos directos USDT/USDC y seguimiento de licencias en el Módulo Comercial.',
+      category: t('notif.saleCat'),
+      title: t('notif.saleTitle'),
+      body: t('notif.saleBody'),
       accent: '#0B57D0',
       icon: 'market',
       actionType: 'openCommercial',
-      actionLabel: 'Ir a Mercado'
+      actionLabel: t('notif.goMarket')
     });
 
     notifications.push({
       id: 'notif-payment-status',
       isExample: true,
-      category: 'Aviso de pagos (JPK / USDT)',
-      title: 'Liquidación directa sin reparto fijo activa',
-      body: 'Revisa tu saldo, operaciones en curso e histórico de pagos en 1 JPK = 1 USDT = 1 USDC.',
+      category: t('notif.payCat'),
+      title: t('notif.payTitle'),
+      body: t('notif.payBody'),
       accent: '#137333',
       icon: 'check',
       actionType: 'openCommercial',
-      actionLabel: 'Ver saldo'
+      actionLabel: t('notif.viewBalance')
     });
   } else {
     notifications.push({
       id: 'notif-pi-upgrade-hint',
       isExample: true,
-      category: 'Compra / Venta UF',
-      title: 'Compra JPK o verifica tu perfil a PE para cobrar',
-      body: 'Como PI puedes adquirir licencias en el UFI. Verifica tu perfil a PE para recibir pagos y crear convocatorias.',
+      category: t('notif.piCat'),
+      title: t('notif.piTitle'),
+      body: t('notif.piBody'),
       accent: '#0B57D0',
       icon: 'market',
       actionType: 'openCommercial',
-      actionLabel: 'Módulo Comercial'
+      actionLabel: t('notif.commercialModule')
     });
   }
 
@@ -293,13 +294,13 @@ export function buildNotificationsAndNewsFeed({
     if (totalAd >= 2000 || nodes >= 15) {
       notifications.push({
         id: `notif-scale-alert-${totalAd >= 4000 ? 'crit' : 'warn'}`,
-        category: 'Monitor de Escala Fase 4',
-        title: totalAd >= 4000 ? 'Escala crítica alcanzada (activar D1 + R2)' : 'Aviso temprano de crecimiento UFI',
-        body: `${totalAd.toLocaleString('es')} AD indexados en ${nodes} nodos federados.`,
+        category: t('notif.scaleCat'),
+        title: totalAd >= 4000 ? t('notif.scaleCritTitle') : t('notif.scaleWarnTitle'),
+        body: t('notif.scaleBody', { total: formatNumber(totalAd), nodes }),
         accent: '#D93025',
         icon: 'alert',
         actionType: 'openCommercial',
-        actionLabel: 'Ver monitor'
+        actionLabel: t('notif.viewMonitor')
       });
     }
   }
@@ -312,13 +313,13 @@ export function buildNotificationsAndNewsFeed({
     if (pendingReqs.length > 0) {
       notifications.push({
         id: `notif-gov-pending-${pendingReqs.length}`,
-        category: `Gobernanza (${gov})`,
-        title: `${pendingReqs.length} solicitud(es) AD "Por autorizar"`,
-        body: 'Hay solicitudes de exportación/importación pendientes de autorización o denegación en el Contador Maestro.',
+        category: t('notif.govCat', { role: gov }),
+        title: t('notif.govPendingTitle', { count: pendingReqs.length }),
+        body: t('notif.govPendingBody'),
         accent: '#7C3AED',
         icon: 'shield',
         actionType: 'openGovernance',
-        actionLabel: 'Revisar ahora'
+        actionLabel: t('notif.reviewNow')
       });
     }
   }
@@ -328,13 +329,13 @@ export function buildNotificationsAndNewsFeed({
     if (pendingAi > 0) {
       notifications.push({
         id: `notif-ai-pending-${pendingAi}`,
-        category: 'Visión IA · Galeria JoubiPick',
-        title: `${pendingAi} fotografía(s) con Visión IA pendiente`,
-        body: 'Completa el análisis semántico para mejorar la aparición de tus UF en búsquedas globales.',
+        category: t('notif.aiPendingCat'),
+        title: t('notif.aiPendingTitle', { count: pendingAi }),
+        body: t('notif.aiPendingBody'),
         accent: '#EA8600',
         icon: 'ai',
         actionType: 'openVault',
-        actionLabel: 'Abrir galería'
+        actionLabel: t('notif.openGallery')
       });
     }
   }
@@ -343,32 +344,35 @@ export function buildNotificationsAndNewsFeed({
   const activeCols = loadCommercialCollections().filter((c) => c && c.status === 'active');
   for (const col of activeCols.slice(0, 4)) {
     const floorNote = col.hasThirdPartyItems
-      ? `Piso protegido ${Math.round(Number(col.floorPct || 0) * 100)}%`
-      : 'Libre oferta';
+      ? t('notif.floorProtected', { pct: Math.round(Number(col.floorPct || 0) * 100) })
+      : t('notif.freeOffer');
     news.push({
       id: `news-col-${col.id}`,
       isExample: Boolean(col.isSeedGuide),
-      category: `Novedad · ${col.kind === 'CC' ? 'Colección Colectiva' : 'Colección Personal'}`,
-      scope: `${col.iduIds?.length || 0} UF · ${floorNote}`,
+      category: t('notif.newsColCat', { kind: col.kind === 'CC' ? t('notif.kindCC') : t('notif.kindCP') }),
+      scope: t('notif.newsColScope', { count: col.iduIds?.length || 0, floor: floorNote }),
       title: col.title,
-      body: `Valor ref. $${Number(col.referenceTotalUsd || 0).toFixed(2)} USD · Precio actual $${Number(col.currentPriceUsd || 0).toFixed(2)} USD · Ofertas ±10%.`,
+      body: t('notif.newsColBody', {
+        ref: Number(col.referenceTotalUsd || 0).toFixed(2),
+        cur: Number(col.currentPriceUsd || 0).toFixed(2)
+      }),
       accent: '#0B57D0',
       icon: 'layers',
       actionType: 'openCollection',
       collectionId: col.id,
       keywords: (col.topKeywords || []).join(', '),
-      actionLabel: 'Ver conjunto'
+      actionLabel: t('notif.viewSet')
     });
   }
 
   for (const ev of catalogEvents.slice(0, 6)) {
     const scopeLabel = ev.keywords
-      ? `Etiquetas: ${String(ev.keywords).split(',').slice(0, 3).join(', ')}`
-      : (ev.region || 'Pública global');
+      ? t('notif.tagsScope', { tags: String(ev.keywords).split(',').slice(0, 3).join(', ') })
+      : (ev.region || t('notif.publicGlobal'));
     news.push({
       id: `news-${ev.id}`,
       isExample: Boolean(ev.isExample),
-      category: `Novedad · ${ev.kind}`,
+      category: t('notif.newsEventCat', { kind: ev.kind }),
       scope: `${ev.region || 'Global'} · ${scopeLabel}`,
       title: ev.title,
       body: ev.description,
@@ -377,7 +381,7 @@ export function buildNotificationsAndNewsFeed({
       actionType: 'openEvent',
       eventId: ev.id,
       keywords: ev.keywords,
-      actionLabel: 'Ver convocatoria'
+      actionLabel: t('notif.viewEvent')
     });
   }
 

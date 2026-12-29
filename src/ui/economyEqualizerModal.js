@@ -6,6 +6,7 @@
 
 import { classifyImageQualityTier } from '../services/deviceVault.js';
 import { renderInlineIcon, DIMENSION_META, renderDimIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
+import { t } from '../i18n/index.js';
 
 const WEIGHTS = Object.freeze({ social: 0.15, tecnica: 0.25, artistica: 0.25, comercial: 0.15, cultural: 0.20 });
 
@@ -246,9 +247,9 @@ export class EconomyEqualizerModal {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;">
           <div class="eq-box" style="font-size:0.72rem;">
             <div style="font-weight:700;margin-bottom:6px;">Banco 2 · Doble Candado de Calidad</div>
-            <div style="display:flex;justify-content:space-between;"><span>Megapíxeles reales</span><strong id="jpeq-v-mp" style="font-variant-numeric:tabular-nums;">6.5 MP</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>${t('eq.realMp')}</span><strong id="jpeq-v-mp" style="font-variant-numeric:tabular-nums;">6.5 MP</strong></div>
             <input id="jpeq-s-mp" type="range" min="0.2" max="24" step="0.1" value="6.5" style="width:100%;accent-color:#0B57D0;" />
-            <div style="display:flex;justify-content:space-between;margin-top:6px;"><span>Nitidez óptica</span><strong id="jpeq-v-sharp" style="font-variant-numeric:tabular-nums;">76%</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:6px;"><span>${t('eq.opticalSharpness')}</span><strong id="jpeq-v-sharp" style="font-variant-numeric:tabular-nums;">76%</strong></div>
             <input id="jpeq-s-sharp" type="range" min="15" max="100" step="1" value="76" style="width:100%;accent-color:#137333;" />
           </div>
 
@@ -396,7 +397,7 @@ export class EconomyEqualizerModal {
 
     setTxt('#jpeq-v-mp', `${mp.toFixed(1)} MP`);
     setTxt('#jpeq-v-sharp', `${sharp}%`);
-    setTxt('#jpeq-v-kc', kc === 1 ? '1 (única)' : `${kc} similares`);
+    setTxt('#jpeq-v-kc', kc === 1 ? t('eq.uniqueOne') : t('eq.similarCount', { count: kc }));
     setTxt('#jpeq-v-n', `${fmtInt(n)} UF`);
     setTxt('#jpeq-v-u', fmtInt(u));
     setTxt('#jpeq-pond', `POND ${pond.toFixed(3)}`);

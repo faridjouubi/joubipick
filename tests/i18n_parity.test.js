@@ -16,6 +16,8 @@ import { filterAndSortPickTerms } from '../src/domain/pickEngine.js';
 import { getUpdateInstructionsForPlatform } from '../src/domain/appUpdatePolicy.js';
 import { evaluateUfiPublicationEligibility } from '../src/domain/ufiPrivacyPolicy.js';
 import { buildRemoveSinglePhotoConfirmation } from '../src/domain/photoRemovalPolicy.js';
+import { validateTopUpRequest } from '../src/domain/paymentsPolicy.js';
+import { buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -126,14 +128,19 @@ test('i18n Paquete A: getSpeechLocale, atributos data-i18n* de index.html, pick 
   assert.equal(getUpdateInstructionsForPlatform('android_apk').actionLabel, 'Descargar mejora');
 });
 
-test('i18n Paquete B y C: todas las claves estáticas t(...) de UI/políticas existen en es, en y pt', () => {
+test('i18n Paquete B, C y D: todas las claves estáticas t(...) de UI/políticas/main existen en es, en y pt', () => {
   const files = [
+    'src/main.js',
     'src/ui/modals.js',
     'src/ui/map.js',
     'src/ui/canvas.js',
     'src/ui/introPresentation.js',
+    'src/ui/economyEqualizerModal.js',
     'src/domain/ufiPrivacyPolicy.js',
-    'src/domain/photoRemovalPolicy.js'
+    'src/domain/photoRemovalPolicy.js',
+    'src/domain/paymentsPolicy.js',
+    'src/domain/ownerGovernance.js',
+    'src/services/notificationsFeed.js'
   ];
   const keyRegex = /\bt\(\s*'([a-zA-Z0-9_.-]+)'/g;
   const usedKeys = new Set();
@@ -144,7 +151,7 @@ test('i18n Paquete B y C: todas las claves estáticas t(...) de UI/políticas ex
       usedKeys.add(m[1]);
     }
   }
-  assert.ok(usedKeys.size >= 240, `Se esperaban >= 240 claves estáticas t() en UI/políticas (encontradas: ${usedKeys.size})`);
+  assert.ok(usedKeys.size >= 400, `Se esperaban >= 400 claves estáticas t() en la app (encontradas: ${usedKeys.size})`);
   const esDict = getRawDictionary('es');
   const enDict = getRawDictionary('en');
   const ptDict = getRawDictionary('pt');
@@ -173,4 +180,23 @@ test('i18n Paquete C: privacidad OPOND y borrado cambian dinámicamente entre ES
   }
   assert.equal(evaluateUfiPublicationEligibility(sampleUnverified).badgeLabel, 'Solo en Mis fotos (sin analizar)');
   assert.equal(buildRemoveSinglePhotoConfirmation({ item: sampleItem }).title, '¿Eliminar esta foto de JoubiPick?');
+});
+
+test('i18n Paquete D: pagos y notificaciones/novedades cambian dinámicamente entre ES, EN y PT', () => {
+  try {
+    setLang('en');
+    assert.equal(validateTopUpRequest({ chain: 'solana', token: 'USDT', amountUsd: 10, txHash: '0x' + 'a'.repeat(64) }).error, 'Unsupported network. Use Polygon or BEP-20.');
+    const feedEn = buildNotificationsAndNewsFeed({ profile: 'PI' });
+    assert.ok(feedEn.notifications.some((n) => n.title.includes('Water Sources & Wetlands')));
+
+    setLang('pt');
+    assert.equal(validateTopUpRequest({ chain: 'solana', token: 'USDT', amountUsd: 10, txHash: '0x' + 'a'.repeat(64) }).error, 'Rede não suportada. Use Polygon ou BEP-20.');
+    const feedPt = buildNotificationsAndNewsFeed({ profile: 'PI' });
+    assert.ok(feedPt.notifications.some((n) => n.title.includes('Fontes de Água e Áreas Úmidas')));
+  } finally {
+    setLang('es');
+  }
+  assert.equal(validateTopUpRequest({ chain: 'solana', token: 'USDT', amountUsd: 10, txHash: '0x' + 'a'.repeat(64) }).error, 'Red no soportada. Usa Polygon o BEP-20.');
+  const feedEs = buildNotificationsAndNewsFeed({ profile: 'PI' });
+  assert.ok(feedEs.notifications.some((n) => n.title.includes('Fuentes de Agua y Humedales')));
 });

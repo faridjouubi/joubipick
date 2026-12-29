@@ -3,6 +3,8 @@
  * Sin dependencias de DOM, fetch ni localStorage.
  */
 
+import { t } from '../i18n/index.js';
+
 export const PAYMENT_NETWORKS = Object.freeze({
   polygon: Object.freeze({
     id: 'polygon',
@@ -296,18 +298,18 @@ export function validateTopUpRequest({
   minTopUpUsd = MIN_PP_TOPUP_USDT
 } = {}) {
   const normChain = normalizeChain(chain);
-  if (!normChain) return { ok: false, error: 'Red no soportada. Usa Polygon o BEP-20.' };
+  if (!normChain) return { ok: false, error: t('payErr.unsupportedChain') };
   const normToken = normalizeToken(token);
-  if (!normToken) return { ok: false, error: 'Moneda no soportada. Usa USDT o USDC.' };
+  if (!normToken) return { ok: false, error: t('payErr.unsupportedToken') };
   const normHash = normalizeTxHash(txHash);
-  if (!normHash) return { ok: false, error: 'Pega un txHash válido (0x...) o el enlace de PolygonScan/BscScan.' };
+  if (!normHash) return { ok: false, error: t('payErr.invalidTxHash') };
   const amt = roundMoney(amountUsd);
   const minAmt = Math.max(0, roundMoney(minTopUpUsd));
   if (!Number.isFinite(amt) || amt <= 0) {
-    return { ok: false, error: 'Indica un monto válido mayor a 0.' };
+    return { ok: false, error: t('payErr.invalidAmount') };
   }
   if (amt < minAmt) {
-    return { ok: false, error: `La recarga mínima de saldo PP es ${minAmt} USDT/USDC.` };
+    return { ok: false, error: t('payErr.minTopup', { min: minAmt }) };
   }
   return { ok: true, chain: normChain, token: normToken, amountUsd: amt, txHash: normHash };
 }
@@ -321,24 +323,24 @@ export function validateWithdrawRequest({
   minWithdrawUsd = DEFAULT_WITHDRAW_MIN_USDT
 } = {}) {
   const normChain = normalizeChain(chain);
-  if (!normChain) return { ok: false, error: 'Red no soportada. Usa Polygon o BEP-20.' };
+  if (!normChain) return { ok: false, error: t('payErr.unsupportedChain') };
   const normToken = normalizeToken(token);
-  if (!normToken) return { ok: false, error: 'Moneda no soportada. Usa USDT o USDC.' };
+  if (!normToken) return { ok: false, error: t('payErr.unsupportedToken') };
   const addr = String(destinationAddress || '').trim();
   if (!isValidEvmAddress(addr)) {
-    return { ok: false, error: 'Ingresa una dirección EVM válida (0x seguido de 40 caracteres).' };
+    return { ok: false, error: t('payErr.invalidEvm') };
   }
   const amt = roundMoney(amountUsd);
   const minAmt = Math.max(0, roundMoney(minWithdrawUsd));
   const avail = roundMoney(availableWithdrawableUsd);
   if (!Number.isFinite(amt) || amt <= 0) {
-    return { ok: false, error: 'Indica un monto de retiro válido.' };
+    return { ok: false, error: t('payErr.invalidWithdrawAmount') };
   }
   if (amt < minAmt) {
-    return { ok: false, error: `El retiro mínimo vigente es ${minAmt} USDT/USDC.` };
+    return { ok: false, error: t('payErr.minWithdraw', { min: minAmt }) };
   }
   if (amt > avail + 0.0001) {
-    return { ok: false, error: `Saldo retirable insuficiente ($${avail.toFixed(2)} USD disponibles).` };
+    return { ok: false, error: t('payErr.insufficientWithdrawable', { avail: avail.toFixed(2) }) };
   }
   return {
     ok: true,

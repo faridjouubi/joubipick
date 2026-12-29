@@ -10,7 +10,7 @@ import { paymentService } from './services/payments.js';
 import { computeMarginalProtocolCommission } from './services/collectionsEngine.js';
 import { snapshotFilesToMemory, runResilientBatch } from './domain/batchIngest.js';
 import { loadPlatformPolicy, getPolicyParam } from './domain/ownerGovernance.js';
-import { detectInitialLang, applyDomI18n, subscribeLangChange } from './i18n/index.js';
+import { t, detectInitialLang, applyDomI18n, subscribeLangChange } from './i18n/index.js';
 import {
   captureReferralFromLocation,
   reconcileReferralAttributionWithOwnNode,
@@ -777,10 +777,10 @@ function resolvePendingSharedDeepLinks() {
       }
       refreshCanvas();
       modals.openContestRules(ev);
-      showToast(`Convocatoria abierta: ${ev.title}`);
+      showToast(t('toast.contestOpened', { title: ev.title }));
     } else {
       modals.open('notif');
-      showToast('Esta convocatoria es local o ya cerró · mostrando convocatorias disponibles');
+      showToast(t('toast.contestLocalOrClosed'));
     }
   }
   if (pendingSharedIduId) {
@@ -789,9 +789,9 @@ function resolvePendingSharedDeepLinks() {
     const targetTile = findTileNearCenter(iduId);
     if (targetTile) {
       canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
-      showToast(`UF centrada: ${buildCleanShareLabel(targetTile)} · tócala para ver su ficha 6D`);
+      showToast(t('toast.ufFocused', { label: buildCleanShareLabel(targetTile) }));
     } else {
-      showToast(`No se encontró la UF "${iduId}" en el UFI`);
+      showToast(t('toast.ufNotFound', { id: iduId }));
     }
   }
   if (pendingSharedCpFocus) {
@@ -1609,7 +1609,7 @@ const aiQueue = new AiVisionQueue({
     }
   },
   onAuthError: () => {
-    showToast('Clave API de Visión IA inválida o sin permiso · revisa Autorizaciones');
+    showToast(t('toast.aiKeyInvalid'));
   }
 });
 
@@ -1673,10 +1673,10 @@ const modals = new ModalManager({
     const res = await triggerPwaInstallPrompt();
     modals.setState({ pwaInstall: getPwaInstallState() });
     if (res.outcome === 'accepted') {
-      showToast('Acceso directo de JoubiPick creado en tu pantalla');
+      showToast(t('toast.shortcutCreated'));
       if (modals.activeOverlay === 'menu' || modals.activeOverlay === 'menuBottom') modals.render();
     } else if (res.outcome === 'dismissed') {
-      showToast('Puedes crear el acceso directo cuando quieras desde Configuración');
+      showToast(t('toast.shortcutLater'));
     }
   },
   onSearchText: (query, { silent = false } = {}) => {
@@ -1710,9 +1710,9 @@ const modals = new ModalManager({
         if (!silent) {
           const preview = (trans.es || []).slice(0, 6).join(', ');
           if (res2.matchedCount > 0) {
-            showToast(`Traducción automática (${preview}): ${res2.matchedCount} UF encontradas`);
+            showToast(t('toast.autoTranslateFound', { preview, count: res2.matchedCount }));
           } else if (preview) {
-            showToast(`Sin coincidencias para "${preview}" en las UF actuales`);
+            showToast(t('toast.autoTranslateEmpty', { preview }));
           }
         }
       });
@@ -1720,10 +1720,10 @@ const modals = new ModalManager({
     if (!silent) {
       if (textQuery && res.matchedCount === 0) {
         showToast(shouldTranslate
-          ? `Buscando traducción universal para "${query}"…`
-          : `Ninguna foto coincide con "${query}" · manteniendo mosaico con fotos`);
+          ? t('toast.translatingQuery', { query })
+          : t('toast.noQueryMatches', { query }));
       } else if (textQuery) {
-        showToast(`${res.matchedCount} UF coinciden con "${query}" · navega para explorar temas relacionados`);
+        showToast(t('toast.queryMatches', { count: res.matchedCount, query }));
       }
     }
     if (mapExplorer.isOpen()) {
@@ -1737,7 +1737,7 @@ const modals = new ModalManager({
     refreshCanvas();
     canvas.focusOn({ x: 0, y: 0 });
     saveSessionNow();
-    if (city) showToast(`Ubicación macro: ${city}`);
+    if (city) showToast(t('toast.macroLocation', { city }));
   },
   onOpenMap: () => {
     atlasReturnState = modals.isOpen()
@@ -1777,8 +1777,8 @@ const modals = new ModalManager({
     if (selectedTerms.length > 0) {
       showToast(
         res.matchedCount > 0
-          ? `${res.matchedCount} UF coinciden con ${selectedTerms.join(' + ')}`
-          : 'Sin coincidencias exactas para esa combinación'
+          ? t('toast.tagsMatched', { count: res.matchedCount, terms: selectedTerms.join(' + ') })
+          : t('toast.tagsNoExact')
       );
     }
   },
@@ -1786,7 +1786,7 @@ const modals = new ModalManager({
     if (!ALL_PONDER_DIMENSIONS.includes(dimKey)) return;
     if (activePonderDimensions.has(dimKey)) {
       if (activePonderDimensions.size <= 1) {
-        showToast('Mantén al menos 1 ponderación activa para ordenar el mosaico');
+        showToast(t('toast.keepOnePonder'));
         return;
       }
       activePonderDimensions.delete(dimKey);
@@ -1802,7 +1802,7 @@ const modals = new ModalManager({
     refreshCanvas();
     canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
     syncAtlasFabVisibility();
-    showToast('Todas las ponderaciones activas (5/5)');
+    showToast(t('toast.allPondersActive'));
   },
   onResetFilters: () => {
     mapExplorer.close();
@@ -1824,14 +1824,14 @@ const modals = new ModalManager({
     refreshCanvas();
     saveSessionNow();
     syncAtlasFabVisibility();
-    showToast('UFI completo restablecido');
+    showToast(t('toast.ufiRestored'));
   },
   onFilterMyGallery: () => {
     sharedCpSpec = null;
     if (!onlyMyGallery) {
       const gpCountNow = getFullVisualUniverse().filter(isItemInMyGp).length;
       if (gpCountNow === 0) {
-        showToast('Tu GP está vacía · Sube fotos en Carpeta/Cámara o guarda favoritas con ☆');
+        showToast(t('toast.gpEmpty'));
         return;
       }
       onlyMyGallery = true;
@@ -1841,21 +1841,21 @@ const modals = new ModalManager({
       refreshCanvas();
       saveSessionNow();
       syncAtlasFabVisibility();
-      showToast(`Vista: Mi Galería Personal (GP) · ${gpCountNow} UF`);
+      showToast(t('toast.gpView', { count: gpCountNow }));
       return;
     }
     onlyMyGallery = false;
     refreshCanvas();
     saveSessionNow();
     syncAtlasFabVisibility();
-    showToast('Mostrando UFI completo');
+    showToast(t('toast.showingFullUfi'));
   },
   onFilterCollectionsMode: () => {
     sharedCpSpec = null;
     if (!onlyCollectionsMode) {
       const colMap = buildActiveCollectionIndex(loadCommercialCollections());
       if (colMap.size === 0) {
-        showToast('Aún no hay colecciones CP o CC activas en el UFI');
+        showToast(t('toast.noActiveCollections'));
         return;
       }
       onlyCollectionsMode = true;
@@ -1865,19 +1865,19 @@ const modals = new ModalManager({
       refreshCanvas();
       saveSessionNow();
       syncAtlasFabVisibility();
-      showToast(`Vista: Solo Colecciones CP / CC · ${colMap.size} UF`);
+      showToast(t('toast.collectionsView', { count: colMap.size }));
       return;
     }
     onlyCollectionsMode = false;
     refreshCanvas();
     saveSessionNow();
     syncAtlasFabVisibility();
-    showToast('Mostrando UFI completo');
+    showToast(t('toast.showingFullUfi'));
   },
   onOpenCertificate: () => {
     const target = modals.currentCardItem || lastSelectedMosaicItem || canvas.getCenterFocalItem() || baseCatalog[0] || null;
     if (!target) {
-      showToast('No hay ninguna UF disponible para certificar');
+      showToast(t('toast.noUfToCertify'));
       return;
     }
     modals.openCertificateModal(target);
@@ -1889,15 +1889,15 @@ const modals = new ModalManager({
     saveSessionNow();
     syncAtlasFabVisibility();
     if (!isDateFilterActive(dateFilter)) {
-      showToast('Plazo restablecido: Todo el UFI');
+      showToast(t('toast.dateReset'));
       return;
     }
     const res = getFilterResult();
     const label = formatDateFilterSummary(dateFilter);
     if (res.matchedCount === 0) {
-      showToast(`Sin UF en "${label}" · Toca "Ver UFI" para volver`);
+      showToast(t('toast.dateEmpty', { label }));
     } else {
-      showToast(`${label} · ${res.matchedCount} UF`);
+      showToast(t('toast.dateFiltered', { label, count: res.matchedCount }));
     }
   },
   onInspectCenter: () => {
@@ -1912,11 +1912,11 @@ const modals = new ModalManager({
     if (!item) return;
     if (!isAiVisionReady()) {
       modals.open('auth');
-      showToast('Ingresa y aprueba tu clave API de Gemini una sola vez para activar Visión IA');
+      showToast(t('toast.aiKeySetupHint'));
       return;
     }
     aiQueue.enqueue([item], { priorityFirst: true });
-    showToast(`En cola prioritaria de Visión IA: ${item.title || item.id}`);
+    showToast(t('toast.aiQueuedPriority', { title: item.title || item.id }));
   },
   onSaveAiConfig: (patch) => {
     const next = saveAiVisionConfig(patch);
@@ -1931,19 +1931,19 @@ const modals = new ModalManager({
     if (aiQueue.userPaused || aiQueue.pausedReason) {
       aiQueue.resume();
       enqueuePendingAiGallery();
-      showToast('Cola Visión IA reanudada');
+      showToast(t('toast.aiResumed'));
     } else if (aiQueue.running || aiQueue.queue.length > 0) {
       aiQueue.pause();
-      showToast('Cola Visión IA en pausa');
+      showToast(t('toast.aiPaused'));
     } else {
       const queued = enqueuePendingAiGallery();
-      showToast(queued > 0 ? `Visión IA encolando ${queued} UF pendientes` : 'Todas las UF ya tienen análisis IA');
+      showToast(queued > 0 ? t('toast.aiEnqueuing', { count: queued }) : t('toast.aiAllAnalyzed'));
     }
   },
   onUploadClick: async ({ mode = 'files' } = {}) => {
     if (!currentConsent?.accepted) {
       modals.open('auth');
-      showToast('Aprueba las autorizaciones de Galeria JoubiPick para cargar tus fotos');
+      showToast(t('toast.vaultAuthUpload'));
       return;
     }
     if (mode === 'folder') {
@@ -1958,7 +1958,7 @@ const modals = new ModalManager({
         if (res.files.length > 0) {
           await ingestDeviceFiles(res.files, { fromCamera: false });
         } else {
-          showToast(`Carpeta "${res.folderName || VAULT_FOLDER_NAME}" sin imágenes nuevas`);
+          showToast(t('toast.folderNoNew', { folder: res.folderName || VAULT_FOLDER_NAME }));
         }
         return;
       }
@@ -1977,7 +1977,7 @@ const modals = new ModalManager({
   onCameraClick: async () => {
     if (!currentConsent?.accepted) {
       modals.open('auth');
-      showToast('Aprueba las autorizaciones de Galeria JoubiPick para usar la cámara');
+      showToast(t('toast.vaultAuthCamera'));
       return;
     }
     if (currentConsent.locationGeo !== false && currentGeoStatus?.isSecureContext) {
@@ -1991,7 +1991,7 @@ const modals = new ModalManager({
   onSaveCameraConfig: async (cfg) => {
     currentCameraConfig = await saveCameraConfig(cfg);
     modals.setState({ cameraConfig: currentCameraConfig });
-    showToast('Relación Cámara ↔ Galeria JoubiPick guardada');
+    showToast(t('toast.cameraVaultSaved'));
   },
   onLinkDirectory: async () => {
     if (!currentConsent?.accepted) {
@@ -2000,7 +2000,7 @@ const modals = new ModalManager({
     }
     const res = await linkDeviceDirectory();
     if (!res.supported) {
-      showToast(res.reason || 'Selector de carpeta fija requiere HTTPS o APK nativo');
+      showToast(res.reason || t('toast.fixedFolderNeedsHttps'));
       return;
     }
     if (res.handle) {
@@ -2011,7 +2011,7 @@ const modals = new ModalManager({
       if (scan.files.length > 0) {
         await ingestDeviceFiles(scan.files, { fromCamera: false });
       } else {
-        showToast(`Carpeta "${res.name}" vinculada y sincronizada`);
+        showToast(t('toast.folderLinkedSynced', { name: res.name }));
       }
     }
   },
@@ -2023,7 +2023,7 @@ const modals = new ModalManager({
         if (nativeScan.files.length > 0) {
           await ingestDeviceFiles(nativeScan.files, { fromCamera: false });
         } else {
-          showToast(`${VAULT_FOLDER_NAME} al día (sin imágenes nuevas)`);
+          showToast(t('toast.vaultUpToDate', { folder: VAULT_FOLDER_NAME }));
         }
         return;
       }
@@ -2034,7 +2034,7 @@ const modals = new ModalManager({
     if (scan.files.length > 0) {
       await ingestDeviceFiles(scan.files, { fromCamera: false });
     } else {
-      showToast(`Carpeta "${scan.name || VAULT_FOLDER_NAME}" al día (sin imágenes nuevas)`);
+      showToast(t('toast.folderUpToDate', { name: scan.name || VAULT_FOLDER_NAME }));
     }
   },
   onApproveConsent: async (consentPayload) => {
@@ -2056,33 +2056,33 @@ const modals = new ModalManager({
       const geoRes = await requestDeviceLocationAuthorization();
       currentGeoStatus = await getGeolocationStatus();
       if (geoRes.status === 'granted') {
-        geoMsg = ' · GPS relativo activo';
+        geoMsg = t('toast.geoRelativeOn');
         reevaluateLegacyItems();
   enqueuePendingAiGallery();
       } else if (geoRes.status === 'insecure_http') {
-        geoMsg = ' · GPS navegador requiere HTTPS/APK (usando EXIF / mapa / zona)';
+        geoMsg = t('toast.geoNeedsHttps');
       }
     }
     modals.setState({ consent: currentConsent, vaultInfo: currentVaultInfo, geoStatus: currentGeoStatus });
     const queuedAi = enqueuePendingAiGallery();
     syncGlobalUfiIndex({ silent: true, trigger: 'consent' }).catch(() => {});
-    const aiMsg = queuedAi > 0 ? ` · Cola Visión IA: ${queuedAi} UF` : '';
-    showToast(`Autorizaciones aprobadas · Carpeta ${VAULT_FOLDER_NAME} activa${geoMsg}${aiMsg}`);
+    const aiMsg = queuedAi > 0 ? t('toast.aiQueueSuffix', { count: queuedAi }) : '';
+    showToast(t('toast.authApproved', { folder: VAULT_FOLDER_NAME, geo: geoMsg, ai: aiMsg }));
   },
   onExportVaultBackup: async () => {
     const count = await exportVaultBackup();
-    showToast(`Respaldo ${VAULT_FOLDER_NAME} exportado (${count} UF offline)`);
+    showToast(t('toast.vaultExported', { folder: VAULT_FOLDER_NAME, count }));
   },
   onSaveGoogleDriveConfig: (cfg) => {
     const saved = saveDriveConfig(cfg);
     pushDriveStateToUi();
-    showToast('Configuración Google Drive (/JoubiPick/) guardada');
+    showToast(t('toast.driveConfigSaved'));
     return saved;
   },
   onConnectGoogleDrive: async () => {
     const cfg = getDriveConfig();
     if (!cfg.clientId) {
-      showToast('Ingresa tu Google Cloud OAuth Client ID en "Configurar OAuth gratuito ($0)"');
+      showToast(t('toast.driveNeedsClientId'));
       return { ok: false };
     }
     setDriveBusyState(true, 'Conectando con Google Drive…');
@@ -2090,7 +2090,7 @@ const modals = new ModalManager({
     try {
       const authRes = await requestDriveAccessToken({ clientId: cfg.clientId, prompt: 'consent' });
       if (!authRes.ok || !authRes.accessToken) {
-        showToast(authRes.error || 'No se pudo conectar Google Drive');
+        showToast(authRes.error || t('toast.driveConnectError'));
         return { ok: false };
       }
       const struct = await ensureDriveJoubiPickStructure({
@@ -2117,7 +2117,7 @@ const modals = new ModalManager({
   onDisconnectGoogleDrive: () => {
     disconnectDriveSession();
     pushDriveStateToUi();
-    showToast('Sesión de Google Drive desconectada');
+    showToast(t('toast.driveDisconnected'));
   },
   onSyncGoogleDriveNow: async () => {
     await syncCloudDriveNow({ silent: false, includeUfiBridge: true });
@@ -2128,7 +2128,7 @@ const modals = new ModalManager({
   onSaveLocalContinuityConfig: (cfg) => {
     const saved = saveLocalContinuityConfig(cfg);
     pushLocalContinuityStateToUi();
-    showToast('Configuración de carpeta de continuidad guardada');
+    showToast(t('toast.continuityConfigSaved'));
     return saved;
   },
   onLinkLocalContinuityFolder: async () => {
@@ -2222,9 +2222,9 @@ const modals = new ModalManager({
             }
           } catch {}
           syncBillboardSlides();
-          showToast(`Valla global publicada en la red UFI (${pub.billboard.durationDays} días)`);
+          showToast(t('toast.billboardPublished', { days: pub.billboard.durationDays }));
         } else if (pub?.error) {
-          showToast(`Guardada localmente · sync global pendiente (${pub.error})`);
+          showToast(t('toast.billboardLocalPending', { error: pub.error }));
         }
       }
       return;
@@ -2238,19 +2238,19 @@ const modals = new ModalManager({
   onOpenPonderPresentation: () => introPlayer.open(0, 'ponder'),
   onOpenEconomyEqualizer: () => economyEqualizer.open(),
   onDownloadIntroSlidesPng: async () => {
-    showToast('Generando 6 diapositivas PNG 1080×1920 (9:16)…');
+    showToast(t('toast.introGen6'));
     await downloadAllIntroSlidesPng();
-    showToast('6 diapositivas PNG iniciales descargadas');
+    showToast(t('toast.introDone6'));
   },
   onDownloadEconomySlidesPng: async () => {
-    showToast('Generando 7 diapositivas PNG del Núcleo Económico (1080×1920)…');
+    showToast(t('toast.ecoGen7'));
     await downloadAllEconomySlidesPng();
-    showToast('7 diapositivas PNG del Núcleo Económico descargadas');
+    showToast(t('toast.ecoDone7'));
   },
   onDownloadPonderSlidesPng: async () => {
-    showToast('Generando 7 diapositivas PNG de Ponderaciones 6D (1080×1920)…');
+    showToast(t('toast.ponderGen7'));
     await downloadAllPonderSlidesPng();
-    showToast('7 diapositivas PNG de Ponderaciones 6D descargadas');
+    showToast(t('toast.ponderDone7'));
   },
   onImportVaultBackup: async (file) => {
     try {
@@ -2277,9 +2277,9 @@ const modals = new ModalManager({
       modals.setState({ catalog: baseCatalog });
       modals.render();
       enqueuePendingAiGallery();
-      showToast(`Respaldo fusionado: +${res.addedCount} nuevas · ${res.updatedCount} actualizadas (${res.totalAfter} UF)`);
+      showToast(t('toast.backupMerged', { added: res.addedCount, updated: res.updatedCount, total: res.totalAfter }));
     } catch (err) {
-      showToast(`No se pudo importar el respaldo: ${err?.message || 'archivo inválido'}`);
+      showToast(t('toast.backupImportError', { error: err?.message || t('toast.invalidFile') }));
     }
   },
   onPurgePlaceholderItems: async () => {
@@ -2287,7 +2287,7 @@ const modals = new ModalManager({
       .filter((it) => Boolean(it.isUserUpload) && isSvgPlaceholderThumbnail(it))
       .map((it) => it.id);
     if (badIds.length === 0) {
-      showToast('No hay archivos sin imagen real pendientes de limpiar');
+      showToast(t('toast.noPlaceholders'));
       return 0;
     }
     const idSet = new Set(badIds);
@@ -2299,7 +2299,7 @@ const modals = new ModalManager({
     tiledDeskItems = buildDeskGrid(baseCatalog);
     refreshCanvas();
     saveSessionNow();
-    showToast(`Se limpiaron ${badIds.length} archivo(s) sin imagen real (.HEIC / ilegibles)`);
+    showToast(t('toast.placeholdersCleaned', { count: badIds.length }));
     return badIds.length;
   },
   onDeleteOwnPhoto: async (item) => {
@@ -2310,11 +2310,11 @@ const modals = new ModalManager({
     }
     const res = await removeOwnPhotosLocallyAndFromUfi([item]);
     if (res.withdrawnError) {
-      showToast('Eliminada de tu galería local (retiro UFI pendiente por red)');
+      showToast(t('toast.deletedLocalUfiPending'));
     } else if (res.withdrawnCount > 0) {
-      showToast('Foto eliminada de tu galería y retirada del Índice Global UFI');
+      showToast(t('toast.deletedLocalAndUfi'));
     } else {
-      showToast('Foto eliminada de JoubiPick (tu original HD sigue en tu dispositivo)');
+      showToast(t('toast.deletedLocalOnly'));
     }
     return { ok: true, ...res };
   },
@@ -2325,14 +2325,14 @@ const modals = new ModalManager({
       blockMinorsInUfi
     });
     if (info.removable.length === 0) {
-      showToast('No hay fotos bloqueadas pendientes de desincorporar');
+      showToast(t('toast.noBlockedToClean'));
       return { ok: true, removedCount: 0, skippedProtectedCount: info.skippedProtectedCount };
     }
     const res = await removeOwnPhotosLocallyAndFromUfi(info.removable);
     const suffix = info.skippedProtectedCount > 0
-      ? ` · ${info.skippedProtectedCount} protegida(s) por venta/colección`
+      ? t('toast.blockedProtectedSuffix', { count: info.skippedProtectedCount })
       : '';
-    showToast(`Se desincorporaron ${info.removable.length} foto(s) bloqueada(s)${suffix}`);
+    showToast(t('toast.blockedRemoved', { count: info.removable.length, suffix }));
     return { ok: true, removedCount: info.removable.length, skippedProtectedCount: info.skippedProtectedCount, ...res };
   },
   onClearUserBatch: async () => {
@@ -2370,15 +2370,15 @@ const modals = new ModalManager({
     modals.setState({ linkedDirStatus: currentLinkedDirStatus, selectedTerms: new Set(), textQuery: '', selectedGeo: '' });
     refreshCanvas();
     saveSessionNow();
-    showToast('Lote limpiado · carpeta origen desvinculada (puedes subir fotos nuevas o restaurar)');
+    showToast(t('toast.batchCleared'));
   },
   onToggleSavedCp: (iduId) => {
     if (savedCpIds.has(iduId)) {
       savedCpIds.delete(iduId);
-      showToast('Retirada de tu GP / CP');
+      showToast(t('toast.removedFromGp'));
     } else {
       savedCpIds.add(iduId);
-      showToast('UF guardada en tu GP / CP local');
+      showToast(t('toast.savedToGp'));
     }
     persistSavedCpIds(savedCpIds);
     modals.setState({ gpCount: savedCpIds.size });
@@ -2429,7 +2429,7 @@ const modals = new ModalManager({
   },
   onShareCp: () => {
     if (savedCpIds.size === 0) {
-      showToast('Guarda al menos 1 UF en tu GP / CP para compartirla');
+      showToast(t('toast.saveOneBeforeShare'));
       return;
     }
     const list = Array.from(savedCpIds).join(',');
@@ -2484,7 +2484,7 @@ const modals = new ModalManager({
       tags: Array.isArray(normalized.keywords) ? normalized.keywords : []
     };
     syncAtlasFabVisibility();
-    showToast(`Selecciona o toma una foto para participar en "${normalized.title}"`);
+    showToast(t('toast.selectPhotoForContest', { title: normalized.title }));
     if (mode === 'camera') {
       playUiSound('shutter');
       cameraPickerEl?.click();
@@ -2496,7 +2496,7 @@ const modals = new ModalManager({
     if (!slide?.id || !itemId) return { ok: false };
     const target = baseCatalog.find((it) => it?.id === itemId && it.isUserUpload);
     if (!target) {
-      showToast('No se encontró la foto propia seleccionada');
+      showToast(t('toast.ownPhotoNotFound'));
       return { ok: false };
     }
     target.sourceMetadata = {
@@ -2537,7 +2537,7 @@ const modals = new ModalManager({
     }
     modals.setState({ allItems: baseCatalog, catalog: baseCatalog });
     refreshCanvas();
-    showToast(`Foto postulada a "${slide.title}"`);
+    showToast(t('toast.photoNominated', { title: slide.title }));
     return { ok: true, item: target };
   },
   onContestClosed: (updatedContest) => {
@@ -2565,9 +2565,9 @@ const modals = new ModalManager({
       canvas.focusOn({ x: 0, y: 0 }, { zoom: 1.35 });
     }
     if (res.matchedCount === 0) {
-      showToast(`Aún no hay fotos en "${focusedContestFilter.title}"`);
+      showToast(t('toast.contestNoPhotosYet', { title: focusedContestFilter.title }));
     } else {
-      showToast(`${res.matchedCount} UF en "${focusedContestFilter.title}"`);
+      showToast(t('toast.contestCount', { count: res.matchedCount, title: focusedContestFilter.title }));
     }
   },
   onShareApp: () => openShareAppModal(),
@@ -2595,14 +2595,18 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
     saveSessionNow();
     showToast(
-      `Regreso a PI completado · ${res.releasedCollectionsCount} colecciones liberadas · ${res.pausedCampaignsCount} campañas pausadas · Saldo ${res.preservedBalanceJpk.toFixed(2)} JPK intacto`
+      t('toast.returnedToPi', {
+        cols: res.releasedCollectionsCount,
+        camps: res.pausedCampaignsCount,
+        bal: res.preservedBalanceJpk.toFixed(2)
+      })
     );
     return res;
   },
   onReactivateAccount: () => {
     recordUserActivity('manual_reactivation');
     syncAccountLifecycleToUi();
-    showToast('Cuenta reactivada · Estado: Activo');
+    showToast(t('toast.accountReactivated'));
   },
   onStartCollectionBuilder: () => {
     focusedCollectionId = null;
@@ -2613,7 +2617,7 @@ const modals = new ModalManager({
     refreshCanvas();
     canvas.targetCamera = { x: 0, y: 0, zoom: canvas.camera.zoom };
     syncCollectionBuilderUi();
-    showToast('Modo CP/CC: solo UF vírgenes al centro (ya vendidas expulsadas y bloqueadas)');
+    showToast(t('toast.cpCcModeActive'));
   },
   onFocusCollectionInMosaic: (colId) => {
     if (!colId) return;
@@ -2626,7 +2630,7 @@ const modals = new ModalManager({
     canvas.targetCamera = { x: 0, y: 0, zoom: 1.0 };
     refreshCanvas();
     syncCollectionBuilderUi();
-    showToast('Mostrando UF de la colección en el mosaico · Toca cualquiera para abrir su Ficha 6D');
+    showToast(t('toast.collectionOpenedInMosaic'));
   },
   onExitCollectionBuilder: () => {
     collectionBuilderActive = false;
@@ -2697,7 +2701,7 @@ const modals = new ModalManager({
     if (!serverConnected) {
       const priceUsd = Number(item?.licenses?.[licenseType]?.priceUsd ?? item?.licenses?.[licenseType]?.priceJpk ?? 0);
       if (!(priceUsd > 0)) {
-        showToast('Precio de licencia no disponible para esta UF');
+        showToast(t('toast.licensePriceUnavailable'));
         return;
       }
       const authorNode = /^NODE-[a-f0-9]{14}$/i.test(item?.nodeId || '')
@@ -2717,30 +2721,38 @@ const modals = new ModalManager({
       if (res?.success && res.receipt) {
         modals.close();
         showToast(
-          `Licencia ${licenseType} confirmada · $${Number(res.receipt.chargedAmountUsd).toFixed(2)} PP (${res.receipt.receiptId.slice(0, 12)})`
+          t('toast.licenseConfirmedPp', {
+            type: licenseType,
+            amount: Number(res.receipt.chargedAmountUsd).toFixed(2),
+            receipt: res.receipt.receiptId.slice(0, 12)
+          })
         );
       } else if (res?.error === 'insufficient_pp_balance') {
-        showToast(`Saldo PP insuficiente ($${Number(res.availableUsd || 0).toFixed(2)}). Recarga en Saldo y Pagos.`);
+        showToast(t('toast.insufficientPp', { avail: Number(res.availableUsd || 0).toFixed(2) }));
         modals.commercialTab = 'topup';
         modals.open('commercial');
       } else {
-        showToast(res?.error || 'No se pudo liquidar la licencia');
+        showToast(res?.error || t('toast.licenseSettleError'));
       }
       return;
     }
     const quote = await api.quoteLicense(item.id, licenseType);
     if (!quote.success) {
-      showToast(quote.error || 'No se pudo cotizar la licencia');
+      showToast(quote.error || t('toast.licenseQuoteError'));
       return;
     }
     const payment = await api.confirmPayment(item.id, licenseType, 'USDT');
     if (payment.success && payment.receipt) {
       modals.close();
       showToast(
-        `Licencia ${licenseType} confirmada · $${Number(payment.receipt.chargedAmountUsd).toFixed(2)} USDT (${payment.receipt.receiptId.slice(0, 12)})`
+        t('toast.licenseConfirmedUsdt', {
+          type: licenseType,
+          amount: Number(payment.receipt.chargedAmountUsd).toFixed(2),
+          receipt: payment.receipt.receiptId.slice(0, 12)
+        })
       );
     } else {
-      showToast(payment.error || 'Error al confirmar la operación');
+      showToast(payment.error || t('toast.paymentConfirmError'));
     }
   }
 });
@@ -2768,12 +2780,12 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
       const first = [...res.items].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
       if (first) canvas.focusOn(first);
       if (res.broadenedLabel) {
-        showToast(`Ampliado a ${res.broadenedLabel} (${res.matchedCount} UF)${textQuery ? ` + "${textQuery}"` : ''}`);
+        showToast(t('toast.geoBroadened', { label: res.broadenedLabel, count: res.matchedCount, q: textQuery ? ` + "${textQuery}"` : '' }));
       } else {
-        showToast(`${res.matchedCount} UF en ${selectedGeo}${textQuery ? ` + "${textQuery}"` : ''}`);
+        showToast(t('toast.geoFiltered', { count: res.matchedCount, geo: selectedGeo, q: textQuery ? ` + "${textQuery}"` : '' }));
       }
     } else if (loc) {
-      showToast(`Sin UF en ${loc.label}${textQuery ? ` para "${textQuery}"` : ''}; mostrando UFI cercano`);
+      showToast(t('toast.geoNoUfNear', { label: loc.label, q: textQuery ? ` · "${textQuery}"` : '' }));
     }
   },
   onSelectIdu: (item) => {
@@ -2792,7 +2804,7 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     refreshCanvas();
     syncCollectionBuilderUi();
     syncAtlasFabVisibility();
-    showToast('Colección abierta en el mosaico · Toca cualquier UF para ver su Ficha 6D');
+    showToast(t('toast.colOpenTap6d'));
   },
   onOpenCollectionOrEvent: (tags, label) => {
     selectedTerms = (tags || []).map((t) => String(t).toLowerCase());
@@ -2806,12 +2818,12 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
     const first = [...getFilteredItems()].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
     if (first) canvas.focusOn(first);
     syncAtlasFabVisibility();
-    showToast(`Explorando: ${label}`);
+    showToast(t('toast.exploringLabel', { label }));
   },
   onParticipateEvent: (evt) => {
     pendingEventParticipation = evt;
     syncAtlasFabVisibility();
-    showToast(`Selecciona una foto para participar en "${evt.title}"`);
+    showToast(t('toast.selectPhotoEvent', { title: evt.title }));
     filePickerEl?.click();
   },
   onShareEvent: (evt) => {
@@ -2831,7 +2843,7 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
   onCreateEvent: async (payload) => {
     const role = String(payload.organizerRole || modals.userProfile || 'PE').toUpperCase();
     if (role !== 'PE' && role !== 'PP') {
-      showToast('Solo perfiles verificados PE o PP pueden instalar eventos en el Atlas');
+      showToast(t('toast.onlyPePpEvents'));
       return null;
     }
     let nodeId = 'NODE-local';
@@ -2863,11 +2875,11 @@ const mapExplorer = new MapExplorer(mapLayerEl, {
       const pub = await publishUfiEvent(record, ufiCfg.nodeUrl);
       if (pub.success && pub.event) {
         globalUfiEvents = [pub.event, ...globalUfiEvents.filter((e) => e?.id !== pub.event.id)];
-        showToast(`Publicado en el Atlas y UFI global: ${pub.event.title}`);
+        showToast(t('toast.eventPublishedGlobal', { title: pub.event.title }));
         return pub.event;
       }
     }
-    showToast(`Guardado localmente en el Atlas: ${record.title}`);
+    showToast(t('toast.eventSavedLocal', { title: record.title }));
     return record;
   },
   onClose: () => {
@@ -3330,7 +3342,7 @@ const canvas = new Canvas(
       const activeCols = loadCommercialCollections();
       const elig = evaluateCollectionEligibility(clickedItem, activeCols);
       if (!elig.eligible) {
-        showToast(elig.reason || 'UF no elegible para colección');
+        showToast(elig.reason || t('toast.ufNotEligibleCol'));
         return;
       }
       const id = clickedItem.id;
@@ -3459,7 +3471,7 @@ cbPublishBtnEl?.addEventListener('click', (e) => {
     .map((id) => baseCatalog.find((x) => x.id === id))
     .filter(Boolean);
   if (selectedItems.length < 2) {
-    showToast('Selecciona al menos 2 UF vírgenes para crear una colección');
+    showToast(t('toast.selectTwoVirginUf'));
     return;
   }
   modals.openCollectionCreator(selectedItems, { suggestedTitle: pendingSuggestedCollectionTitle });
@@ -3482,10 +3494,10 @@ function launchCollectionSuggestion(sug) {
     collectionSuggestPillEl?.classList.add('is-hidden');
     refreshCanvas();
     syncCollectionBuilderUi();
-    showToast(`Preseleccionadas ${collectionSelectedIds.length} UF · toca cualquiera para agregar o quitar`);
+    showToast(t('toast.preselectedColUf', { count: collectionSelectedIds.length }));
   } else {
     modals.open('profileUpgrade');
-    showToast('Las colecciones CP/CC se activan al pasar a perfil PP');
+    showToast(t('toast.colsRequirePp'));
   }
 }
 
@@ -3787,7 +3799,7 @@ ponderFabStackEl?.querySelectorAll('[data-fab-dim]').forEach((btn) => {
     if (!ALL_PONDER_DIMENSIONS.includes(dimKey)) return;
     if (activePonderDimensions.has(dimKey)) {
       if (activePonderDimensions.size <= 1) {
-        showToast('Mantén al menos 1 ponderación activa para ordenar el mosaico');
+        showToast(t('toast.keepOnePonder'));
         return;
       }
       activePonderDimensions.delete(dimKey);
@@ -3799,7 +3811,7 @@ ponderFabStackEl?.querySelectorAll('[data-fab-dim]').forEach((btn) => {
     syncAtlasFabVisibility();
     const meta = DIMENSION_META[dimKey];
     const isOn = activePonderDimensions.has(dimKey);
-    showToast(`${meta?.label || dimKey} ${isOn ? 'activa' : 'desactivada'} · ${activePonderDimensions.size}/5`);
+    showToast(t('toast.dimToggled', { label: meta?.label || dimKey, state: isOn ? t('toast.dimOn') : t('toast.dimOff'), count: activePonderDimensions.size }));
   });
 });
 notifFabEl?.addEventListener('click', (e) => {
@@ -3821,9 +3833,9 @@ installFabEl?.addEventListener('click', async (e) => {
     modals.setState({ pwaInstall: nextSt });
     syncAtlasFabVisibility();
     if (res.outcome === 'accepted') {
-      showToast('Acceso directo de JoubiPick creado en tu pantalla');
+      showToast(t('toast.shortcutCreated'));
     } else if (res.outcome === 'dismissed') {
-      showToast('Cuando quieras, toca el botón azul de la derecha para crear el acceso');
+      showToast(t('toast.installDismissed'));
     }
     return;
   }
@@ -3861,7 +3873,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   refreshCanvas();
   saveSessionNow();
   syncAtlasFabVisibility();
-  showToast('Mostrando UFI completo');
+  showToast(t('toast.showingFullUfi'));
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
   playUiSound('pick');
@@ -3886,7 +3898,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const parts = [];
     if (snap.ignoredNonImageCount > 0) parts.push(`${snap.ignoredNonImageCount} no-imagen`);
     if (snap.unreadableCount > 0) parts.push(`${snap.unreadableCount} ilegible(s)`);
-    showToast(`No se encontraron imágenes legibles (${parts.join(' · ') || '0 archivos'})`);
+    showToast(t('toast.noReadableImages', { info: parts.join(' · ') || '0' }));
     return;
   }
 
@@ -3910,8 +3922,8 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     }
     showToast(
       snap.imageFiles.length === 1
-        ? 'Esta foto ya está en tu galería (no se duplicó) · Te la enfocamos aquí'
-        : 'Todas las fotos elegidas ya están en tu galería (0 duplicadas)'
+        ? t('toast.alreadyInGalleryFocused')
+        : t('toast.allAlreadyInGallery')
     );
     return;
   }
@@ -4251,7 +4263,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     addedCount++;
   }, {
     onProgress: ({ index, total }) => {
-      if (total > 1) showToast(`Procesando foto ${index + 1} de ${total}…`);
+      if (total > 1) showToast(t('toast.processingPhoto', { index: index + 1, total }));
     }
   }).finally(() => {
     if (uploadGuardActive) {
@@ -4288,61 +4300,69 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     (it) => Boolean(it.isUserUpload) && Boolean(it.thumbnailUrl || it.mediaUrl) && !isSvgPlaceholderThumbnail(it)
   ).length;
   const needsContinuityPermNote = addedCount > 0 && currentContinuityDirHandle && currentContinuityPermission !== 'granted'
-    ? ' · Pulsa "Sincronizar ahora" en /JoubiPick/ para respaldar originales HD'
+    ? t('toast.continuitySyncNote')
     : '';
   const pendingAiNote = hasPendingUnanalyzedNew
-    ? ' · Visible solo en Mis fotos hasta completar Visión IA'
+    ? t('toast.pendingAiOnlyMyPhotos')
     : '';
   const cameraStorageNote = (fromCamera && addedCount > 0)
     ? (isNativeAndroidApp() && lastNativeVaultPath
-      ? ` · Guardada en ${lastNativeVaultPath}`
-      : ' · Guardada en bóveda del navegador (para copia en carpeta del celular usa el APK o Drive)')
+      ? t('toast.cameraSavedNative', { path: lastNativeVaultPath })
+      : t('toast.cameraSavedBrowser'))
     : '';
   if (pendingEventParticipation) {
-    showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}${cameraStorageNote}`);
+    showToast(t('toast.ufSentToEvent', { title: pendingEventParticipation.title, folder: VAULT_FOLDER_NAME, camNote: cameraStorageNote }));
     pendingEventParticipation = null;
   } else if (addedCount === 0 && promotedQualityCount > 0 && externalConflictCount === 0 && identicalCount === 0 && derivativeCount === 0) {
     showToast(
       promotedQualityCount === 1
-        ? 'Foto existente mejorada con tu versión original (mayor calidad / GPS, sin duplicar)'
-        : `${promotedQualityCount} foto(s) existentes mejoradas con versión original (sin duplicar)`
+        ? t('toast.qualityPromotedOne')
+        : t('toast.qualityPromotedMany', { count: promotedQualityCount })
     );
   } else if (addedCount === 0 && externalConflictCount > 0 && identicalCount === 0 && derivativeCount === 0 && promotedQualityCount === 0) {
     showToast(
       externalConflictCount === 1
-        ? 'Esta fotografía ya fue registrada previamente en el UFI; prevalece el primer registro'
-        : `${externalConflictCount} foto(s) omitidas: ya estaban registradas en el UFI`
+        ? t('toast.externalConflictOne')
+        : t('toast.externalConflictMany', { count: externalConflictCount })
     );
   } else if (addedCount === 0 && (skippedUnreadableCount > 0 || failedCount > 0) && identicalCount === 0 && derivativeCount === 0 && externalConflictCount === 0 && promotedQualityCount === 0) {
     const errBits = [];
-    if (skippedUnreadableCount > 0) errBits.push(`${skippedUnreadableCount} ilegible(s)/.HEIC`);
-    if (failedCount > 0) errBits.push(`${failedCount} con error`);
-    showToast(`No se pudo cargar el lote (${errBits.join(', ')})`);
+    if (skippedUnreadableCount > 0) errBits.push(t('toast.errUnreadable', { count: skippedUnreadableCount }));
+    if (failedCount > 0) errBits.push(t('toast.errFailed', { count: failedCount }));
+    showToast(t('toast.batchLoadError', { errors: errBits.join(', ') }));
   } else if (addedCount === 0 && (identicalCount > 0 || derivativeCount > 0 || externalConflictCount > 0 || promotedQualityCount > 0)) {
     const parts = [];
-    if (promotedQualityCount > 0) parts.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
-    if (identicalCount > 0) parts.push(`${identicalCount} copia(s) idéntica(s)`);
-    if (derivativeCount > 0) parts.push(`${derivativeCount} derivada(s)`);
-    if (externalConflictCount > 0) parts.push(`${externalConflictCount} ya en el UFI`);
+    if (promotedQualityCount > 0) parts.push(t('toast.extraPromoted', { count: promotedQualityCount }));
+    if (identicalCount > 0) parts.push(t('toast.extraIdentical', { count: identicalCount }));
+    if (derivativeCount > 0) parts.push(t('toast.extraDerivative', { count: derivativeCount }));
+    if (externalConflictCount > 0) parts.push(t('toast.extraAlreadyInUfi', { count: externalConflictCount }));
     showToast(
       (newFiles.length === 1 && identicalCount === 1 && parts.length === 1)
-        ? 'Esta foto ya está en tu galería (no se duplicó) · Te la enfocamos aquí'
-        : `Sin duplicados: ${parts.join(' · ')}`
+        ? t('toast.alreadyInGalleryFocused')
+        : t('toast.noDuplicatesSummary', { parts: parts.join(' · ') })
     );
   } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0 && failedCount === 0) {
-    showToast(`1 foto guardada en Mis fotos · Mantén presionado al elegir para subir varias${pendingAiNote}${cameraStorageNote}${needsContinuityPermNote}`);
+    showToast(t('toast.firstPhotoSaved', { aiNote: pendingAiNote, camNote: cameraStorageNote, contNote: needsContinuityPermNote }));
   } else {
     const extras = [];
-    if (promotedQualityCount > 0) extras.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
-    if (identicalCount > 0) extras.push(`${identicalCount} copia(s) idéntica(s) omitidas`);
-    if (derivativeCount > 0) extras.push(`${derivativeCount} derivada(s) agrupadas`);
-    if (externalConflictCount > 0) extras.push(`${externalConflictCount} ya registradas en el UFI`);
-    if (burstGroupedCount > 0) extras.push(`${burstGroupedCount} en conjunto de ráfaga`);
-    if (snap.ignoredNonImageCount > 0) extras.push(`${snap.ignoredNonImageCount} no-imagen omitida(s)`);
-    if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
-    if (failedCount > 0) extras.push(`${failedCount} con error`);
+    if (promotedQualityCount > 0) extras.push(t('toast.extraPromoted', { count: promotedQualityCount }));
+    if (identicalCount > 0) extras.push(t('toast.extraIdenticalOmitted', { count: identicalCount }));
+    if (derivativeCount > 0) extras.push(t('toast.extraDerivativeGrouped', { count: derivativeCount }));
+    if (externalConflictCount > 0) extras.push(t('toast.extraRegisteredInUfi', { count: externalConflictCount }));
+    if (burstGroupedCount > 0) extras.push(t('toast.extraBurst', { count: burstGroupedCount }));
+    if (snap.ignoredNonImageCount > 0) extras.push(t('toast.extraNonImage', { count: snap.ignoredNonImageCount }));
+    if (skippedUnreadableCount > 0) extras.push(t('toast.extraUnreadableSkipped', { count: skippedUnreadableCount }));
+    if (failedCount > 0) extras.push(t('toast.errFailed', { count: failedCount }));
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
-    showToast(`${addedCount} foto(s) nueva(s) en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${pendingAiNote}${cameraStorageNote}${extraStr}${needsContinuityPermNote}`);
+    showToast(t('toast.newPhotosSaved', {
+      added: addedCount,
+      folder: VAULT_FOLDER_NAME,
+      total: totalUserCount,
+      aiNote: pendingAiNote,
+      camNote: cameraStorageNote,
+      extras: extraStr,
+      contNote: needsContinuityPermNote
+    }));
   }
 }
 
@@ -4351,7 +4371,7 @@ const handleDevicePickerChange = async (e) => {
   const files = Array.from(inputEl?.files || []);
   if (inputEl) inputEl.value = '';
   if (!files.length) return;
-  showToast(`Recibida(s) ${files.length} archivo(s) del dispositivo · preparando…`);
+  showToast(t('toast.filesReceivedPreparing', { count: files.length }));
   await ingestDeviceFiles(files, { fromCamera: false });
 };
 
@@ -4680,7 +4700,7 @@ async function bootstrap() {
     } else {
       pendingSharedEventId = sharedRoute.eventId;
       refreshCanvas();
-      setTimeout(() => showToast('Cargando convocatoria compartida…'), 350);
+      setTimeout(() => showToast(t('toast.loadingSharedContest')), 350);
     }
   } else if (sharedRoute.idu) {
     if (sharedRoute.sharedUf && !baseCatalog.some((it) => it.id === sharedRoute.idu)) {
@@ -4705,7 +4725,7 @@ async function bootstrap() {
       setTimeout(() => showToast(`UF centrada: ${buildCleanShareLabel(targetTile)} · tócala para ver su ficha 6D`), 850);
     } else {
       pendingSharedIduId = sharedRoute.idu;
-      setTimeout(() => showToast('Buscando fotografía compartida en el UFI…'), 550);
+      setTimeout(() => showToast(t('toast.searchingSharedUf')), 550);
     }
   } else if (sharedRoute.cp) {
     const rawTokens = sharedRoute.cp.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -4723,7 +4743,7 @@ async function bootstrap() {
     } else {
       pendingSharedCpFocus = true;
     }
-    setTimeout(() => showToast('Colección compartida (CP) abierta'), 850);
+    setTimeout(() => showToast(t('toast.sharedCpOpened')), 850);
   } else {
     if (lastSession?.camera) {
       canvas.setCameraImmediate(lastSession.camera);
@@ -4736,12 +4756,12 @@ async function bootstrap() {
     refreshCanvas();
     const resumedLabel = textQuery || selectedGeo || (selectedTerms.length ? selectedTerms.join(', ') : '');
     if (resumedLabel && bootRes.matchedCount > 0) {
-      setTimeout(() => showToast(`Última búsqueda: "${resumedLabel}" (${bootRes.matchedCount} UF)`), 850);
+      setTimeout(() => showToast(t('toast.lastSearchResumed', { label: resumedLabel, count: bootRes.matchedCount })), 850);
     }
   }
 
   if (!serverConnected) {
-    setTimeout(() => showToast('Sin cobertura de servidor · operando desde bóveda local Galeria JoubiPick'), 850);
+    setTimeout(() => showToast(t('toast.offlineOperatingLocal')), 850);
   }
 
   // Presentación de inicio / Núcleo Económico / Ponderaciones 6D / Ecualizador por enlace compartido
@@ -4775,7 +4795,13 @@ async function bootstrap() {
     const stLabel = lifecycleAudit.evaluation?.label || 'Inactivo';
     if (r.releasedCollectionsCount > 0 || r.pausedCampaignsCount > 0) {
       setTimeout(() => showToast(
-        `Cuenta ${stLabel} (${lifecycleAudit.evaluation.daysInactive} d): ${r.releasedCollectionsCount} colecciones liberadas · ${r.pausedCampaignsCount} campañas pausadas · Saldo ${r.preservedBalanceJpk.toFixed(2)} JPK intacto`
+        t('toast.lifecycleReleased', {
+          state: stLabel,
+          days: lifecycleAudit.evaluation.daysInactive,
+          cols: r.releasedCollectionsCount,
+          camps: r.pausedCampaignsCount,
+          bal: r.preservedBalanceJpk.toFixed(2)
+        })
       ), 1200);
     }
   }
@@ -4973,7 +4999,7 @@ async function applyRestoredContinuityPayload(payload) {
 
 async function linkLocalContinuityFolder() {
   if (!isWritableDirectoryPickerSupported()) {
-    showToast('Tu navegador móvil no permite carpetas fijas; usa "Guardar indice_ad_idu.json" o el APK Android');
+    showToast(t('toast.mobileNoFixedFolder'));
     return { ok: false };
   }
   try {
@@ -4981,7 +5007,7 @@ async function linkLocalContinuityFolder() {
     if (!handle) return { ok: false };
     const perm = await ensureLocalFolderPermission(handle, { interactive: true });
     if (!perm.granted) {
-      showToast('Se requiere permiso de escritura sobre la carpeta elegida para respaldar /JoubiPick/');
+      showToast(t('toast.needWritePermFolder'));
       return { ok: false };
     }
     await ensureLocalFolderStructure(handle);
@@ -5008,7 +5034,7 @@ async function unlinkLocalContinuityFolder() {
   currentContinuityPermission = 'none';
   saveLocalContinuityConfig({ folderName: '', lastError: '' });
   pushLocalContinuityStateToUi();
-  showToast('Carpeta local desvinculada (tus archivos permanecen intactos)');
+  showToast(t('toast.localFolderUnlinked'));
 }
 
 async function backupOriginalToLocalContinuityInBackground(item, file) {
@@ -5093,7 +5119,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       await syncGlobalUfiIndex({ silent: true, trigger: 'backup' });
     }
     pushLocalContinuityStateToUi();
-    showToast(`indice_ad_idu.json generado (${dl.count} UF) · Guárdalo en tu carpeta /JoubiPick/`);
+    showToast(t('toast.indexGenerated', { count: dl.count }));
     return { ok: true, count: dl.count };
   }
 
@@ -5101,7 +5127,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     const perm = await ensureLocalFolderPermission(currentContinuityDirHandle, { interactive });
     currentContinuityPermission = perm.state;
     if (!perm.granted) {
-      if (!silent) showToast('Autoriza el acceso a tu carpeta /JoubiPick/ para sincronizar');
+      if (!silent) showToast(t('toast.authorizeFolderSync'));
       pushLocalContinuityStateToUi();
       return { ok: false, needsPermission: true };
     }
@@ -5130,7 +5156,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
       if (!proceedZero) {
         setLocalContinuityBusy(false);
         pushLocalContinuityStateToUi();
-        showToast('Sincronización cancelada · respaldo previo conservado');
+        showToast(t('toast.syncCancelled'));
         return { ok: false, cancelled: true };
       }
     }
@@ -5166,7 +5192,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     pushLocalContinuityStateToUi();
     if (!silent) {
       const ufiPart = ufiPublished > 0 ? ` · +${ufiPublished} a UFI` : '';
-      showToast(`Carpeta /JoubiPick/ sincronizada (${writeRes.count} UF)${ufiPart}`);
+      showToast(t('toast.localFolderSynced', { count: writeRes.count, ufi: ufiPart }));
     }
     return { ok: true, count: writeRes.count, ufiPublished };
   } catch (err) {
@@ -5197,14 +5223,14 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
       if (!perm.granted) {
         setLocalContinuityBusy(false);
         pushLocalContinuityStateToUi();
-        showToast('Se requiere permiso sobre la carpeta /JoubiPick/ para restaurar');
+        showToast(t('toast.needPermRestore'));
         return { ok: false };
       }
       readRes = await readIndexFromLocalFolder({ dirHandle: currentContinuityDirHandle });
     } else {
       setLocalContinuityBusy(false);
       pushLocalContinuityStateToUi();
-      showToast('Selecciona primero el archivo indice_ad_idu.json o vincula la carpeta');
+      showToast(t('toast.selectIndexFirst'));
       return { ok: false };
     }
 
@@ -5212,7 +5238,7 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
       saveLocalContinuityConfig({ lastError: readRes?.notFound ? '' : (readRes?.error || '') });
       setLocalContinuityBusy(false);
       pushLocalContinuityStateToUi();
-      showToast(readRes?.error || 'No se encontró indice_ad_idu.json');
+      showToast(readRes?.error || t('toast.indexNotFound'));
       return { ok: false };
     }
 
@@ -5224,7 +5250,7 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
     });
     setLocalContinuityBusy(false);
     pushLocalContinuityStateToUi();
-    showToast(`Catálogo restaurado desde carpeta: +${mergeStats.addedCount} nuevas · ${mergeStats.updatedCount} actualizadas`);
+    showToast(t('toast.restoredFromFolder', { added: mergeStats.addedCount, updated: mergeStats.updatedCount }));
     return { ok: true, ...mergeStats };
   } catch (err) {
     const msg = err?.message || 'Error al restaurar indice_ad_idu.json';
@@ -5342,7 +5368,7 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
     if (authRes.ok) accessToken = authRes.accessToken;
   }
   if (!accessToken) {
-    if (!silent) showToast('Conecta Google Drive primero para sincronizar /JoubiPick/');
+    if (!silent) showToast(t('toast.connectDriveFirst'));
     return { ok: false, error: 'not_connected' };
   }
 
@@ -5399,7 +5425,7 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
     pushDriveStateToUi();
     if (!silent) {
       const ufiPart = ufiPublished > 0 ? ` · +${ufiPublished} a UFI` : '';
-      showToast(`/JoubiPick/ sincronizado en Google Drive (${idxRes.count} UF)${ufiPart}`);
+      showToast(t('toast.driveSynced', { count: idxRes.count, ufi: ufiPart }));
     }
     return { ok: true, count: idxRes.count, ufiPublished };
   } catch (err) {
@@ -5426,7 +5452,7 @@ function scheduleCloudAndUfiSync() {
 async function restoreFromGoogleDrive() {
   const accessToken = await ensureActiveDriveAccessToken({ interactive: true });
   if (!accessToken) {
-    showToast('Conecta tu cuenta de Google Drive para restaurar /JoubiPick/');
+    showToast(t('toast.connectDriveRestore'));
     return { ok: false };
   }
 
@@ -5448,7 +5474,7 @@ async function restoreFromGoogleDrive() {
       });
       setDriveBusyState(false);
       pushDriveStateToUi();
-      showToast(restRes.error || 'No se encontró respaldo en /JoubiPick/');
+      showToast(restRes.error || t('toast.driveBackupNotFound'));
       return { ok: false };
     }
 
@@ -5465,7 +5491,7 @@ async function restoreFromGoogleDrive() {
 
     setDriveBusyState(false);
     pushDriveStateToUi();
-    showToast(`Restaurado desde Google Drive: +${mergeStats.addedCount} nuevas · ${mergeStats.updatedCount} actualizadas`);
+    showToast(t('toast.restoredFromDrive', { added: mergeStats.addedCount, updated: mergeStats.updatedCount }));
     return { ok: true, ...mergeStats };
   } catch (err) {
     const msg = err?.message || 'Error al restaurar desde Google Drive';
@@ -5495,7 +5521,7 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
   if (!cfg.nodeUrl && !serverConnected) {
     ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: '' };
     modals.setState({ ufiGlobalStats });
-    if (!silent) showToast('Configura primero la URL de un nodo UFI para sincronizar globalmente');
+    if (!silent) showToast(t('toast.configureUfiNodeFirst'));
     return;
   }
 
@@ -5616,7 +5642,7 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
       ufiGlobalStats = { connected: false, uniqueNodes: 0, totalGlobalAd: baseCatalog.length, nodeUrl: cfg.nodeUrl };
       modals.setState({ ufiGlobalStats });
       resolvePendingSharedDeepLinks();
-      if (!silent) showToast('No se pudo conectar al nodo UFI configurado');
+      if (!silent) showToast(t('toast.ufiNodeUnreachable'));
       return;
     }
 
@@ -5737,19 +5763,19 @@ async function syncGlobalUfiIndex({ silent = false, trigger = 'manual', force = 
       if (level !== 'ok' && level !== prevLevel) {
         localStorage.setItem(seenKey, level);
         const msg = level === 'critical'
-          ? `Alerta Fase 4 (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): activar índice invertido D1 y miniaturas R2.`
-          : `Aviso de escala (${totalAd.toLocaleString('es')} AD · ${nodes} nodos): conviene preparar Ajustes #1 y #3 (D1 + R2).`;
+          ? t('toast.scaleCrit', { total: totalAd.toLocaleString(), nodes })
+          : t('toast.scaleWarn', { total: totalAd.toLocaleString(), nodes });
         showToast(msg);
       }
     } catch {}
 
     if (trigger === 'home' && addedFromGlobal > 0) {
-      showToast(`+${addedFromGlobal} fotos nuevas del UFI`);
+      showToast(t('toast.newPhotosFromUfi', { count: addedFromGlobal }));
     } else if (!silent) {
-      const pubPart = publishedCount > 0 ? ` · ${publishedCount} publicadas` : '';
+      const pubPart = publishedCount > 0 ? t('toast.ufiPublishedSuffix', { count: publishedCount }) : '';
       const statusPart = syncRes.feedUnchanged
-        ? `Índice UFI al día (${ufiGlobalStats.uniqueNodes} nodos)`
-        : `Índice UFI sincronizado: +${addedFromGlobal} UF globales (${ufiGlobalStats.uniqueNodes} nodos)`;
+        ? t('toast.ufiUpToDate', { nodes: ufiGlobalStats.uniqueNodes })
+        : t('toast.ufiSynced', { added: addedFromGlobal, nodes: ufiGlobalStats.uniqueNodes });
       showToast(`${statusPart}${pubPart}`);
     }
   } finally {
@@ -5864,7 +5890,7 @@ async function checkForAppUpdate({ trigger = 'boot', silent = true } = {}) {
       remote = await fetchManifestJson(`./version.json?t=${nowMs}`);
     }
     if (!remote) {
-      if (!silent) showToast('No se pudo comprobar mejoras en este momento');
+      if (!silent) showToast(t('toast.updateCheckFailed'));
       return appUpdateState;
     }
     const evaluated = evaluateRemoteUpdate(remote, {
@@ -5878,16 +5904,16 @@ async function checkForAppUpdate({ trigger = 'boot', silent = true } = {}) {
       if (evaluated.updateAvailable) {
         showToast(
           evaluated.channel === 'apk'
-            ? `Nueva versión Android ${evaluated.latestVersion} disponible`
-            : `Nueva mejora ${evaluated.latestVersion} disponible · Toca Actualizar`
+            ? t('toast.updateAvailableApk', { ver: evaluated.latestVersion })
+            : t('toast.updateAvailablePwa', { ver: evaluated.latestVersion })
         );
       } else {
-        showToast(`Ya tienes la versión más reciente (${evaluated.currentVersion})`);
+        showToast(t('toast.alreadyLatestVersion', { ver: evaluated.currentVersion }));
       }
     }
     return evaluated;
   } catch {
-    if (!silent) showToast('Sin conexión para comprobar mejoras');
+    if (!silent) showToast(t('toast.updateCheckOffline'));
     return appUpdateState;
   } finally {
     updateCheckInFlight = false;

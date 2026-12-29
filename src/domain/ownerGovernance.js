@@ -43,20 +43,22 @@ export const DEFAULT_PLATFORM_POLICY = Object.freeze({
   delegates: []
 });
 
+import { t } from '../i18n/index.js';
+
 export const POLICY_PARAM_SPECS = Object.freeze([
-  { key: 'inactivityDays', label: 'Días sin actividad para pasar a Inactivo', min: 1, max: 365, step: 1, unit: 'días' },
-  { key: 'reposeDays', label: 'Días sin actividad para pasar a Reposo', min: 1, max: 730, step: 1, unit: 'días' },
-  { key: 'minValidUfPE', label: 'UF válidas mínimas para subir a PE', min: 0, max: 1000, step: 1, unit: 'UF' },
-  { key: 'minValidUfPP', label: 'UF válidas mínimas para subir a PP', min: 0, max: 5000, step: 1, unit: 'UF' },
-  { key: 'referralsRequiredPE', label: 'Invitados activos requeridos para PE', min: 0, max: 100, step: 1, unit: 'invitados' },
-  { key: 'referralMinValidUf', label: 'UF válidas para que un invitado cuente como activo', min: 0, max: 200, step: 1, unit: 'UF' },
-  { key: 'withdrawMinUsdt', label: 'Retiro mínimo', min: 0, max: 10000, step: 1, unit: 'USDT' },
-  { key: 'protectedFloorMinPct', label: 'Piso protegido mínimo (singularidad baja)', min: 0, max: 100, step: 1, unit: '%' },
-  { key: 'protectedFloorMaxPct', label: 'Piso protegido máximo (singularidad alta)', min: 0, max: 100, step: 1, unit: '%' },
-  { key: 'billboardDefaultFreqSec', label: 'Rotación por defecto de la valla', min: 3, max: 60, step: 1, unit: 's' },
-  { key: 'peopleLocalShieldRadiusKm', label: 'Radio de escudo local para personas', min: 0, max: 500, step: 5, unit: 'km' },
-  { key: 'prizeEscrowMoneyOnly', label: 'Reservar saldo solo en premios en dinero', type: 'boolean' },
-  { key: 'blockMinorsInUfi', label: 'Excluir menores identificables del UFI global', type: 'boolean' }
+  Object.freeze({ key: 'inactivityDays', get label() { return t('gov.param.inactivityDays'); }, min: 1, max: 365, step: 1, get unit() { return t('gov.unit.days'); } }),
+  Object.freeze({ key: 'reposeDays', get label() { return t('gov.param.reposeDays'); }, min: 1, max: 730, step: 1, get unit() { return t('gov.unit.days'); } }),
+  Object.freeze({ key: 'minValidUfPE', get label() { return t('gov.param.minValidUfPE'); }, min: 0, max: 1000, step: 1, unit: 'UF' }),
+  Object.freeze({ key: 'minValidUfPP', get label() { return t('gov.param.minValidUfPP'); }, min: 0, max: 5000, step: 1, unit: 'UF' }),
+  Object.freeze({ key: 'referralsRequiredPE', get label() { return t('gov.param.referralsRequiredPE'); }, min: 0, max: 100, step: 1, get unit() { return t('gov.unit.invitees'); } }),
+  Object.freeze({ key: 'referralMinValidUf', get label() { return t('gov.param.referralMinValidUf'); }, min: 0, max: 200, step: 1, unit: 'UF' }),
+  Object.freeze({ key: 'withdrawMinUsdt', get label() { return t('gov.param.withdrawMinUsdt'); }, min: 0, max: 10000, step: 1, unit: 'USDT' }),
+  Object.freeze({ key: 'protectedFloorMinPct', get label() { return t('gov.param.protectedFloorMinPct'); }, min: 0, max: 100, step: 1, unit: '%' }),
+  Object.freeze({ key: 'protectedFloorMaxPct', get label() { return t('gov.param.protectedFloorMaxPct'); }, min: 0, max: 100, step: 1, unit: '%' }),
+  Object.freeze({ key: 'billboardDefaultFreqSec', get label() { return t('gov.param.billboardDefaultFreqSec'); }, min: 3, max: 60, step: 1, unit: 's' }),
+  Object.freeze({ key: 'peopleLocalShieldRadiusKm', get label() { return t('gov.param.peopleLocalShieldRadiusKm'); }, min: 0, max: 500, step: 5, unit: 'km' }),
+  Object.freeze({ key: 'prizeEscrowMoneyOnly', get label() { return t('gov.param.prizeEscrowMoneyOnly'); }, type: 'boolean' }),
+  Object.freeze({ key: 'blockMinorsInUfi', get label() { return t('gov.param.blockMinorsInUfi'); }, type: 'boolean' })
 ]);
 
 export const GOVERNANCE_SESSION_ROLES = Object.freeze({ OWNER: 'OWNER', ADMIN: 'ADMIN', AUDITOR: 'AUDITOR' });
@@ -172,7 +174,7 @@ export async function generateGovernanceKeyFile({ kind = 'owner', label = '' } =
     publicKeyJwk,
     privateKeyJwk,
     createdAt: new Date().toISOString(),
-    warning: 'ARCHIVO PRIVADO: no lo compartas. Guárdalo en tu carpeta /JoubiPick/ y en una memoria USB.'
+    warning: t('gov.keyWarning')
   };
 }
 
@@ -182,33 +184,33 @@ export function buildPublicKeyShare(keyFile) {
 
 export async function unlockGovernanceWithKeyFile(fileObj, { ownerPublicKeyJwk = OWNER_PUBLIC_KEY_JWK, policyParams } = {}) {
   if (!fileObj || typeof fileObj !== 'object' || fileObj.schema !== KEY_FILE_SCHEMA) {
-    return { ok: false, error: 'El archivo no es una llave de gobernanza JoubiPick.' };
+    return { ok: false, error: t('gov.err.notKeyFile') };
   }
   const pub = normalizePublicJwk(fileObj.publicKeyJwk);
   const priv = fileObj.privateKeyJwk;
-  if (!pub || !priv || !priv.d) return { ok: false, error: 'La llave está incompleta (falta la parte privada).' };
-  if (!samePublicKey(pub, priv)) return { ok: false, error: 'La parte privada no corresponde a la llave pública del archivo.' };
+  if (!pub || !priv || !priv.d) return { ok: false, error: t('gov.err.keyIncomplete') };
+  if (!samePublicKey(pub, priv)) return { ok: false, error: t('gov.err.keyMismatch') };
 
   let role = null;
   let label = String(fileObj.label || '');
   if (ownerPublicKeyJwk && samePublicKey(pub, ownerPublicKeyJwk)) {
     role = GOVERNANCE_SESSION_ROLES.OWNER;
-    label = label || 'Propietario';
+    label = label || t('gov.roleOwner');
   } else {
     const params = policyParams || getActivePolicy({ ownerPublicKeyJwk }).params;
     const delegates = Array.isArray(params?.delegates) ? params.delegates : [];
     const match = delegates.find((d) => samePublicKey(d?.publicKeyJwk, pub));
     if (match && (match.role === 'ADMIN' || match.role === 'AUDITOR')) {
       role = match.role;
-      label = match.label || label || 'Delegado';
+      label = match.label || label || t('gov.roleDelegate');
     }
   }
   if (!role) {
     return {
       ok: false,
       error: ownerPublicKeyJwk
-        ? 'Esta llave no está autorizada por el propietario.'
-        : 'La llave del propietario aún no está registrada en la app.'
+        ? t('gov.err.keyUnauthorized')
+        : t('gov.err.ownerNotRegistered')
     };
   }
 
@@ -217,12 +219,12 @@ export async function unlockGovernanceWithKeyFile(fileObj, { ownerPublicKeyJwk =
     const challenge = `joubipick:challenge:${Date.now()}:${Math.random()}`;
     const sig = await signText(privateKey, challenge);
     const valid = await verifyText(pub, challenge, sig);
-    if (!valid) return { ok: false, error: 'La prueba criptográfica de la llave falló.' };
+    if (!valid) return { ok: false, error: t('gov.err.keyCryptoFailed') };
     const keyId = await computeKeyId(pub);
     _session = { role, keyId, label, privateKey };
     return { ok: true, role, keyId, label };
   } catch {
-    return { ok: false, error: 'No se pudo leer la llave privada.' };
+    return { ok: false, error: t('gov.err.keyReadFailed') };
   }
 }
 
@@ -241,10 +243,10 @@ export function lockGovernanceSession() {
 
 export async function signGovernanceAction(actionPayload = {}) {
   if (!_session || (_session.role !== GOVERNANCE_SESSION_ROLES.OWNER && _session.role !== GOVERNANCE_SESSION_ROLES.ADMIN)) {
-    return { ok: false, error: 'Se requiere sesión activa de Propietario (OWNER) o Administrador.' };
+    return { ok: false, error: t('gov.err.ownerOrAdminRequired') };
   }
   if (!actionPayload || typeof actionPayload !== 'object') {
-    return { ok: false, error: 'Acción de gobernanza inválida.' };
+    return { ok: false, error: t('gov.err.invalidAction') };
   }
   const envelope = {
     ...actionPayload,
@@ -293,7 +295,7 @@ function policySigningPayload(doc) {
 
 export async function signPlatformPolicy(params, { version = 1 } = {}) {
   if (!isOwnerSessionActive()) {
-    return { ok: false, error: 'Solo el propietario puede firmar la política de la plataforma.' };
+    return { ok: false, error: t('gov.err.onlyOwnerCanSign') };
   }
   const doc = {
     schema: POLICY_SCHEMA,
@@ -308,12 +310,12 @@ export async function signPlatformPolicy(params, { version = 1 } = {}) {
 }
 
 export async function verifyPlatformPolicy(doc, ownerPublicKeyJwk = OWNER_PUBLIC_KEY_JWK) {
-  if (!ownerPublicKeyJwk) return { ok: false, error: 'Llave del propietario no registrada.' };
-  if (!doc || typeof doc !== 'object' || doc.schema !== POLICY_SCHEMA) return { ok: false, error: 'Documento de política inválido.' };
+  if (!ownerPublicKeyJwk) return { ok: false, error: t('gov.err.ownerKeyMissing') };
+  if (!doc || typeof doc !== 'object' || doc.schema !== POLICY_SCHEMA) return { ok: false, error: t('gov.err.invalidPolicyDoc') };
   const ownerKeyId = await computeKeyId(ownerPublicKeyJwk);
-  if (doc.ownerKeyId !== ownerKeyId) return { ok: false, error: 'La política no fue firmada por la llave del propietario.' };
+  if (doc.ownerKeyId !== ownerKeyId) return { ok: false, error: t('gov.err.policyWrongOwner') };
   const valid = await verifyText(ownerPublicKeyJwk, policySigningPayload(doc), doc.signature);
-  return valid ? { ok: true } : { ok: false, error: 'Firma de la política inválida o documento alterado.' };
+  return valid ? { ok: true } : { ok: false, error: t('gov.err.policyInvalidSig') };
 }
 
 function readCachedPolicy() {
@@ -340,7 +342,7 @@ export async function applySignedPolicy(doc, { ownerPublicKeyJwk = OWNER_PUBLIC_
   if (!check.ok) return check;
   const currentVersion = Number(_activeSigned?.version || 0);
   if (Number(doc.version) < currentVersion) {
-    return { ok: false, error: `Versión ${doc.version} rechazada: ya está activa la versión ${currentVersion}.` };
+    return { ok: false, error: t('gov.err.versionRejected', { incoming: doc.version, current: currentVersion }) };
   }
   _activeSigned = doc;
   _activeLoadedFromCache = true;
