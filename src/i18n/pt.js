@@ -10,6 +10,13 @@ export default Object.freeze({
   'lang.autoHint': 'As buscas e relatórios convergem para o mesmo índice global sem fragmentar métricas.',
   'lang.changedToast': 'Idioma atualizado: {lang}',
 
+  'sound.label': 'Sons táteis',
+  'sound.on': 'Ativados',
+  'sound.off': 'Silenciados',
+  'sound.hint': 'Micro-sons breves (0 KB, $0) ao focar, usar pick ou capturar; não interrompem sua música.',
+  'sound.enabledToast': 'Sons táteis ativados',
+  'sound.disabledToast': 'Sons táteis silenciados',
+
   'dim.social': 'Social',
   'dim.tecnica': 'Técnica',
   'dim.artistica': 'Artística',

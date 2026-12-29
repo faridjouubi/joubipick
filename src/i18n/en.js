@@ -10,6 +10,13 @@ export default Object.freeze({
   'lang.autoHint': 'Searches and reports converge to the same global index without splitting metrics.',
   'lang.changedToast': 'Language updated: {lang}',
 
+  'sound.label': 'Tactile sounds',
+  'sound.on': 'On',
+  'sound.off': 'Muted',
+  'sound.hint': 'Subtle micro-sounds (0 KB, $0) on focus, pick, or capture; never interrupts your music.',
+  'sound.enabledToast': 'Tactile sounds enabled',
+  'sound.disabledToast': 'Tactile sounds muted',
+
   'dim.social': 'Social',
   'dim.tecnica': 'Technical',
   'dim.artistica': 'Artistic',

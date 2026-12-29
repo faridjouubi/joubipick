@@ -22,6 +22,7 @@ import {
   captureCipAnalyticsSnapshotOnUfi
 } from '../services/ufiIndex.js';
 import { t, getLang, setLang, SUPPORTED_LANGS, formatNumber, formatPercent, formatDate, getSpeechLocale } from '../i18n/index.js';
+import { isSoundEnabled, setSoundEnabled, playUiSound } from '../services/soundEngine.js';
 import { translateCanonicalTag } from '../i18n/tagGlossary.js';
 import {
   ANALYTICS_OTHER_REGION_KEY,
@@ -3109,6 +3110,32 @@ export class ModalManager {
             });
           });
           body.appendChild(langBox);
+
+          const soundBox = document.createElement('div');
+          soundBox.style.cssText = 'margin:0 0 8px 0;padding:7px 9px;border-radius:10px;background:#F8FAFC;border:1px solid #E2E8F0;';
+          const soundOn = isSoundEnabled();
+          soundBox.innerHTML = `
+            <div style="font-size:0.69rem;font-weight:700;color:#0F172A;display:flex;align-items:center;gap:5px;">
+              ${this.ic(soundOn ? 'volumeOn' : 'volumeOff', { size: 13 })}
+              <span>${this.escAttr(t('sound.label'))}</span>
+            </div>
+            <div class="jp-lang-switch">
+              <button type="button" class="jp-lang-btn ${soundOn ? 'is-active' : ''}" data-jp-sound="on">${this.escAttr(t('sound.on'))}</button>
+              <button type="button" class="jp-lang-btn ${!soundOn ? 'is-active' : ''}" data-jp-sound="off">${this.escAttr(t('sound.off'))}</button>
+            </div>
+            <div style="font-size:0.62rem;color:#64748B;margin-top:4px;">${this.escAttr(t('sound.hint'))}</div>
+          `;
+          soundBox.querySelectorAll('[data-jp-sound]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const nextOn = btn.getAttribute('data-jp-sound') === 'on';
+              setSoundEnabled(nextOn);
+              if (nextOn) playUiSound('pick', { force: true });
+              this.onShowToast?.(t(nextOn ? 'sound.enabledToast' : 'sound.disabledToast'));
+              this.render();
+            });
+          });
+          body.appendChild(soundBox);
 
           if (this.userProfile !== 'PP') {
             const upBtn = document.createElement('button');

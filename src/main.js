@@ -226,6 +226,7 @@ import {
   getGeolocationStatus,
   requestDeviceLocationAuthorization
 } from './services/geoRelative.js';
+import { playUiSound } from './services/soundEngine.js';
 import {
   FOCAL_OBS_IDLE_MS,
   FOCAL_OBS_DEBOUNCE_MS,
@@ -1569,6 +1570,14 @@ const aiQueue = new AiVisionQueue({
     baseCatalog[idx] = updated;
     await saveVaultItem(updated);
     scheduleContinuitySync();
+    const isAiBlocked = Boolean(
+      updated.sourceMetadata?.isExplicitOrGraphic ||
+      updated.sourceMetadata?.safetyBlocked ||
+      updated.sourceMetadata?.isSensitiveDocument ||
+      updated.sourceMetadata?.containsMinor ||
+      Number(updated.dimensions?.control || 0) > 0.5
+    );
+    playUiSound(isAiBlocked ? 'warn' : 'success');
     if (isItemAllowedInUfiView(updated) && (getUfiNodeConfig().nodeUrl || serverConnected)) {
       syncGlobalUfiIndex({ silent: true, trigger: 'ai_verified' }).catch(() => {});
     }
@@ -2477,6 +2486,7 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
     showToast(`Selecciona o toma una foto para participar en "${normalized.title}"`);
     if (mode === 'camera') {
+      playUiSound('shutter');
       cameraPickerEl?.click();
     } else {
       filePickerEl?.click();
@@ -3354,6 +3364,7 @@ const canvas = new Canvas(
         modals.open('commercial');
       }
     } else {
+      playUiSound('focus');
       lastSelectedMosaicItem = clickedItem || null;
       modals.open('6d', null, clickedItem);
     }
@@ -3756,6 +3767,7 @@ document.getElementById('btn-bottom-menu')?.addEventListener('click', () => {
 });
 cameraFabEl?.addEventListener('click', (e) => {
   e.stopPropagation();
+  playUiSound('shutter');
   atlasReturnState = null;
   mapExplorer.close();
   modals.close();
@@ -3852,6 +3864,7 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   showToast('Mostrando UFI completo');
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
+  playUiSound('pick');
   atlasReturnState = null;
   mapExplorer.close();
   modals.setState({ focalItem: canvas.getActiveFocalItem() || lastSelectedMosaicItem || null });
@@ -4250,6 +4263,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   if (vaultClearEpoch !== myEpoch) return;
   const failedCount = batchRes.failed + snap.unreadableCount;
   if (addedCount > 0 || promotedQualityCount > 0) {
+    if (addedCount > 0) playUiSound(fromCamera ? 'shutter' : 'success');
     touchAccountActivity('upload');
     reconcileCollectionsAndGuides();
   }

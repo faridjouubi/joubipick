@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v69",
-  "apkVersionCode": 34,
-  "apkVersionName": "1.33",
+  "pwaVersion": "v70",
+  "apkVersionCode": 35,
+  "apkVersionName": "1.34",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Cámara y bóveda Android reforzadas: captura directa en concursos corregida, respaldo HD con fallback DOCUMENTS/EXTERNAL/DATA en Android 11–15 y aviso claro de carpeta de almacenamiento.",
+  "notes": "Micro-sonidos táctiles Web Audio (0 KB, $0) al enfocar, usar pick, capturar y analizar con IA, con interruptor trilingüe ES/EN/PT en Configuración.",
   "releasedAt": "2026-12-29"
 }

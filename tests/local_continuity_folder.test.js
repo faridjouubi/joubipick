@@ -357,6 +357,6 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
 
     const mainSrc = readFileSync('src/main.js', 'utf8');
     assert.equal(mainSrc.includes("getElementById('camera-input')"), false);
-    assert.ok(mainSrc.includes("if (mode === 'camera') {\n      cameraPickerEl?.click();") || mainSrc.includes("if (mode === 'camera') {\r\n      cameraPickerEl?.click();"));
+    assert.match(mainSrc, /if\s*\(mode\s*===\s*'camera'\)\s*\{[\s\S]{0,80}cameraPickerEl\?\.\s*click\(\)/);
   });
 });
