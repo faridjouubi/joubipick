@@ -40,4 +40,15 @@ test('map.js v61: riel MD3 unificado sin NavigationControl y con clearSelectionM
   const css = fs.readFileSync('src/ui/modals.css', 'utf8');
   assert.ok(css.includes('.jp-map-controls-rail'));
   assert.equal(/\.ad-[a-zA-Z0-9_-]+/.test(css), false, 'Cero clases .ad-*');
+
+  // v66: controles integrados en dock inferior de 2 filas (sin riel lateral flotante)
+  const panelStart = mapJs.indexOf('id="jp-map-bottom"');
+  const railStart = mapJs.indexOf('id="jp-map-controls-rail"');
+  const actionsStart = mapJs.indexOf('class="map-bottom-actions"');
+  assert.ok(panelStart >= 0 && railStart > panelStart && actionsStart > railStart, 'Los controles deben vivir dentro del dock inferior encima de las acciones');
+
+  const railCssStart = css.indexOf('.jp-map-controls-rail {');
+  const railCssBlock = css.slice(railCssStart, railCssStart + 220);
+  assert.equal(railCssBlock.includes('position: absolute'), false, 'No debe flotar sobre el costado del mapa');
+  assert.ok(railCssBlock.includes('flex-direction: row'), 'Fila 1 horizontal');
 });

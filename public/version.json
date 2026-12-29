@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v65",
-  "apkVersionCode": 30,
-  "apkVersionName": "1.29",
+  "pwaVersion": "v66",
+  "apkVersionCode": 31,
+  "apkVersionName": "1.30",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Firma oficial persistente (PKCS12) para JoubiPick.apk: elimina conflictos de paquete y permite actualizar versiones futuras encima sin desinstalar.",
+  "notes": "Atlas con franja inferior unificada de 2 filas (Solo puntos, zoom, ubicación y globo integrados abajo): libera 100 % de los costados del mapa.",
   "releasedAt": "2026-12-28"
 }

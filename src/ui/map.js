@@ -218,6 +218,8 @@ export class MapExplorer {
       const tip = this.hideThumbnails ? t('atlas.dotsOnlyOff') : t('atlas.dotsOnlyOn');
       this.toggleThumbsBtn.setAttribute('title', tip);
       this.toggleThumbsBtn.setAttribute('aria-label', tip);
+      const lbl = this.toggleThumbsBtn.querySelector('.jp-map-ctrl-label');
+      if (lbl) lbl.textContent = t('atlas.dotsOnlyShort');
     }
     if (this.zoomInBtn) {
       this.zoomInBtn.setAttribute('title', t('atlas.zoomIn'));
@@ -267,34 +269,34 @@ export class MapExplorer {
 
       <div id="jp-atlas-detail" class="atlas-detail-card" style="display:none;"></div>
 
-      <div class="jp-map-controls-rail" id="jp-map-controls-rail" role="group" aria-label="Atlas controls">
-        <button type="button" class="jp-map-ctrl-btn" id="jp-map-toggle-thumbs" aria-pressed="false" title="${t('atlas.dotsOnlyOn')}" aria-label="${t('atlas.dotsOnlyOn')}">
-          ${renderInlineIcon('eye', { size: 17, color: 'currentColor' })}
-        </button>
-        <div class="jp-map-zoom-group">
-          <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-in" title="${t('atlas.zoomIn')}" aria-label="${t('atlas.zoomIn')}">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <div class="jp-map-zoom-divider"></div>
-          <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-out" title="${t('atlas.zoomOut')}" aria-label="${t('atlas.zoomOut')}">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
-          </button>
-        </div>
-        <button type="button" class="jp-map-ctrl-btn" id="jp-map-locate" title="${t('atlas.locateTitle')}" aria-label="${t('atlas.locateTitle')}">
-          ${renderInlineIcon('target', { size: 17, color: 'currentColor' })}
-        </button>
-        <button type="button" class="jp-map-ctrl-btn" id="jp-map-fit-all" title="${t('atlas.fitAllTitle')}" aria-label="${t('atlas.fitAllTitle')}">
-          ${renderInlineIcon('globe', { size: 17, color: 'currentColor' })}
-        </button>
-        <button type="button" class="jp-map-ctrl-btn is-danger" id="jp-map-clear-pin" title="${t('atlas.clearPin')}" aria-label="${t('atlas.clearPin')}" style="display:none;">
-          ${renderInlineIcon('close', { size: 16, color: 'currentColor' })}
-        </button>
-      </div>
-
       <div class="map-bottom-panel" id="jp-map-bottom">
         <div class="map-hint" id="jp-map-hint">${t('atlas.loading')}</div>
+        <div class="jp-map-controls-rail" id="jp-map-controls-rail" role="group" aria-label="Atlas controls">
+          <button type="button" class="jp-map-ctrl-btn is-pill" id="jp-map-toggle-thumbs" aria-pressed="false" title="${t('atlas.dotsOnlyOn')}" aria-label="${t('atlas.dotsOnlyOn')}">
+            ${renderInlineIcon('eye', { size: 16, color: 'currentColor' })}
+            <span class="jp-map-ctrl-label">${t('atlas.dotsOnlyShort')}</span>
+          </button>
+          <div class="jp-map-zoom-group">
+            <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-out" title="${t('atlas.zoomOut')}" aria-label="${t('atlas.zoomOut')}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
+            </button>
+            <div class="jp-map-zoom-divider"></div>
+            <button type="button" class="jp-map-ctrl-btn" id="jp-map-zoom-in" title="${t('atlas.zoomIn')}" aria-label="${t('atlas.zoomIn')}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+          <button type="button" class="jp-map-ctrl-btn" id="jp-map-locate" title="${t('atlas.locateTitle')}" aria-label="${t('atlas.locateTitle')}">
+            ${renderInlineIcon('target', { size: 16, color: 'currentColor' })}
+          </button>
+          <button type="button" class="jp-map-ctrl-btn" id="jp-map-fit-all" title="${t('atlas.fitAllTitle')}" aria-label="${t('atlas.fitAllTitle')}">
+            ${renderInlineIcon('globe', { size: 16, color: 'currentColor' })}
+          </button>
+          <button type="button" class="jp-map-ctrl-btn is-danger" id="jp-map-clear-pin" title="${t('atlas.clearPin')}" aria-label="${t('atlas.clearPin')}" style="display:none;">
+            ${renderInlineIcon('close', { size: 15, color: 'currentColor' })}
+          </button>
+        </div>
         <div class="map-bottom-actions">
-          <button type="button" class="sub-fn-btn" id="jp-map-back" style="width:auto;padding:10px 16px;">${t('atlas.backToMosaic')}</button>
+          <button type="button" class="sub-fn-btn" id="jp-map-back" style="width:auto;padding:8px 14px;">${t('atlas.backToMosaic')}</button>
           <button type="button" class="sub-fn-btn primary-md" id="jp-map-apply" style="flex:1;">${t('atlas.viewMosaic')}</button>
         </div>
       </div>
@@ -1523,7 +1525,7 @@ export class MapExplorer {
     }
     if (maxLng - minLng > 0.005 || maxLat - minLat > 0.005) {
       this.map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
-        padding: { top: 124, bottom: 146, left: 40, right: 64 },
+        padding: { top: 124, bottom: 156, left: 28, right: 28 },
         maxZoom: 8.8,
         duration: animate ? 500 : 0
       });

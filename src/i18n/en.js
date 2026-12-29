@@ -367,6 +367,7 @@ export default Object.freeze({
   'atlas.viewWorld': 'View whole planet',
   'atlas.dotsOnlyOn': 'Dots only (hide photos)',
   'atlas.dotsOnlyOff': 'Show photos on map',
+  'atlas.dotsOnlyShort': 'Dots only',
   'atlas.dotsOnlyToastOn': 'Dots-only mode: clean view of all UF locations',
   'atlas.dotsOnlyToastOff': 'Photo previews enabled on map',
   'atlas.zoomIn': 'Zoom in (+)',
