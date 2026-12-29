@@ -6,6 +6,8 @@
  *   la UF del catálogo/bóveda local y solicita su retiro firmado del Índice Global UFI.
  */
 
+import { t } from '../i18n/index.js';
+
 export function isSecurityOrPrivacyBlockedUf(item, { blockMinorsInUfi = true } = {}) {
   if (!item || typeof item !== 'object' || !item.isUserUpload) return false;
   const thumb = String(item.thumbnailUrl || item.mediaUrl || '').trim();
@@ -29,14 +31,14 @@ export function evaluatePhotoRemovalEligibility(item, { activeCollections = [] }
     return {
       allowed: false,
       reason: 'not_owner',
-      message: 'Solo puedes eliminar tus propias fotografías.'
+      message: t('removal.notOwner')
     };
   }
   if (item.exclusiveSold === true || item.hasPriorNonExclusiveSale === true || item.exclusiveLocked === true) {
     return {
       allowed: false,
       reason: 'license_sold',
-      message: 'Esta foto ya tiene licencias vendidas y debe conservar su registro.'
+      message: t('removal.licenseSold')
     };
   }
   const cols = Array.isArray(activeCollections) ? activeCollections : [];
@@ -49,7 +51,7 @@ export function evaluatePhotoRemovalEligibility(item, { activeCollections = [] }
       reason: 'in_active_collection',
       collectionId: blockingCol.id,
       collectionTitle: blockingCol.title || blockingCol.id,
-      message: `Esta foto pertenece a la colección activa "${blockingCol.title || blockingCol.id}". Retírala o cierra la colección primero.`
+      message: t('removal.inActiveCollection', { title: blockingCol.title || blockingCol.id })
     };
   }
   return {
@@ -82,14 +84,12 @@ export function buildRemoveSinglePhotoConfirmation({ item, wasPublishedToUfi = f
   return {
     kind: 'delete_photo',
     itemId: item.id,
-    title: '¿Eliminar esta foto de JoubiPick?',
+    title: t('removal.singleTitle'),
     summaryLine: `${label} (${item.id})`,
-    rightsLine: 'Tu fotografía original HD permanece intacta en tu dispositivo.',
-    billingNote: wasPublishedToUfi
-      ? 'También se retirará su ficha del Índice Global UFI para que deje de mostrarse en otros dispositivos.'
-      : 'Se desincorporará de tu mosaico y galería local.',
-    confirmLabel: 'Eliminar de JoubiPick',
-    cancelLabel: 'Cancelar',
+    rightsLine: t('removal.singleRights'),
+    billingNote: wasPublishedToUfi ? t('removal.singleBillingUfi') : t('removal.singleBillingLocal'),
+    confirmLabel: t('removal.singleConfirm'),
+    cancelLabel: t('removal.cancel'),
     tone: 'danger'
   };
 }
@@ -97,19 +97,20 @@ export function buildRemoveSinglePhotoConfirmation({ item, wasPublishedToUfi = f
 export function buildCleanBlockedPhotosConfirmation({ count = 0, skippedProtectedCount = 0 } = {}) {
   const n = Math.floor(Number(count) || 0);
   if (n <= 0) return null;
-  const plural = n === 1 ? '' : 's';
   return {
     kind: 'clean_blocked',
     count: n,
     skippedProtectedCount: Math.max(0, Math.floor(Number(skippedProtectedCount) || 0)),
-    title: '¿Limpiar fotos bloqueadas del mosaico?',
-    summaryLine: `${n} foto${plural} bloqueada${plural} por seguridad o privacidad`,
-    rightsLine: 'Se desincorporan de JoubiPick (documentos sensibles, menores u OPOND > 0.50). Tus originales HD en el dispositivo no se borran.',
+    title: t('removal.cleanTitle'),
+    summaryLine: n === 1
+      ? t('removal.cleanSummarySingular')
+      : t('removal.cleanSummaryPlural', { count: n }),
+    rightsLine: t('removal.cleanRights'),
     billingNote: skippedProtectedCount > 0
-      ? `${skippedProtectedCount} foto(s) con licencia o colección activa se conservarán.`
-      : 'Si alguna llegó al Índice Global UFI, también se solicitará su retiro firmado.',
-    confirmLabel: `Limpiar bloqueadas (${n})`,
-    cancelLabel: 'Cancelar',
+      ? t('removal.cleanBillingSkipped', { count: skippedProtectedCount })
+      : t('removal.cleanBillingUfi'),
+    confirmLabel: t('removal.cleanConfirm', { count: n }),
+    cancelLabel: t('removal.cancel'),
     tone: 'danger'
   };
 }

@@ -14,6 +14,8 @@ import { translateCanonicalTag } from '../src/i18n/tagGlossary.js';
 import { expandMultilingualSearchTokens } from '../src/domain/filters.js';
 import { filterAndSortPickTerms } from '../src/domain/pickEngine.js';
 import { getUpdateInstructionsForPlatform } from '../src/domain/appUpdatePolicy.js';
+import { evaluateUfiPublicationEligibility } from '../src/domain/ufiPrivacyPolicy.js';
+import { buildRemoveSinglePhotoConfirmation } from '../src/domain/photoRemovalPolicy.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -124,8 +126,15 @@ test('i18n Paquete A: getSpeechLocale, atributos data-i18n* de index.html, pick 
   assert.equal(getUpdateInstructionsForPlatform('android_apk').actionLabel, 'Descargar mejora');
 });
 
-test('i18n Paquete B: todas las claves estáticas t(...) de modals.js y map.js existen en es, en y pt', () => {
-  const files = ['src/ui/modals.js', 'src/ui/map.js'];
+test('i18n Paquete B y C: todas las claves estáticas t(...) de UI/políticas existen en es, en y pt', () => {
+  const files = [
+    'src/ui/modals.js',
+    'src/ui/map.js',
+    'src/ui/canvas.js',
+    'src/ui/introPresentation.js',
+    'src/domain/ufiPrivacyPolicy.js',
+    'src/domain/photoRemovalPolicy.js'
+  ];
   const keyRegex = /\bt\(\s*'([a-zA-Z0-9_.-]+)'/g;
   const usedKeys = new Set();
   for (const file of files) {
@@ -135,7 +144,7 @@ test('i18n Paquete B: todas las claves estáticas t(...) de modals.js y map.js e
       usedKeys.add(m[1]);
     }
   }
-  assert.ok(usedKeys.size >= 120, `Se esperaban >= 120 claves estáticas t() en UI (encontradas: ${usedKeys.size})`);
+  assert.ok(usedKeys.size >= 240, `Se esperaban >= 240 claves estáticas t() en UI/políticas (encontradas: ${usedKeys.size})`);
   const esDict = getRawDictionary('es');
   const enDict = getRawDictionary('en');
   const ptDict = getRawDictionary('pt');
@@ -146,4 +155,22 @@ test('i18n Paquete B: todas las claves estáticas t(...) de modals.js y map.js e
     if (!Object.prototype.hasOwnProperty.call(ptDict, key)) missing.push(`pt:${key}`);
   }
   assert.deepEqual(missing, [], `Claves faltantes en diccionarios i18n: ${missing.join(', ')}`);
+});
+
+test('i18n Paquete C: privacidad OPOND y borrado cambian dinámicamente entre ES, EN y PT', () => {
+  const sampleUnverified = { id: 'IDU-I18N-1', omega: 0.8, available: true, dimensions: { control: 0 }, sourceMetadata: {} };
+  const sampleItem = { id: 'IDU-I18N-1', title: 'Prueba' };
+  try {
+    setLang('en');
+    assert.equal(evaluateUfiPublicationEligibility(sampleUnverified).badgeLabel, 'Only in My Photos (unanalyzed)');
+    assert.equal(buildRemoveSinglePhotoConfirmation({ item: sampleItem }).title, 'Delete this photo from JoubiPick?');
+
+    setLang('pt');
+    assert.equal(evaluateUfiPublicationEligibility(sampleUnverified).badgeLabel, 'Apenas em Minhas fotos (sem análise)');
+    assert.equal(buildRemoveSinglePhotoConfirmation({ item: sampleItem }).title, 'Remover esta foto do JoubiPick?');
+  } finally {
+    setLang('es');
+  }
+  assert.equal(evaluateUfiPublicationEligibility(sampleUnverified).badgeLabel, 'Solo en Mis fotos (sin analizar)');
+  assert.equal(buildRemoveSinglePhotoConfirmation({ item: sampleItem }).title, '¿Eliminar esta foto de JoubiPick?');
 });

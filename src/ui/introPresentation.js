@@ -7,6 +7,31 @@
 
 import { canDownloadIntroSlides } from '../domain/profileAccess.js';
 import { FLAT_ICON_PATHS, renderInlineIcon, renderCircularIcon, CIP_ATTRIBUTION_LONG } from './icons.js';
+import { t } from '../i18n/index.js';
+
+const INTRO_SLIDE_I18N_MAP = Object.freeze({
+  'slide-1-problema': 'intro.s1',
+  'slide-2-que-es': 'intro.s2',
+  'slide-3-soberania': 'intro.s3',
+  'slide-4-ciencia': 'intro.s4',
+  'slide-5-economia': 'intro.s5',
+  'slide-6-cta': 'intro.s6'
+});
+
+function localizeIntroSlide(slide) {
+  const prefix = slide?.id && INTRO_SLIDE_I18N_MAP[slide.id];
+  if (!prefix) return slide;
+  return {
+    ...slide,
+    badge: t(`${prefix}.badge`),
+    title: t(`${prefix}.title`),
+    lead: t(`${prefix}.lead`),
+    highlights: (slide.highlights || []).map((h, i) => ({
+      ...h,
+      text: t(`${prefix}.h${i + 1}`)
+    }))
+  };
+}
 
 const INTRO_SEEN_KEY = 'joubipick_intro_seen_v1';
 
@@ -367,7 +392,7 @@ function getDeckSlides(deck = 'intro') {
 
 export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, height = 1920, deck = 'intro' } = {}) {
   const slides = getDeckSlides(deck);
-  const slide = slides[slideIndex] || slides[0];
+  const slide = localizeIntroSlide(slides[slideIndex] || slides[0]);
   const total = slides.length;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -483,7 +508,7 @@ export async function renderIntroSlidePngBlob(slideIndex = 0, { width = 1080, he
   ctx.fillRect(74, height - 160, width - 148, 2);
   ctx.font = '600 30px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#5F6368';
-  ctx.fillText('JoubiPick · Observatorio Fotográfico Global Descentralizado', 74, height - 114);
+  ctx.fillText(t('intro.footerLabel'), 74, height - 114);
   ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#70757A';
   ctx.fillText(CIP_ATTRIBUTION_LONG, 74, height - 72);
@@ -585,12 +610,12 @@ export class IntroPresentationPlayer {
   renderSlide() {
     if (!this.root) return;
     const slides = this.getSlides();
-    const slide = slides[this.index];
+    const slide = localizeIntroSlide(slides[this.index]);
     const canAdminTools = canDownloadIntroSlides();
     const chapters = [
-      { id: 'intro', label: '1. Inicio' },
-      { id: 'ponder', label: '2. 6D' },
-      { id: 'economy', label: '3. Economía' }
+      { id: 'intro', label: t('intro.ch1') },
+      { id: 'ponder', label: t('intro.ch2') },
+      { id: 'economy', label: t('intro.ch3') }
     ];
     this.root.innerHTML = `
       <div id="intro-stage" style="position:relative;width:100%;max-width:420px;height:min(94vh,780px);background:#FFFFFF;border:1px solid #DADCE0;border-radius:24px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:16px 18px 14px;box-shadow:0 10px 30px rgba(60,64,67,0.12);color:#1F1F1F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;">
@@ -607,8 +632,8 @@ export class IntroPresentationPlayer {
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="font-size:0.72rem;color:#5F6368;font-weight:600;">${slide.step}</span>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.70rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
-              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-btn" style="background:#E8F0FE;color:#0B57D0;border:none;border-radius:999px;padding:5px 10px;font-size:0.70rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">${renderInlineIcon('share', { size: 12 })}<span>${t('intro.share')}</span></button>` : ''}
+              <button type="button" id="intro-skip-btn" style="background:#FFFFFF;color:#1F1F1F;border:1px solid #DADCE0;border-radius:999px;padding:5px 10px;font-size:0.72rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><span>${t('intro.close')}</span>${renderInlineIcon('close', { size: 12 })}</button>
             </div>
           </div>
 
@@ -645,42 +670,42 @@ export class IntroPresentationPlayer {
           ${slide.isFinal ? `
             ${this.deck === 'intro' ? `
               <button type="button" id="intro-start-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.86rem;cursor:pointer;">
-                Explorar JoubiPick →
+                ${t('intro.exploreCta')}
               </button>
               <button type="button" id="intro-next-chapter-btn" data-next-chapter="ponder" style="width:100%;padding:10px 14px;border-radius:999px;border:1px solid #0B57D0;background:#E8F0FE;color:#0B57D0;font-weight:700;font-size:0.80rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                ${renderInlineIcon('layers', { size: 14 })}<span>Conoce más: Ponderaciones 6D ›</span>
+                ${renderInlineIcon('layers', { size: 14 })}<span>${t('intro.nextPonderCta')}</span>
               </button>
             ` : this.deck === 'ponder' ? `
               <button type="button" id="intro-next-chapter-btn" data-next-chapter="economy" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#0B57D0;color:#FFFFFF;font-weight:700;font-size:0.84rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                ${renderInlineIcon('market', { size: 14 })}<span>Conoce más: Núcleo Económico ›</span>
+                ${renderInlineIcon('market', { size: 14 })}<span>${t('intro.nextEconomyCta')}</span>
               </button>
               <button type="button" id="intro-start-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-weight:600;font-size:0.78rem;cursor:pointer;">
-                Explorar JoubiPick →
+                ${t('intro.exploreCta')}
               </button>
             ` : `
               ${this.onOpenEqualizer ? `
                 <button type="button" id="intro-open-eq-btn" style="width:100%;padding:11px 16px;border-radius:999px;border:none;background:#137333;color:#FFFFFF;font-weight:700;font-size:0.85rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                  ${renderInlineIcon('sliders', { size: 14 })}<span>Probar Ecualizador de Valor UF</span>
+                  ${renderInlineIcon('sliders', { size: 14 })}<span>${t('intro.openEqualizerCta')}</span>
                 </button>
               ` : ''}
               <button type="button" id="intro-start-btn" style="width:100%;padding:9px 14px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-weight:600;font-size:0.78rem;cursor:pointer;">
-                Explorar JoubiPick →
+                ${t('intro.exploreCta')}
               </button>
             `}
             <div style="display:flex;gap:8px;">
-              <button type="button" id="intro-prev-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.74rem;font-weight:600;cursor:pointer;">‹ Anterior</button>
-              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.74rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">${renderInlineIcon('share', { size: 12 })}<span>Compartir</span></button>` : ''}
+              <button type="button" id="intro-prev-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.74rem;font-weight:600;cursor:pointer;">${t('intro.prev')}</button>
+              ${this.onShareDeck ? `<button type="button" id="intro-share-bottom-btn" style="flex:1;padding:8px 12px;border-radius:999px;border:none;background:#E8F0FE;color:#0B57D0;font-size:0.74rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">${renderInlineIcon('share', { size: 12 })}<span>${t('intro.share')}</span></button>` : ''}
             </div>
             ${canAdminTools ? `
               <button type="button" id="intro-export-png-btn" style="width:100%;padding:8px 14px;border-radius:999px;border:1px solid #DADCE0;background:#F8F9FA;color:#1F1F1F;font-weight:600;font-size:0.72rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                ${renderInlineIcon('download', { size: 12 })}<span>Descargar las ${slides.length} diapositivas PNG (9:16 · 1080×1920)</span>
+                ${renderInlineIcon('download', { size: 12 })}<span>${t('intro.downloadPng', { count: slides.length })}</span>
               </button>
             ` : ''}
           ` : `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <button type="button" id="intro-prev-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;${this.index === 0 ? 'opacity:0.4;' : ''}">‹ Anterior</button>
-              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon(this.paused ? 'play' : 'pause', { size: 12 })}<span>${this.paused ? 'Auto' : 'Pausa'}</span></button>
-              <button type="button" id="intro-next-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:none;background:${slide.accent};color:#FFFFFF;font-size:0.78rem;font-weight:700;cursor:pointer;">Siguiente ›</button>
+              <button type="button" id="intro-prev-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:1px solid #DADCE0;background:#FFFFFF;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;${this.index === 0 ? 'opacity:0.4;' : ''}">${t('intro.prev')}</button>
+              <button type="button" id="intro-pause-btn" style="padding:10px 14px;border-radius:999px;border:none;background:#F1F3F4;color:#1F1F1F;font-size:0.78rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon(this.paused ? 'play' : 'pause', { size: 12 })}<span>${this.paused ? t('intro.auto') : t('intro.pause')}</span></button>
+              <button type="button" id="intro-next-btn" style="flex:1;padding:10px 12px;border-radius:999px;border:none;background:${slide.accent};color:#FFFFFF;font-size:0.78rem;font-weight:700;cursor:pointer;">${t('intro.next')}</button>
             </div>
           `}
           <div style="font-size:0.64rem;color:#70757A;text-align:center;margin-top:4px;letter-spacing:0.01em;">
@@ -760,9 +785,9 @@ export class IntroPresentationPlayer {
     });
     this.root.querySelector('#intro-export-png-btn')?.addEventListener('click', async () => {
       this.paused = true;
-      this.onShowToast?.(`Generando ${slides.length} diapositivas PNG 1080×1920 (9:16)…`);
+      this.onShowToast?.(t('intro.generatingPngToast', { count: slides.length }));
       await downloadAllIntroSlidesPng(null, this.deck);
-      this.onShowToast?.(`${slides.length} diapositivas PNG descargadas listas para compartir o editar`);
+      this.onShowToast?.(t('intro.downloadedPngToast', { count: slides.length }));
     });
   }
 }

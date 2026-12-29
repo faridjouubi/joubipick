@@ -109,7 +109,7 @@ function buildLocationSpec({ name = '', street = '', sector = '', city = '', reg
       uniqueParts.push(p);
     }
   }
-  const label = uniqueParts.slice(0, 3).join(', ') || 'Ubicación seleccionada';
+  const label = uniqueParts.slice(0, 3).join(', ') || t('atlas.selectedLocation');
 
   return {
     label,
@@ -246,6 +246,7 @@ export class MapExplorer {
     if (this.mode === 'atlas') {
       if (typeof this.renderAtlasFilters === 'function') this.renderAtlasFilters();
       if (typeof this.renderChipsAndSummary === 'function') this.renderChipsAndSummary();
+      if (this.isOpen() && typeof this.scheduleOverlayRender === 'function') this.scheduleOverlayRender();
     }
   }
 
@@ -864,8 +865,8 @@ export class MapExplorer {
       const fItem = focusedEntry.item;
       const thumb = fItem.thumbnailUrl || fItem.mediaUrl || '';
       const rawTag = this.currentTextQuery
-        ? `Foco · ${this.currentTextQuery.slice(0, 14)}`
-        : 'Foco Central';
+        ? t('atlas.focusTagPrefix', { text: this.currentTextQuery.slice(0, 14) })
+        : t('atlas.focusCentral');
       const safeTag = rawTag.replace(/[<>&"']/g, '');
       const safeTitle = String(fItem.title || fItem.id || '').replace(/[<>&"']/g, '');
       const rootEl = document.createElement('div');
@@ -930,11 +931,11 @@ export class MapExplorer {
           const frame = resolveAtlasFrameStyle(lead, { isSelected: isSelectedFocus, vaultInstalledMs });
           const galleryCount = countUniqueGalleries(ordered.map((e) => e.item));
           const ufCount = ordered.length;
-          const gLabel = galleryCount === 1 ? 'galería' : 'galerías';
+          const gLabel = galleryCount === 1 ? t('atlas.gallerySingular') : t('atlas.galleryPlural');
 
           const rootEl = document.createElement('div');
           rootEl.style.zIndex = isSelectedFocus ? '30' : '5';
-          rootEl.innerHTML = `<div class="atlas-marker-inner"><button type="button" class="atlas-gallery-pill" style="background:${frame.color};" title="${galleryCount} ${gLabel} · ${ufCount} UF en ${grp.label || 'esta zona'}">${galleryCount} G</button></div>`;
+          rootEl.innerHTML = `<div class="atlas-marker-inner"><button type="button" class="atlas-gallery-pill" style="background:${frame.color};" title="${t('atlas.galleryPillTitle', { galleries: galleryCount, label: gLabel, count: ufCount, zone: grp.label || t('atlas.thisZone') })}">${galleryCount} G</button></div>`;
           rootEl.addEventListener('click', (ev) => {
             ev.stopPropagation();
             map.easeTo({ center: [grp.lng, grp.lat], zoom: 13.0, duration: 450 });
@@ -1027,20 +1028,20 @@ export class MapExplorer {
       const part = this.lastAtlasPartition;
       const extraCount = this.atlasFilter === 'matched' ? 0 : (this.extraLightweightPoints?.length || 0);
       const totalMappedCount = part.mapped.length + extraCount;
-      const unlocNote = part.unlocatedCount > 0 ? ` · ${part.unlocatedCount} sin ubicación` : '';
+      const unlocNote = part.unlocatedCount > 0 ? t('atlas.unlocatedNote', { count: part.unlocatedCount }) : '';
       if (isUnfoldMode) {
-        this.hintEl.textContent = 'Fotos en su zona · toca cualquiera para ver detalles';
+        this.hintEl.textContent = t('atlas.hintUnfold');
       } else if (isPhotoTotals) {
-        this.hintEl.textContent = `Grupos de fotos${unlocNote} · acércate o toca para desplegar`;
+        this.hintEl.textContent = t('atlas.hintPhotoGroups', { note: unlocNote });
       } else if (isGalleryTotals) {
-        this.hintEl.textContent = `Grupos de galerías (G)${unlocNote} · acércate o toca uno para ver fotos`;
+        this.hintEl.textContent = t('atlas.hintGalleryGroups', { note: unlocNote });
       } else if (isPresenceDots && this.focusedItem && !focusedEntry) {
         const focusLabel = (this.currentTextQuery || this.focusedItem.title || 'UF').slice(0, 20);
-        this.hintEl.textContent = `Foco «${focusLabel}» sin ubicación · ${totalMappedCount} fotos en el mapa`;
+        this.hintEl.textContent = t('atlas.hintFocusUnlocated', { focus: focusLabel, count: totalMappedCount });
       } else if (isPresenceDots && focusedEntry && this.currentTextQuery) {
-        this.hintEl.textContent = `Foco «${this.currentTextQuery.slice(0, 18)}» centrado · ${totalMappedCount} fotos del mosaico en el mapa`;
+        this.hintEl.textContent = t('atlas.hintFocusCentered', { focus: this.currentTextQuery.slice(0, 18), count: totalMappedCount });
       } else {
-        this.hintEl.textContent = `${totalMappedCount} fotos en el mapa${unlocNote} · acércate para ver grupos`;
+        this.hintEl.textContent = t('atlas.hintMappedPhotos', { count: totalMappedCount, note: unlocNote });
       }
     }
 
@@ -1345,31 +1346,31 @@ export class MapExplorer {
     this.detailEl.innerHTML = `
       <div class="atlas-detail-head">
         <div>
-          <span class="atlas-detail-badge">Nuevo evento en el mapa</span>
-          <div class="atlas-detail-title">Crear evento, concurso o misión</div>
+          <span class="atlas-detail-badge">${t('atlas.evtBadge')}</span>
+          <div class="atlas-detail-title">${t('atlas.evtHeading')}</div>
         </div>
-        <button type="button" class="g1-link-btn" id="evt-cancel">Cancelar</button>
+        <button type="button" class="g1-link-btn" id="evt-cancel">${t('atlas.evtCancel')}</button>
       </div>
-      <input id="evt-title-in" class="entry-input" type="text" placeholder="Título (ej. Concurso Fotografía Nocturna)" />
+      <input id="evt-title-in" class="entry-input" type="text" placeholder="${t('atlas.evtTitlePlaceholder')}" />
       <div style="display:flex;gap:6px;">
         <select id="evt-kind-in" class="entry-input" style="flex:1;">
-          <option value="Evento">Evento</option>
-          <option value="Concurso">Concurso</option>
-          <option value="Misión">Misión</option>
-          <option value="Invitación">Invitación</option>
+          <option value="Evento">${t('atlas.evtKindEvent')}</option>
+          <option value="Concurso">${t('atlas.evtKindContest')}</option>
+          <option value="Misión">${t('atlas.evtKindMission')}</option>
+          <option value="Invitación">${t('atlas.evtKindInvite')}</option>
         </select>
-        <input id="evt-tags-in" class="entry-input" style="flex:1.3;" type="text" placeholder="Palabras clave (ej. urbano, noche)" />
+        <input id="evt-tags-in" class="entry-input" style="flex:1.3;" type="text" placeholder="${t('atlas.evtTagsPlaceholder')}" />
       </div>
-      <input id="evt-reward-in" class="entry-input" type="text" placeholder="Premio o reconocimiento (opcional, ej. 150 JPK)" />
-      <input id="evt-desc-in" class="entry-input" type="text" placeholder="Descripción breve (opcional)" />
-      <div class="atlas-detail-meta">Ubicación aproximada (nunca muestra tu dirección exacta)</div>
+      <input id="evt-reward-in" class="entry-input" type="text" placeholder="${t('atlas.evtRewardPlaceholder')}" />
+      <input id="evt-desc-in" class="entry-input" type="text" placeholder="${t('atlas.evtDescPlaceholder')}" />
+      <div class="atlas-detail-meta">${t('atlas.evtApproxLoc')}</div>
       <details class="jp-tech-details">
-        <summary>Detalle de privacidad</summary>
+        <summary>${t('atlas.evtPrivacySummary')}</summary>
         <div class="jp-tech-details-body">
-          Coordenadas redondeadas a cuadrícula macro (~1.1 km · <code>geoExact: null</code>): ${loc?.label || `${lat}, ${lng}`} · Perfil ${this.userProfile}.
+          ${t('atlas.evtPrivacyBody', { loc: loc?.label || `${lat}, ${lng}`, profile: this.userProfile })}
         </div>
       </details>
-      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">Publicar evento</button>
+      <button type="button" class="sub-fn-btn primary-md" id="evt-submit">${t('atlas.evtSubmit')}</button>
     `;
 
     this.detailEl.querySelector('#evt-title-in')?.addEventListener('input', () => this.applyMapGuideCue());
@@ -1383,7 +1384,7 @@ export class MapExplorer {
       const description = this.detailEl.querySelector('#evt-desc-in')?.value.trim() || '';
       const tags = rawTags.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (!title || title.length < 3) {
-        this.onShowToast?.('Escribe un título válido (mínimo 3 caracteres)');
+        this.onShowToast?.(t('atlas.evtTitleInvalidToast'));
         return;
       }
       const created = await this.onCreateEvent?.({
@@ -1460,7 +1461,7 @@ export class MapExplorer {
 
   locateUser() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      this.onShowToast?.('Geolocalización no disponible en este dispositivo');
+      this.onShowToast?.(t('atlas.geoUnavailableToast'));
       return;
     }
     this.locateBtn?.classList.add('is-locating');
@@ -1474,7 +1475,7 @@ export class MapExplorer {
         if (!this.userLocationMarker) {
           const el = document.createElement('div');
           el.className = 'atlas-user-dot';
-          el.title = 'Tu ubicación (solo visible para ti · no se comparte)';
+          el.title = t('atlas.yourLocationTooltip');
           this.userLocationMarker = new this.maplibregl.Marker({ element: el })
             .setLngLat([lng, lat])
             .addTo(this.map);
@@ -1483,11 +1484,11 @@ export class MapExplorer {
         }
 
         this.map.flyTo({ center: [lng, lat], zoom: 14, duration: 650 });
-        this.onShowToast?.('Mapa centrado en tu ubicación real');
+        this.onShowToast?.(t('atlas.centeredOnLocationToast'));
       },
       () => {
         this.locateBtn?.classList.remove('is-locating');
-        this.onShowToast?.('No se pudo obtener tu GPS (verifica permisos o HTTPS)');
+        this.onShowToast?.(t('atlas.gpsErrorToast'));
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
     );
@@ -1664,13 +1665,13 @@ export class MapExplorer {
       this.chipsEl.innerHTML = '';
       this.hintEl.textContent = this.hideThumbnails
         ? t('atlas.dotsHint')
-        : 'Toca una miniatura AD para ver sus 5 POND + OPOND, o una CP/CC o Evento para participar';
+        : t('atlas.hintTapThumb');
       const hasFocusedOnMap = Boolean(
         this.focusedItemId && this.lastAtlasPartition?.mapped?.some((e) => e.item?.id === this.focusedItemId)
       );
       this.applyBtn.textContent =
         this.userProfile === 'PE' || this.userProfile === 'PP'
-          ? `+ Instalar evento (${this.userProfile})`
+          ? t('atlas.installEventBtn', { profile: this.userProfile })
           : (hasFocusedOnMap && !this._piCenteredFocus ? t('atlas.centerFocus') : t('atlas.viewWorld'));
       return;
     }
@@ -1679,16 +1680,16 @@ export class MapExplorer {
     if (this.currentTextQuery) {
       chips.push(`
         <span class="map-chip">
-          <span>Texto: "${this.currentTextQuery}"</span>
-          <button type="button" data-clear="text" aria-label="Quitar texto">×</button>
+          <span>${t('atlas.chipText', { text: this.currentTextQuery })}</span>
+          <button type="button" data-clear="text" aria-label="${t('atlas.clearTextAria')}">×</button>
         </span>
       `);
     }
     if (this.currentLocation) {
       chips.push(`
         <span class="map-chip is-loc">
-          <span>Sitio: ${this.currentLocation.label}</span>
-          <button type="button" data-clear="loc" aria-label="Quitar ubicación">×</button>
+          <span>${t('atlas.chipSite', { label: this.currentLocation.label })}</span>
+          <button type="button" data-clear="loc" aria-label="${t('atlas.clearLocationAria')}">×</button>
         </span>
       `);
     }
@@ -1712,14 +1713,14 @@ export class MapExplorer {
     });
 
     if (this.currentLocation && this.currentTextQuery) {
-      this.hintEl.textContent = `Combinando "${this.currentTextQuery}" + ${this.currentLocation.label}`;
+      this.hintEl.textContent = t('atlas.combiningHint', { text: this.currentTextQuery, label: this.currentLocation.label });
     } else if (this.currentLocation) {
-      this.hintEl.textContent = `Ubicación activa: ${this.currentLocation.label}`;
+      this.hintEl.textContent = t('atlas.activeLocation', { label: this.currentLocation.label });
     } else {
-      this.hintEl.textContent = 'Escribe un sitio arriba o toca el mapa para seleccionarlo';
+      this.hintEl.textContent = t('atlas.pickSiteHint');
     }
 
-    this.applyBtn.textContent = `Aplicar al mosaico (${this.matchCount} UF)`;
+    this.applyBtn.textContent = t('atlas.applyToMosaic', { count: this.matchCount });
   }
 
   getLocalSuggestions(query) {
@@ -1730,14 +1731,14 @@ export class MapExplorer {
     for (const item of this.allItems) {
       const m = item.geografia?.macro || {};
       const candidates = [
-        { type: 'Sector', spec: { sector: m.sector, city: m.ciudad, region: m.region, country: m.pais } },
-        { type: 'Ciudad', spec: { city: m.ciudad, region: m.region, country: m.pais } },
-        { type: 'País', spec: { country: m.pais } }
+        { type: t('atlas.placeTypeSector'), spec: { sector: m.sector, city: m.ciudad, region: m.region, country: m.pais } },
+        { type: t('atlas.placeTypeCity'), spec: { city: m.ciudad, region: m.region, country: m.pais } },
+        { type: t('atlas.placeTypeCountry'), spec: { country: m.pais } }
       ];
 
       for (const c of candidates) {
         const built = buildLocationSpec(c.spec);
-        if (!built.label || built.label === 'Ubicación seleccionada') continue;
+        if (!built.label || built.label === t('atlas.selectedLocation')) continue;
         const key = `${c.type}:${normalizeText(built.label)}`;
         if (seen.has(key)) continue;
         if (q && !normalizeText(built.label).includes(q)) continue;
@@ -1789,7 +1790,7 @@ export class MapExplorer {
             lng: Number(coords[0]),
             lat: Number(coords[1])
           });
-          const type = p.street ? 'Calle' : p.city ? 'Ciudad' : p.country ? 'País' : 'Sitio';
+          const type = p.street ? t('atlas.placeTypeStreet') : p.city ? t('atlas.placeTypeCity') : p.country ? t('atlas.placeTypeCountry') : t('atlas.placeTypePlace');
           return { type, source: 'OSM', loc };
         });
       }
@@ -1817,7 +1818,7 @@ export class MapExplorer {
               lat: Number(r.lat),
               lng: Number(r.lon)
             });
-            const type = a.road ? 'Calle' : a.city || a.town ? 'Ciudad' : a.country ? 'País' : 'Sitio';
+            const type = a.road ? t('atlas.placeTypeStreet') : a.city || a.town ? t('atlas.placeTypeCity') : a.country ? t('atlas.placeTypeCountry') : t('atlas.placeTypePlace');
             return { type, source: 'OSM', loc };
           });
         }

@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v70",
-  "apkVersionCode": 35,
-  "apkVersionName": "1.34",
+  "pwaVersion": "v71",
+  "apkVersionCode": 36,
+  "apkVersionName": "1.35",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Micro-sonidos táctiles Web Audio (0 KB, $0) al enfocar, usar pick, capturar y analizar con IA, con interruptor trilingüe ES/EN/PT en Configuración.",
+  "notes": "i18n Paquete C (ES/EN/PT): mosaico (canvas), estados de privacidad OPOND, confirmaciones de borrado, bienvenida interactiva, textos residuales del Atlas y Ficha IDU completa.",
   "releasedAt": "2026-12-29"
 }

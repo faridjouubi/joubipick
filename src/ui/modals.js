@@ -3223,12 +3223,12 @@ export class ModalManager {
           versionBox.style.cssText = 'margin-top:6px;padding:7px 10px;border-radius:10px;background:#FFFFFF;border:1px solid #DADCE0;display:flex;flex-direction:column;gap:5px;font-size:0.70rem;color:#202124;';
           versionBox.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span style="font-weight:600;">Versión instalada</span>
-              <strong style="color:${updAvailable ? '#B06000' : '#137333'};">${this.escAttr(curVerLabel)}${updAvailable && updState.latestVersion ? ` → ${this.escAttr(updState.latestVersion)}` : ' · Al día'}</strong>
+              <span style="font-weight:600;">${this.escAttr(t('cfg.installedVersion'))}</span>
+              <strong style="color:${updAvailable ? '#B06000' : '#137333'};">${this.escAttr(curVerLabel)}${updAvailable && updState.latestVersion ? ` → ${this.escAttr(updState.latestVersion)}` : ` · ${this.escAttr(t('cfg.upToDate'))}`}</strong>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="sub-fn-btn ${updAvailable ? 'primary-md' : ''}" id="cfg-check-update-btn" style="flex:1;justify-content:center;">${updAvailable ? (isNativeCfg ? 'Descargar mejora' : 'Actualizar ahora') : 'Buscar mejoras'}</button>
-              <button type="button" class="sub-fn-btn" id="cfg-update-help-btn" style="flex:1;justify-content:center;">Cómo actualizar</button>
+              <button type="button" class="sub-fn-btn ${updAvailable ? 'primary-md' : ''}" id="cfg-check-update-btn" style="flex:1;justify-content:center;">${this.escAttr(updAvailable ? (isNativeCfg ? t('cfg.downloadUpdate') : t('cfg.updateNow')) : t('cfg.checkUpdates'))}</button>
+              <button type="button" class="sub-fn-btn" id="cfg-update-help-btn" style="flex:1;justify-content:center;">${this.escAttr(t('cfg.howToUpdate'))}</button>
             </div>
           `;
           body.appendChild(versionBox);
@@ -4889,7 +4889,7 @@ export class ModalManager {
         return `
           <div style="margin-top:8px;">
             <button type="button" class="sub-fn-btn" id="btn-6d-delete-photo" ${removalCheck.allowed ? '' : 'disabled'} style="width:100%;justify-content:center;color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:600;${removalCheck.allowed ? '' : 'opacity:0.55;cursor:not-allowed;'}">
-              <span class="jp-btn-ic">${this.ic('close', { size: 13, color: '#B3261E' })}<span>Eliminar foto de JoubiPick</span></span>
+              <span class="jp-btn-ic">${this.ic('close', { size: 13, color: '#B3261E' })}<span>${this.escAttr(t('idu.deletePhoto'))}</span></span>
             </button>
             ${!removalCheck.allowed ? `<div style="font-size:0.66rem;color:#7F1D1D;margin-top:3px;line-height:1.3;">${this.escAttr(removalCheck.message)}</div>` : ''}
           </div>
@@ -7757,11 +7757,11 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge">Análisis completo AD · Previo a ficha IDU</div>
-        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 52 }))}</div>
+        <div class="auth-badge">${this.escAttr(t('idu.headerBadge'))}</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(formatDisplayTitle(item, { fallback: t('canvas.photoFallback'), maxLen: 52 }))}</div>
 
         <div class="jp-section">
-          <div class="jp-section-title">1. Origen y archivo (sourceMetadata)</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec1Title'))}</div>
           ${(() => {
             const warnMeta = getNonPhotoWarningMeta(item);
             const camName = [src.cameraMake, src.cameraModel].filter(Boolean).join(' ').trim();
@@ -7770,22 +7770,22 @@ export class ModalManager {
               : '';
             return `
           <div class="jp-kv-grid">
-            <div>ID UF: <strong>${this.escAttr(item.id)}</strong></div>
-            <div>Calibración: <strong>${this.escAttr(tb.calibrationVersion || 'v3.5')}</strong></div>
-            <div>Archivo: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
-            <div>Canal: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
-            <div>Origen del medio: <strong>${this.escAttr(warnMeta ? warnMeta.label : 'Fotografía real')}</strong></div>
-            ${camName ? `<div>Cámara EXIF: <strong>${this.escAttr(camName)}</strong></div>` : ''}
-            <div>Fecha AD: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
+            <div>${this.escAttr(t('idu.idUf'))}: <strong>${this.escAttr(item.id)}</strong></div>
+            <div>${this.escAttr(t('idu.calibration'))}: <strong>${this.escAttr(tb.calibrationVersion || 'v3.5')}</strong></div>
+            <div>${this.escAttr(t('idu.file'))}: <strong>${this.escAttr(src.originalFilename || 'n/d')}</strong></div>
+            <div>${this.escAttr(t('idu.channel'))}: <strong>${this.escAttr(src.sourceChannel || src.namingPattern || 'local')}</strong></div>
+            <div>${this.escAttr(t('idu.mediaOrigin'))}: <strong>${this.escAttr(warnMeta ? warnMeta.label : t('idu.realPhoto'))}</strong></div>
+            ${camName ? `<div>${this.escAttr(t('idu.exifCamera'))}: <strong>${this.escAttr(camName)}</strong></div>` : ''}
+            <div>${this.escAttr(t('idu.adDate'))}: <strong>${this.escAttr(cardData.dateStr || 's/d')}</strong></div>
             ${src.aiAnalyzedAt
-              ? `<div>Visión IA: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
-              : `<div style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:4px 7px;grid-column:1 / -1;">${this.ic('alert', { size: 13 })} Visión IA: <strong>${this.state.aiStatus?.lastError ? `Pendiente (${this.escAttr(this.state.aiStatus.lastError)})` : 'Pendiente'}</strong></div>`}
-            ${(item.fileHash || src.fileHash) ? `<div>Huella H_orig: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
-            ${item._burstCount > 1 ? `<div>Conjunto ráfaga: <strong>${item._burstCount} fotos · venta individual</strong></div>` : ''}
+              ? `<div>${this.escAttr(t('idu.aiVision'))}: <strong>${this.escAttr(src.aiModel || 'gemini')}</strong></div>`
+              : `<div style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:4px 7px;grid-column:1 / -1;">${this.ic('alert', { size: 13 })} ${this.escAttr(t('idu.aiVision'))}: <strong>${this.state.aiStatus?.lastError ? this.escAttr(t('idu.pendingWithErr', { error: this.state.aiStatus.lastError })) : this.escAttr(t('idu.pending'))}</strong></div>`}
+            ${(item.fileHash || src.fileHash) ? `<div>${this.escAttr(t('idu.origHash'))}: <strong>${this.escAttr(String(item.fileHash || src.fileHash).slice(0, 12))}…</strong></div>` : ''}
+            ${item._burstCount > 1 ? `<div>${this.escAttr(t('idu.burstGroup'))}: <strong>${this.escAttr(t('idu.burstValue', { count: item._burstCount }))}</strong></div>` : ''}
           </div>
-          ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}${evidenceList ? `<div style="margin-top:2px;font-size:0.65rem;opacity:0.88;">Evidencia: <code>${this.escAttr(evidenceList)}</code></div>` : ''}</div></div>` : ''}`;
+          ${warnMeta ? `<div style="background:${warnMeta.bannerBg};color:${warnMeta.bannerText};border:1px solid ${warnMeta.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.70rem;line-height:1.35;display:flex;align-items:flex-start;gap:6px;"><span style="flex-shrink:0;margin-top:1px;">${this.ic('alert', { size: 13 })}</span><div><span style="display:inline-block;background:${warnMeta.pillBg};color:${warnMeta.pillText};font-weight:700;padding:1px 7px;border-radius:999px;margin-right:5px;">${this.escAttr(warnMeta.shortPill)}</span>${this.escAttr(warnMeta.message)}${evidenceList ? `<div style="margin-top:2px;font-size:0.65rem;opacity:0.88;">${this.escAttr(t('idu.evidence'))}: <code>${this.escAttr(evidenceList)}</code></div>` : ''}</div></div>` : ''}`;
           })()}
-          ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>Observación IA:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
+          ${src.aiDescription ? `<div style="font-size:0.71rem;color:var(--md-text-primary);margin-top:3px;"><strong>${this.escAttr(t('idu.aiObservation'))}:</strong> ${this.escAttr(src.aiDescription)}</div>` : ''}
           ${(() => {
             const elig = evaluateUfiPublicationEligibility(item, {
               blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
@@ -7795,7 +7795,7 @@ export class ModalManager {
             return `<div style="background:${elig.bannerBg};color:${elig.bannerText};border:1px solid ${elig.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.69rem;line-height:1.35;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">
                 <span style="display:inline-block;background:${elig.bannerBorder};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(elig.badgeLabel)}</span>
-                <span>${elig.aiVerified ? `Personas: <strong>${elig.containsPeople ? 'Sí' : 'No'}</strong> · Menores: <strong>${elig.containsMinor ? 'Sí' : 'No'}</strong> · Doc. sensible: <strong>${elig.isSensitiveDoc ? 'Sí' : 'No'}</strong>` : 'Estado: <strong>Sin verificar aún (Visión IA pendiente)</strong>'}</span>
+                <span>${elig.aiVerified ? `${this.escAttr(t('idu.people'))}: <strong>${elig.containsPeople ? this.escAttr(t('idu.yes')) : this.escAttr(t('idu.no'))}</strong> · ${this.escAttr(t('idu.minors'))}: <strong>${elig.containsMinor ? this.escAttr(t('idu.yes')) : this.escAttr(t('idu.no'))}</strong> · ${this.escAttr(t('idu.sensitiveDoc'))}: <strong>${elig.isSensitiveDoc ? this.escAttr(t('idu.yes')) : this.escAttr(t('idu.no'))}</strong>` : `${this.escAttr(t('idu.privacyStatusLabel'))}: <strong>${this.escAttr(t('idu.privacyStatusPending'))}</strong>`}</span>
               </div>
               <div>${this.escAttr(elig.technicalMessage || elig.message)}</div>
             </div>`;
@@ -7803,7 +7803,7 @@ export class ModalManager {
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">2. Métricas técnicas y composición</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec2Title'))}</div>
           ${(() => {
             const q = classifyImageQualityTier(item);
             return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:0.72rem;">
@@ -7812,65 +7812,65 @@ export class ModalManager {
             </div>`;
           })()}
           <div class="jp-kv-grid">
-            <div>Nitidez: <strong>${tb.nitidez ?? 'n/d'}%</strong></div>
-            <div>Rango din.: <strong>${tb.rangoDinamico ?? 'n/d'}%</strong></div>
-            <div>Resolución: <strong>${tb.resolucion ?? 'n/d'}% (${tb.megapixels ?? 'n/d'} MP)</strong></div>
-            <div>Limpieza: <strong>${tb.limpieza ?? 'n/d'}%</strong></div>
-            <div>Foco sujeto: <strong>${cm.focalSubjectScore ?? 'n/d'}</strong></div>
-            <div>Balance C/F: <strong>${cm.warmCoolBalance ?? 'n/d'}</strong></div>
-            <div>Saturación: <strong>${cm.avgSaturation ?? 'n/d'}</strong></div>
-            <div>Tope técnico: <strong>${tb.antiCheatCapped ? 'Sí' : 'No'}</strong></div>
+            <div>${this.escAttr(t('idu.sharpness'))}: <strong>${tb.nitidez ?? 'n/d'}%</strong></div>
+            <div>${this.escAttr(t('idu.dynamicRange'))}: <strong>${tb.rangoDinamico ?? 'n/d'}%</strong></div>
+            <div>${this.escAttr(t('idu.resolution'))}: <strong>${tb.resolucion ?? 'n/d'}% (${tb.megapixels ?? 'n/d'} MP)</strong></div>
+            <div>${this.escAttr(t('idu.cleanliness'))}: <strong>${tb.limpieza ?? 'n/d'}%</strong></div>
+            <div>${this.escAttr(t('idu.focalSubject'))}: <strong>${cm.focalSubjectScore ?? 'n/d'}</strong></div>
+            <div>${this.escAttr(t('idu.warmCool'))}: <strong>${cm.warmCoolBalance ?? 'n/d'}</strong></div>
+            <div>${this.escAttr(t('idu.saturation'))}: <strong>${cm.avgSaturation ?? 'n/d'}</strong></div>
+            <div>${this.escAttr(t('idu.techCap'))}: <strong>${tb.antiCheatCapped ? this.escAttr(t('idu.yes')) : this.escAttr(t('idu.no'))}</strong></div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">3. Ponderaciones 6D y valoración</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec3Title'))}</div>
           <div class="jp-kv-grid">
-            <div><span class="jp-btn-ic">${renderDimIcon('social', { size: 13 })}<span>Social: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></span></span></div>
-            <div><span class="jp-btn-ic">${renderDimIcon('tecnica', { size: 13 })}<span>Técnica: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></span></span></div>
-            <div><span class="jp-btn-ic">${renderDimIcon('artistica', { size: 13 })}<span>Artística: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></span></span></div>
-            <div><span class="jp-btn-ic">${renderDimIcon('comercial', { size: 13 })}<span>Comercial: <strong>${Number(dims.comercial ?? 0).toFixed(2)}</strong></span></span></div>
-            <div><span class="jp-btn-ic">${renderDimIcon('cultural', { size: 13 })}<span>Cultural: <strong>${Number(dims.cultural ?? 0).toFixed(2)}</strong></span></span></div>
-            <div><span class="jp-btn-ic">${renderDimIcon('opond', { size: 13 })}<span>OPOND: <strong>${Number(dims.control ?? dims.opond ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('social', { size: 13 })}<span>${this.escAttr(t('dim.social'))}: <strong>${Number(dims.social ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('tecnica', { size: 13 })}<span>${this.escAttr(t('dim.tecnica'))}: <strong>${Number(dims.tecnica ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('artistica', { size: 13 })}<span>${this.escAttr(t('dim.artistica'))}: <strong>${Number(dims.artistica ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('comercial', { size: 13 })}<span>${this.escAttr(t('dim.comercial'))}: <strong>${Number(dims.comercial ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('cultural', { size: 13 })}<span>${this.escAttr(t('dim.cultural'))}: <strong>${Number(dims.cultural ?? 0).toFixed(2)}</strong></span></span></div>
+            <div><span class="jp-btn-ic">${renderDimIcon('opond', { size: 13 })}<span>${this.escAttr(t('dim.opond'))}: <strong>${Number(dims.control ?? dims.opond ?? 0).toFixed(2)}</strong></span></span></div>
             <div>Ω (UVF): <strong>${Number(item.omega ?? 0).toFixed(4)}</strong></div>
             <div>JPK / VF: <strong>${Number(item.jpk ?? 0).toFixed(2)} / $${Number(item.vfUsd ?? item.priceUSDT ?? 0).toFixed(2)}</strong></div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">4. Reparto sin redundancia en fichas</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec4Title'))}</div>
           <div class="jp-kv-grid" style="grid-template-columns:1fr;">
-            <div>${renderDimIcon('social', { size: 13 })} <strong>Social:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
-            <div>${renderDimIcon('artistica', { size: 13 })} <strong>Artística:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
-            <div>${renderDimIcon('comercial', { size: 13 })} <strong>Comercial:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
-            <div>${renderDimIcon('cultural', { size: 13 })} <strong>Cultural:</strong> ${this.escAttr(cardData.culturalLine)}</div>
+            <div>${renderDimIcon('social', { size: 13 })} <strong>${this.escAttr(t('dim.social'))}:</strong> ${this.escAttr(cardData.socialTerms.join(', ') || 'n/d')}</div>
+            <div>${renderDimIcon('artistica', { size: 13 })} <strong>${this.escAttr(t('dim.artistica'))}:</strong> ${this.escAttr(cardData.artisticTerms.join(', '))}</div>
+            <div>${renderDimIcon('comercial', { size: 13 })} <strong>${this.escAttr(t('dim.comercial'))}:</strong> ${this.escAttr(cardData.industries.join(' · '))}</div>
+            <div>${renderDimIcon('cultural', { size: 13 })} <strong>${this.escAttr(t('dim.cultural'))}:</strong> ${this.escAttr(cardData.culturalLine)}</div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">5. Todas las etiquetas atómicas (${orderedTags.length})</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec5Title', { count: orderedTags.length }))}</div>
           <div class="jp-tags-wrap">
-            ${orderedTags.map((t) => `<span class="jp-tag-chip">${this.escAttr(t.termino)}<small>${Number(t.peso ?? 0).toFixed(2)}</small></span>`).join('') || '<span class="jp-tag-chip">Sin etiquetas</span>'}
+            ${orderedTags.map((tag) => `<span class="jp-tag-chip">${this.escAttr(tag.termino)}<small>${Number(tag.peso ?? 0).toFixed(2)}</small></span>`).join('') || `<span class="jp-tag-chip">${this.escAttr(t('idu.noTags'))}</span>`}
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">6. Geografía macro y privacidad</div>
+          <div class="jp-section-title">${this.escAttr(t('idu.sec6Title'))}</div>
           <div class="jp-kv-grid">
-            <div>País/Región: <strong>${this.escAttr([macro.region, macro.pais].filter(Boolean).join(', ') || 'n/d')}</strong></div>
-            <div>Ciudad/Sector: <strong>${this.escAttr([macro.sector, macro.ciudad].filter(Boolean).join(', ') || 'n/d')}</strong></div>
-            <div>Atlas macro: <strong>${Number.isFinite(Number(macro.lat)) ? `${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : 'n/d'}</strong></div>
-            <div>geoExact: <strong>null (aislado)</strong></div>
+            <div>${this.escAttr(t('idu.countryRegion'))}: <strong>${this.escAttr([macro.region, macro.pais].filter(Boolean).join(', ') || 'n/d')}</strong></div>
+            <div>${this.escAttr(t('idu.citySector'))}: <strong>${this.escAttr([macro.sector, macro.ciudad].filter(Boolean).join(', ') || 'n/d')}</strong></div>
+            <div>${this.escAttr(t('idu.macroAtlas'))}: <strong>${Number.isFinite(Number(macro.lat)) ? `${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : 'n/d'}</strong></div>
+            <div>geoExact: <strong>${this.escAttr(t('idu.geoIsolated'))}</strong></div>
           </div>
         </div>
 
-        ${this.renderFichaVisualFooter(item, '7. Imagen de respaldo y titularidad de la UF')}
+        ${this.renderFichaVisualFooter(item, t('idu.sec7Title'))}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn primary-md" id="ad-analyze-ai-btn" style="flex:1;justify-content:center;">${src.aiAnalyzedAt ? 'Reanalizar IA' : 'Analizar con IA'}</button>
-          <button type="button" class="sub-fn-btn" id="ad-copy-json-btn" style="width:auto;padding:8px 12px;">Copiar JSON</button>
-          ${this.adReturnOverlay !== '6d' ? '<button type="button" class="sub-fn-btn" id="ad-open-6d-btn" style="width:auto;padding:8px 12px;">Ver 6D</button>' : ''}
-          <button type="button" class="sub-fn-btn" id="ad-back-btn" style="width:auto;padding:8px 12px;">Volver</button>
+          <button type="button" class="sub-fn-btn primary-md" id="ad-analyze-ai-btn" style="flex:1;justify-content:center;">${this.escAttr(src.aiAnalyzedAt ? t('idu.reanalyzeAi') : t('idu.analyzeAi'))}</button>
+          <button type="button" class="sub-fn-btn" id="ad-copy-json-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('idu.copyJson'))}</button>
+          ${this.adReturnOverlay !== '6d' ? `<button type="button" class="sub-fn-btn" id="ad-open-6d-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('idu.view6d'))}</button>` : ''}
+          <button type="button" class="sub-fn-btn" id="ad-back-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('idu.back'))}</button>
         </div>
       </div>
       ${this.renderCardNavBar(item)}
@@ -7895,12 +7895,12 @@ export class ModalManager {
         const text = JSON.stringify(signed, null, 2);
         if (navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(text);
-          this.onShowToast?.(`Ficha firmada ${item.id} copiada (${orderedTags.length} etiquetas)`);
+          this.onShowToast?.(t('idu.copiedSignedToast', { id: item.id, count: orderedTags.length }));
         } else {
-          this.onShowToast?.('Portapapeles no disponible en este contexto');
+          this.onShowToast?.(t('idu.clipboardUnavailableToast'));
         }
       } catch {
-        this.onShowToast?.('No se pudo generar o copiar la ficha firmada');
+        this.onShowToast?.(t('idu.copySignedFailedToast'));
       }
     });
 

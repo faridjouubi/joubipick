@@ -160,8 +160,10 @@ test('v67 OPOND v2.0: Worker oculta fichas sin aiAnalyzedAt en /api/ufi/sync y m
   assert.deepEqual(json.feed.atlasPoints.map((x) => x.id), ['IDU-VERIFIED-1']);
 
   const modalsSrc = fs.readFileSync(new URL('../src/ui/modals.js', import.meta.url), 'utf8');
-  assert.ok(modalsSrc.includes('elig.aiVerified ? `Personas:'));
-  assert.ok(modalsSrc.includes('Sin verificar aún (Visión IA pendiente)'));
+  assert.ok(modalsSrc.includes("elig.aiVerified ? `${this.escAttr(t('idu.people'))}"));
+  assert.ok(modalsSrc.includes("t('idu.privacyStatusPending')"));
+  const esDictSrc = fs.readFileSync(new URL('../src/i18n/es.js', import.meta.url), 'utf8');
+  assert.ok(esDictSrc.includes('Sin verificar aún (Visión IA pendiente)'));
 });
 
 test('v68 OPOND v2.0: bloqueos IA sin etiquetas mínimas, feedVersion con OPOND y guardia geoExact', async () => {

@@ -14,6 +14,7 @@ import { classifyImageQualityTier } from '../services/deviceVault.js';
 import { isLiveCameraGpsPostInstall } from '../domain/atlasPolicy.js';
 import { isEligibleForGreenFrame, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
 import { formatDisplayTitle } from '../domain/shortLinks.js';
+import { t } from '../i18n/index.js';
 import {
   isBillboardLatticeSlot,
   selectVisibleBillboardAssignments
@@ -61,9 +62,9 @@ export class Canvas {
     this.rafId = null;
     this.dirty = true;
     this.billboardSlides = [
-      { id: 'jpk_diffusion_commercial', kind: 'JOUBIPICK', title: 'JPK · UFI', subtitle: 'Módulo Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
-      { id: 'jpk_diffusion_contest', kind: 'Concurso', title: 'Concursos UFI', subtitle: 'Bases y evaluación 6D ↗', action: 'contestRules', colorA: '#7C3AED', colorB: '#0B57D0' },
-      { id: 'jpk_diffusion_mission', kind: 'Misión', title: 'Ciencia Ciudadana', subtitle: 'Explorar Misiones ↗', action: 'contestRules', colorA: '#137333', colorB: '#007B83' }
+      { id: 'jpk_diffusion_commercial', kind: 'JOUBIPICK', title: 'JPK · UFI', subtitleKey: 'canvas.commercialSubtitle', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' },
+      { id: 'jpk_diffusion_contest', kindKey: 'canvas.contestKind', titleKey: 'canvas.contestTitle', subtitleKey: 'canvas.contestSubtitle', action: 'contestRules', colorA: '#7C3AED', colorB: '#0B57D0' },
+      { id: 'jpk_diffusion_mission', kindKey: 'canvas.missionKind', titleKey: 'canvas.missionTitle', subtitleKey: 'canvas.missionSubtitle', action: 'contestRules', colorA: '#137333', colorB: '#007B83' }
     ];
     this.billboardIndex = 0;
     this.billboardIntervalMs = 5000;
@@ -127,7 +128,7 @@ export class Canvas {
 
   getActiveBillboardSlide() {
     if (!this.billboardSlides.length) {
-      return { kind: 'Comercial', title: 'JPK · UFI', subtitle: 'Comercial ↗', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' };
+      return { kindKey: 'dim.comercial', title: 'JPK · UFI', subtitleKey: 'canvas.commercialSubtitle', action: 'commercial', colorA: '#0B57D0', colorB: '#137333' };
     }
     return this.billboardSlides[this.billboardIndex % this.billboardSlides.length];
   }
@@ -745,7 +746,7 @@ export class Canvas {
         }
 
         // Etiqueta superior de categoría (Valla / Concurso / Evento / Misión)
-        const tagText = String(slide.kind || 'Comercial').toUpperCase();
+        const tagText = String(slide.kindKey ? t(slide.kindKey) : (slide.kind || t('dim.comercial'))).toUpperCase();
         ctx.textAlign = 'center';
         if (w > 58) {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
@@ -760,13 +761,13 @@ export class Canvas {
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = `700 ${Math.max(7, Math.min(13, Math.round(w * 0.115)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
-        const rawTitle = String(slide.title || 'JPK · UFI');
+        const rawTitle = String(slide.titleKey ? t(slide.titleKey) : (slide.title || 'JPK · UFI'));
         const titleTxt = rawTitle.length > 20 ? `${rawTitle.slice(0, 19)}…` : rawTitle;
         ctx.fillText(titleTxt, 0, slideImg ? halfH - 22 : -h * 0.04);
 
         ctx.font = `600 ${Math.max(6, Math.min(10, Math.round(w * 0.09)))}px "Plus Jakarta Sans", -apple-system, sans-serif`;
         ctx.fillStyle = '#D3E3FD';
-        const rawSub = String(slide.subtitle || 'Abrir ↗');
+        const rawSub = String(slide.subtitleKey ? t(slide.subtitleKey) : (slide.subtitle || '↗'));
         const subTxt = rawSub.length > 28 ? `${rawSub.slice(0, 27)}…` : rawSub;
         ctx.fillText(subTxt, 0, slideImg ? halfH - 10 : h * 0.18);
 
@@ -846,8 +847,8 @@ export class Canvas {
           ctx.fillStyle = '#5F6368';
           ctx.font = '500 10px "Plus Jakarta Sans", -apple-system, sans-serif';
           const statusLabel = this.failedUrls.has(url)
-            ? formatDisplayTitle(item, { fallback: 'UF sin señal', maxLen: 34 })
-            : 'Cargando UF…';
+            ? formatDisplayTitle(item, { fallback: t('canvas.noSignalFallback'), maxLen: 34 })
+            : t('canvas.loadingUf');
           this.drawFittedText(statusLabel, -halfW + 10, 4, w - 20);
         }
       }
@@ -892,7 +893,7 @@ export class Canvas {
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '700 8px "Plus Jakarta Sans", -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Bloq.', halfW - 24, -halfH + 17.5);
+        ctx.fillText(t('canvas.blockedShort'), halfW - 24, -halfH + 17.5);
         ctx.textAlign = 'left';
       }
 
@@ -910,7 +911,7 @@ export class Canvas {
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText(qText, -halfW + 16, -halfH + 21);
 
-        const badgeText = 'Foco Central';
+        const badgeText = t('canvas.focusBadge');
         ctx.font = '600 9px "Plus Jakarta Sans", -apple-system, sans-serif';
         const badgeW = ctx.measureText(badgeText).width + 14;
         const badgeLeft = halfW - badgeW - 9;
@@ -945,7 +946,7 @@ export class Canvas {
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 11px "Plus Jakarta Sans", -apple-system, sans-serif';
-        this.drawFittedText(formatDisplayTitle(item, { fallback: 'Fotografía UFI', maxLen: 38 }), -halfW + 12, halfH - 12, w - 24);
+        this.drawFittedText(formatDisplayTitle(item, { fallback: t('canvas.photoFallback'), maxLen: 38 }), -halfW + 12, halfH - 12, w - 24);
       }
 
       const colBadge = !cbActive ? this.activeCollectionByItemId.get(item.id) : null;

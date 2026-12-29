@@ -8,6 +8,7 @@
  */
 
 export const DIFFUSION_SCOPE_STORAGE_KEY = 'joubipick_diffusion_scope_v1';
+import { t } from '../i18n/index.js';
 export const DEFAULT_PEOPLE_SHIELD_RADIUS_KM = 50;
 
 export const DIFFUSION_SCOPES = Object.freeze({
@@ -133,13 +134,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_geo_exact_leak',
-      badgeLabel: 'Bloqueada (geoExact)',
+      badgeLabel: t('privacy.geoExactBadge'),
       tone: 'blocked',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
-      message: 'Ubicación exacta detectada; bloqueada por privacidad.',
-      technicalMessage: 'Invariante geoExact: null violada; jamás se expone ni publica al UFI.'
+      message: t('privacy.geoExactMsg'),
+      technicalMessage: t('privacy.geoExactTech')
     };
   }
 
@@ -149,22 +150,18 @@ export function evaluateUfiPublicationEligibility(
       eligible: false,
       reason: 'blocked_sensitive_or_opond',
       badgeLabel: isExplicitOrGraphic
-        ? 'Bloqueada (tolerancia cero)'
-        : (isSensitiveDoc ? 'Foto privada (documento)' : 'Foto privada (bloqueada)'),
+        ? t('privacy.explicitBadge')
+        : (isSensitiveDoc ? t('privacy.sensitiveDocBadge') : t('privacy.blockedBadge')),
       tone: 'blocked',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
       message: isExplicitOrGraphic
-        ? 'Contenido no permitido en JoubiPick (tolerancia cero OPOND).'
-        : (isSensitiveDoc
-          ? 'Solo tú puedes ver esta foto; nunca se muestra a otras personas.'
-          : 'Guardada solo en tu galería privada; no se muestra a terceros.'),
+        ? t('privacy.explicitMsg')
+        : (isSensitiveDoc ? t('privacy.sensitiveDocMsg') : t('privacy.blockedMsg')),
       technicalMessage: isExplicitOrGraphic
-        ? 'Bloqueada por política de tolerancia cero OPOND (contenido explícito, violento o rechazado por filtro de seguridad). Nunca se expone ni se comercializa en el UFI.'
-        : (isSensitiveDoc
-          ? 'Documento sensible o PII detectado (OPOND > 0.50). Visible solo en tu galería para tu revisión: nunca se expone ni es aceptada por terceros en el UFI.'
-          : 'UF bloqueada por control OPOND (> 0.50). Visible solo en tu galería: no se expone ni es aceptada por terceros en el UFI.')
+        ? t('privacy.explicitTech')
+        : (isSensitiveDoc ? t('privacy.sensitiveDocTech') : t('privacy.blockedTech'))
     };
   }
 
@@ -173,13 +170,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_minor_protection',
-      badgeLabel: 'Foto privada (menores)',
+      badgeLabel: t('privacy.minorBadge'),
       tone: 'minor',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
-      message: 'Guardada solo para ti por seguridad; nunca se muestra ni se vende a otros.',
-      technicalMessage: 'Resguardada exclusivamente en tu galería personal por protección absoluta de menores identificables (sin opción ni autorización de publicación). No se expone ni se comercializa en el UFI de terceros.'
+      message: t('privacy.minorMsg'),
+      technicalMessage: t('privacy.minorTech')
     };
   }
 
@@ -188,13 +185,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_third_party_rights',
-      badgeLabel: 'Solo en Mis fotos (derechos)',
+      badgeLabel: t('privacy.watermarkBadge'),
       tone: 'local',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'Detectamos marca de agua o captura de terceros; permanece solo en Mis fotos.',
-      technicalMessage: 'Excluida del UFI público por posible marca de agua de banco de imágenes o captura de terceros (derechos de autor).'
+      message: t('privacy.watermarkMsg'),
+      technicalMessage: t('privacy.watermarkTech')
     };
   }
 
@@ -203,13 +200,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'blocked_not_commercializable',
-      badgeLabel: 'Solo en tu galería',
+      badgeLabel: t('privacy.notCommBadge'),
       tone: 'local',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'Esta foto se conserva solo en tu galería y no se publica en el catálogo general.',
-      technicalMessage: 'No comercializable (Ω = 0.00). Permanece solo en tu galería local y no se publica en el UFI de terceros.'
+      message: t('privacy.notCommMsg'),
+      technicalMessage: t('privacy.notCommTech')
     };
   }
 
@@ -218,13 +215,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'pending_ai_safety_check',
-      badgeLabel: 'Solo en Mis fotos (sin analizar)',
+      badgeLabel: t('privacy.pendingAiBadge'),
       tone: 'pending',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'Visible solo en Mis fotos hasta completar el análisis de privacidad (Visión IA).',
-      technicalMessage: 'Pendiente de verificación visual OPOND (Visión IA): permanece solo en Mis fotos y no ingresa al UFI ni al Atlas hasta confirmar que está libre de menores, contenido explícito o documentos sensibles.'
+      message: t('privacy.pendingAiMsg'),
+      technicalMessage: t('privacy.pendingAiTech')
     };
   }
 
@@ -233,13 +230,13 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: false,
       reason: 'private_people_preference',
-      badgeLabel: 'Solo en tu galería (personas)',
+      badgeLabel: t('privacy.privatePeopleBadge'),
       tone: 'local',
       bannerBg: '#FEF7E0',
       bannerBorder: '#D97706',
       bannerText: '#5F4300',
-      message: 'Por tu ajuste de privacidad, esta foto con personas solo la ves tú.',
-      technicalMessage: 'Por tu preferencia de privacidad, esta UF con personas permanece solo en tu galería y no se envía al UFI.'
+      message: t('privacy.privatePeopleMsg'),
+      technicalMessage: t('privacy.privatePeopleTech')
     };
   }
 
@@ -248,17 +245,15 @@ export function evaluateUfiPublicationEligibility(
       ...base,
       eligible: true,
       reason: 'ok_out_of_locality',
-      badgeLabel: radius > 0 ? 'Protegida en tu ciudad' : 'Visible para todos',
+      badgeLabel: radius > 0 ? t('privacy.shieldCityBadge') : t('privacy.visibleAllBadge'),
       tone: 'shield',
       bannerBg: '#E8F0FE',
       bannerBorder: '#0B57D0',
       bannerText: '#041E49',
-      message: radius > 0
-        ? 'Quienes están cerca de ti o del lugar de la foto no la ven; personas en otras ciudades sí.'
-        : 'Visible libremente en toda la comunidad.',
+      message: radius > 0 ? t('privacy.shieldCityMsg') : t('privacy.visibleAllCommunityMsg'),
       technicalMessage: radius > 0
-        ? `Escudo de proximidad doble activo (${radius} km): oculta en el servidor a terceros cercanos a la ubicación de la foto o a tu galería de origen. Visible libremente fuera de esas localidades.`
-        : 'Visible libremente en todo el UFI (escudo de proximidad configurado en 0 km).'
+        ? t('privacy.shieldCityTech', { radius })
+        : t('privacy.shieldZeroTech')
     };
   }
 
@@ -266,17 +261,13 @@ export function evaluateUfiPublicationEligibility(
     ...base,
     eligible: true,
     reason: 'ok_global',
-    badgeLabel: 'Visible para todos',
+    badgeLabel: t('privacy.visibleAllBadge'),
     tone: 'ok',
     bannerBg: '#E6F4EA',
     bannerBorder: '#137333',
     bannerText: '#0D652D',
-    message: containsPeople
-      ? 'Visible en tu ciudad y en todo el mundo según tu ajuste.'
-      : 'Apta y visible para toda la comunidad (tu dirección exacta nunca se comparte).',
-    technicalMessage: containsPeople
-      ? 'Difusión local habilitada por el autor (eventos/comercio): visible en todo el UFI.'
-      : 'Apta y visible libremente en todo el UFI (geoExact: null).'
+    message: containsPeople ? t('privacy.localGlobalMsg') : t('privacy.globalSafeMsg'),
+    technicalMessage: containsPeople ? t('privacy.localEnabledTech') : t('privacy.globalSafeTech')
   };
 }
 
