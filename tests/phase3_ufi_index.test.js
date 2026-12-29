@@ -82,7 +82,8 @@ test('Fase 3: Rechazo de fichas manipuladas o con geoExact expuesto', async () =
     title: 'Prueba privacidad',
     omega: 0.7,
     jpk: 14.64,
-    vfUsd: 14.64
+    vfUsd: 14.64,
+    sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00.000Z' }
   }, { nodeId: nodeA.nodeId });
   const signed = await signPortableFicha(base, nodeA);
 
@@ -117,7 +118,8 @@ test('Fase 3: Ciclo HTTP federado completo (/api/ufi/fichas + /api/ufi/feed) ent
         title: 'Captura Nodo A',
         omega: 0.72,
         jpk: 15.27,
-        vfUsd: 15.27
+        vfUsd: 15.27,
+        sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00.000Z' }
       }, { nodeId: nodeA.nodeId }),
       nodeA
     );
@@ -130,7 +132,8 @@ test('Fase 3: Ciclo HTTP federado completo (/api/ufi/fichas + /api/ufi/feed) ent
         title: 'Captura Nodo B',
         omega: 0.81,
         jpk: 18.22,
-        vfUsd: 18.22
+        vfUsd: 18.22,
+        sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00.000Z' }
       }, { nodeId: nodeB.nodeId }),
       nodeB
     );
@@ -143,7 +146,7 @@ test('Fase 3: Ciclo HTTP federado completo (/api/ufi/fichas + /api/ufi/feed) ent
 
     // Intento de Node B de sobrescribir el IDU de Node A -> rechazado 409
     const hijack = await signPortableFicha(
-      buildPortableFicha({ id: 'IDU-SHA-1010101010101010', title: 'Hijack', omega: 0.65 }, { nodeId: nodeB.nodeId }),
+      buildPortableFicha({ id: 'IDU-SHA-1010101010101010', title: 'Hijack', omega: 0.65, sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00.000Z' } }, { nodeId: nodeB.nodeId }),
       nodeB
     );
     const pubHijack = await publishSignedFichaToUfi(hijack, baseUrl);

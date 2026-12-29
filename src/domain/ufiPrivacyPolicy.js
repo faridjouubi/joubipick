@@ -95,12 +95,18 @@ export function detectContainsPeople(item = {}) {
   return false;
 }
 
+export function hasCompletedAiSafetyCheck(item = {}) {
+  const aiAt = String(item?.sourceMetadata?.aiAnalyzedAt || '').trim();
+  return aiAt.length >= 8;
+}
+
 export function evaluateUfiPublicationEligibility(
   item = {},
   {
     blockMinorsInUfi = true,
     shieldRadiusKm = DEFAULT_PEOPLE_SHIELD_RADIUS_KM,
-    userDiffusionScope
+    userDiffusionScope,
+    requireAiVerification = true
   } = {}
 ) {
   const src = item?.sourceMetadata || {};
@@ -108,6 +114,9 @@ export function evaluateUfiPublicationEligibility(
   const opond = Number(dims.control ?? dims.opond ?? dims.otra ?? 0);
   const omega = Number(item?.omega ?? 0);
   const isSensitiveDoc = Boolean(src.isSensitiveDocument);
+  const isExplicitOrGraphic = Boolean(src.isExplicitOrGraphic || src.safetyBlocked);
+  const hasThirdPartyWatermark = Boolean(src.hasThirdPartyWatermark);
+  const aiVerified = hasCompletedAiSafetyCheck(item);
   const containsMinor = Boolean(src.containsMinor);
   const containsPeople = detectContainsPeople(item);
   const itemScope = item?.diffusionSettings?.visibilityScope;
@@ -116,24 +125,30 @@ export function evaluateUfiPublicationEligibility(
     : (VALID_SCOPES.has(itemScope) ? itemScope : DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY);
   const radius = Math.max(0, Number(shieldRadiusKm ?? DEFAULT_PEOPLE_SHIELD_RADIUS_KM) || 0);
 
-  const base = { containsPeople, containsMinor, isSensitiveDoc, visibilityScope };
+  const base = { containsPeople, containsMinor, isSensitiveDoc, isExplicitOrGraphic, hasThirdPartyWatermark, aiVerified, visibilityScope };
 
-  if (isSensitiveDoc || opond > 0.5) {
+  if (isExplicitOrGraphic || isSensitiveDoc || opond > 0.5) {
     return {
       ...base,
       eligible: false,
       reason: 'blocked_sensitive_or_opond',
-      badgeLabel: isSensitiveDoc ? 'Foto privada (documento)' : 'Foto privada (bloqueada)',
+      badgeLabel: isExplicitOrGraphic
+        ? 'Bloqueada (tolerancia cero)'
+        : (isSensitiveDoc ? 'Foto privada (documento)' : 'Foto privada (bloqueada)'),
       tone: 'blocked',
       bannerBg: '#FCE8E6',
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
-      message: isSensitiveDoc
-        ? 'Solo tú puedes ver esta foto; nunca se muestra a otras personas.'
-        : 'Guardada solo en tu galería privada; no se muestra a terceros.',
-      technicalMessage: isSensitiveDoc
-        ? 'Documento sensible detectado (OPOND > 0.50). Visible solo en tu galería para tu revisión: nunca se expone ni es aceptada por terceros en el UFI.'
-        : 'UF bloqueada por control OPOND (> 0.50). Visible solo en tu galería: no se expone ni es aceptada por terceros en el UFI.'
+      message: isExplicitOrGraphic
+        ? 'Contenido no permitido en JoubiPick (tolerancia cero OPOND).'
+        : (isSensitiveDoc
+          ? 'Solo tú puedes ver esta foto; nunca se muestra a otras personas.'
+          : 'Guardada solo en tu galería privada; no se muestra a terceros.'),
+      technicalMessage: isExplicitOrGraphic
+        ? 'Bloqueada por política de tolerancia cero OPOND (contenido explícito, violento o rechazado por filtro de seguridad). Nunca se expone ni se comercializa en el UFI.'
+        : (isSensitiveDoc
+          ? 'Documento sensible o PII detectado (OPOND > 0.50). Visible solo en tu galería para tu revisión: nunca se expone ni es aceptada por terceros en el UFI.'
+          : 'UF bloqueada por control OPOND (> 0.50). Visible solo en tu galería: no se expone ni es aceptada por terceros en el UFI.')
     };
   }
 
@@ -148,7 +163,22 @@ export function evaluateUfiPublicationEligibility(
       bannerBorder: '#D93025',
       bannerText: '#8C1D18',
       message: 'Guardada solo para ti por seguridad; nunca se muestra ni se vende a otros.',
-      technicalMessage: 'Resguardada exclusivamente en tu galería personal por protección de menores identificables. No se expone ni se comercializa en el UFI de terceros.'
+      technicalMessage: 'Resguardada exclusivamente en tu galería personal por protección absoluta de menores identificables (sin opción ni autorización de publicación). No se expone ni se comercializa en el UFI de terceros.'
+    };
+  }
+
+  if (hasThirdPartyWatermark) {
+    return {
+      ...base,
+      eligible: false,
+      reason: 'blocked_third_party_rights',
+      badgeLabel: 'Solo en Mis fotos (derechos)',
+      tone: 'local',
+      bannerBg: '#FEF7E0',
+      bannerBorder: '#D97706',
+      bannerText: '#5F4300',
+      message: 'Detectamos marca de agua o captura de terceros; permanece solo en Mis fotos.',
+      technicalMessage: 'Excluida del UFI público por posible marca de agua de banco de imágenes o captura de terceros (derechos de autor).'
     };
   }
 
@@ -164,6 +194,21 @@ export function evaluateUfiPublicationEligibility(
       bannerText: '#5F4300',
       message: 'Esta foto se conserva solo en tu galería y no se publica en el catálogo general.',
       technicalMessage: 'No comercializable (Ω = 0.00). Permanece solo en tu galería local y no se publica en el UFI de terceros.'
+    };
+  }
+
+  if (requireAiVerification && !aiVerified) {
+    return {
+      ...base,
+      eligible: false,
+      reason: 'pending_ai_safety_check',
+      badgeLabel: 'Solo en Mis fotos (sin analizar)',
+      tone: 'pending',
+      bannerBg: '#FEF7E0',
+      bannerBorder: '#D97706',
+      bannerText: '#5F4300',
+      message: 'Visible solo en Mis fotos hasta completar el análisis de privacidad (Visión IA).',
+      technicalMessage: 'Pendiente de verificación visual OPOND (Visión IA): permanece solo en Mis fotos y no ingresa al UFI ni al Atlas hasta confirmar que está libre de menores, contenido explícito o documentos sensibles.'
     };
   }
 
@@ -217,6 +262,10 @@ export function evaluateUfiPublicationEligibility(
       ? 'Difusión local habilitada por el autor (eventos/comercio): visible en todo el UFI.'
       : 'Apta y visible libremente en todo el UFI (geoExact: null).'
   };
+}
+
+export function isItemEligibleForUfiMosaic(item = {}, opts = {}) {
+  return Boolean(evaluateUfiPublicationEligibility(item, { requireAiVerification: true, ...opts }).eligible);
 }
 
 export function haversineDistanceKm(lat1, lng1, lat2, lng2) {

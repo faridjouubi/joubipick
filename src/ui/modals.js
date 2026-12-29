@@ -7768,7 +7768,7 @@ export class ModalManager {
             return `<div style="background:${elig.bannerBg};color:${elig.bannerText};border:1px solid ${elig.bannerBorder};border-radius:8px;padding:5px 8px;margin-top:5px;font-size:0.69rem;line-height:1.35;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">
                 <span style="display:inline-block;background:${elig.bannerBorder};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(elig.badgeLabel)}</span>
-                <span>Personas: <strong>${elig.containsPeople ? 'Sí' : 'No'}</strong> · Menores: <strong>${elig.containsMinor ? 'Sí' : 'No'}</strong> · Doc. sensible: <strong>${elig.isSensitiveDoc ? 'Sí' : 'No'}</strong></span>
+                <span>${elig.aiVerified ? `Personas: <strong>${elig.containsPeople ? 'Sí' : 'No'}</strong> · Menores: <strong>${elig.containsMinor ? 'Sí' : 'No'}</strong> · Doc. sensible: <strong>${elig.isSensitiveDoc ? 'Sí' : 'No'}</strong>` : 'Estado: <strong>Sin verificar aún (Visión IA pendiente)</strong>'}</span>
               </div>
               <div>${this.escAttr(elig.technicalMessage || elig.message)}</div>
             </div>`;

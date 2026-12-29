@@ -73,7 +73,7 @@ async function makeSignedOwnerEnvelope(actionPayload) {
 
 test('dataDictionary: CP es Colección Personal y CC es Colección Colectiva', () => {
   assert.equal(DATA_DICTIONARY_VERSION, 'jp-dict-v1.0');
-  assert.equal(OPOND_RULE_VERSION, 'opond-v1.0');
+  assert.equal(OPOND_RULE_VERSION, 'opond-v2.0');
   assert.match(WEIGHTS_HASH, /^w6d-[0-9a-f]{8}$/);
   assert.equal(CANONICAL_ENTITIES.CP.name.es, 'Colección Personal');
   assert.equal(CANONICAL_ENTITIES.CC.name.es, 'Colección Colectiva');

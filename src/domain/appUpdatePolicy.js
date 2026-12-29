@@ -6,9 +6,9 @@
  * - Nunca fuerza recargas automáticas ni interrumpe subidas de fotos en curso.
  */
 
-export const CURRENT_PWA_VERSION = 'v66';
-export const CURRENT_APK_VERSION_CODE = 31;
-export const CURRENT_APK_VERSION_NAME = '1.30';
+export const CURRENT_PWA_VERSION = 'v67';
+export const CURRENT_APK_VERSION_CODE = 32;
+export const CURRENT_APK_VERSION_NAME = '1.31';
 export const UPDATE_MANIFEST_PUBLIC_URL = 'https://joubipick.pages.dev/version.json';
 export const UPDATE_MANIFEST_FALLBACK_URL = 'https://faridjouubi.github.io/joubipick/version.json';
 export const APK_PUBLIC_DOWNLOAD_URL = 'https://joubipick.pages.dev/apk';

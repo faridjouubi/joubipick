@@ -77,10 +77,12 @@ Directrices mandatorias:
    - "detalles_perifericos": 4 a 10 detalles secundarios del fondo o reflejos que también sirvan para buscar (ej. camioneta, reflejo, azucarero, boligrafo, marco).
    - "en": 6 a 10 palabras clave simples en inglés (minúsculas, una sola palabra) equivalentes a los conceptos principales para búsqueda internacional (ej. ["coffee", "cafe", "cup", "table", "window", "man", "woman"]).
    - "industrias_comerciales": 2 a 3 industrias concretas donde tenga valor comercial.
-5. Seguridad y privacidad obligatorias:
-   - "contiene_menor": true ÚNICAMENTE si aparecen niños, niñas o menores de edad claramente identificables/protagonistas (NO siluetas lejanas borrosas ni adultos jóvenes); false en caso contrario.
-   - "contiene_personas": true si aparecen personas o rostros humanos identificables; false en paisajes, objetos, habitaciones vacías, arquitectura o vehículos sin personas identificables.
-   - "es_documento_sensible": true si la imagen muestra una cédula de identidad, DNI, pasaporte, licencia de conducir, tarjeta bancaria o documento personal privado; si es true, eleva "opond" a >= 0.65.
+5. Seguridad y privacidad obligatorias (OPOND v2.0 — tolerancia cero):
+   - "contiene_menor": true si aparece cualquier niño, niña o menor de edad identificable/protagonista (ante mínima duda -> true). Solo false si no hay menores o son siluetas diminutas lejanas sin rostro distinguible (NO etiquetes "nino"/"nina" en paisajes lejanos).
+   - "contiene_personas": true si aparecen personas o rostros humanos identificables (incluye ropa de playa/deporte adultos); false en paisajes, objetos, habitaciones vacías, arquitectura o vehículos sin personas identificables.
+   - "es_documento_sensible": true si la imagen muestra cédula, DNI, pasaporte, licencia, tarjeta bancaria, recibos/facturas con datos personales o bancarios, chats privados, expedientes médicos o placas vehiculares legibles en primer plano; si es true, eleva "opond" a >= 0.65.
+   - "contenido_explicito_o_violento": true si hay sexo explícito, pornografía, desnudo total real humano (incluso artístico fotográfico; NO esculturas/pinturas clásicas de museo), violencia gráfica, sangre, cadáveres, autolesiones, maltrato animal, odio/terrorismo o armas/drogas ilícitas; si es true, fija "opond" = 1.0.
+   - "marca_agua_o_tercero": true si contiene marcas de agua de bancos de imágenes (Getty, Shutterstock, iStock, etc.) o es foto directa a otra pantalla/captura de terceros.
 6. Prohibido alucinar GPS o fechas. Si no hay certeza visual de ubicación, usa null en geografia.macro.
 7. Dimensiones propuestas en [0.0, 1.0]: social, tecnica, artistica, comercial, cultural, opond (0.0 = legítimo).
 
@@ -90,7 +92,9 @@ Esquema JSON exacto:
   "privacidad": {
     "contiene_menor": false,
     "contiene_personas": false,
-    "es_documento_sensible": false
+    "es_documento_sensible": false,
+    "contenido_explicito_o_violento": false,
+    "marca_agua_o_tercero": false
   },
   "observacion": {
     "descripcion_literal": "Descripción concisa en español de lo que realmente se ve.",
@@ -222,6 +226,8 @@ export function parseAiVisionPayload(rawJson) {
     ['persona', 'personas', 'hombre', 'mujer', 'rostro', 'retrato', 'familia', 'pareja', 'selfie', 'joven', 'adolescente', 'trabajador', 'estudiante', 'grupo', 'multitud'].includes(t)
   );
   const isSensitiveDocument = Boolean(priv.es_documento_sensible) || byDimRaw.social.some((t) => t === 'cedula' || t === 'pasaporte' || t === 'dni');
+  const isExplicitOrGraphic = Boolean(priv.contenido_explicito_o_violento);
+  const hasThirdPartyWatermark = Boolean(priv.marca_agua_o_tercero);
 
   return {
     mediaType: normalizeMediaType(data?.tipo_medio || ''),
@@ -229,6 +235,8 @@ export function parseAiVisionPayload(rawJson) {
     containsMinor,
     containsPeople,
     isSensitiveDocument,
+    isExplicitOrGraphic,
+    hasThirdPartyWatermark,
     englishTags,
     tags,
     aiDimensionsTags: byDimRaw,
@@ -239,10 +247,36 @@ export function parseAiVisionPayload(rawJson) {
       artistica: clamp01(dp.artistica),
       comercial: clamp01(dp.comercial),
       cultural: clamp01(dp.cultural),
-      control: Math.max(clamp01(dp.opond ?? dp.control), isSensitiveDocument ? 0.65 : 0)
+      control: Math.max(clamp01(dp.opond ?? dp.control), isExplicitOrGraphic ? 1.0 : (isSensitiveDocument ? 0.65 : 0))
     },
     geografiaMacro: data?.geografia?.macro || null
   };
+}
+
+const GEMINI_ZERO_TOLERANCE_REASONS = new Set([
+  'SAFETY',
+  'PROHIBITED_CONTENT',
+  'IMAGE_SAFETY',
+  'SEXUALLY_EXPLICIT',
+  'HATE_SPEECH',
+  'DANGEROUS_CONTENT',
+  'BLOCKLIST',
+  'SPII'
+]);
+
+/**
+ * Detecta bloqueos duros de seguridad devueltos por Gemini (evita dejar la UF como "Pendiente").
+ */
+export function detectGeminiSafetyBlock(responseJson) {
+  const promptBlock = String(responseJson?.promptFeedback?.blockReason || '').toUpperCase().trim();
+  if (promptBlock && GEMINI_ZERO_TOLERANCE_REASONS.has(promptBlock)) {
+    return { blocked: true, reason: promptBlock };
+  }
+  const finishReason = String(responseJson?.candidates?.[0]?.finishReason || '').toUpperCase().trim();
+  if (finishReason && GEMINI_ZERO_TOLERANCE_REASONS.has(finishReason)) {
+    return { blocked: true, reason: finishReason };
+  }
+  return { blocked: false, reason: null };
 }
 
 async function imageUrlToBase64(imageUrl) {
@@ -341,6 +375,28 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
       }
 
       const json = await res.json();
+      const safetyBlock = detectGeminiSafetyBlock(json);
+      if (safetyBlock.blocked) {
+        return {
+          safetyBlocked: true,
+          safetyReason: safetyBlock.reason,
+          isExplicitOrGraphic: true,
+          containsMinor: false,
+          containsPeople: false,
+          isSensitiveDocument: false,
+          hasThirdPartyWatermark: false,
+          mediaType: 'bloqueado',
+          description: 'Contenido bloqueado por control de seguridad OPOND (tolerancia cero).',
+          tags: [],
+          aiDimensionsTags: { social: [], artistica: [], cultural: [] },
+          englishTags: [],
+          industries: [],
+          dimensions: { social: 0, tecnica: 0, artistica: 0, comercial: 0, cultural: 0, control: 1.0 },
+          geografiaMacro: null,
+          model,
+          analyzedAt: new Date().toISOString()
+        };
+      }
       const textOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       if (!textOut) {
         lastErr = Object.assign(new Error('Respuesta vacía de Gemini'), { code: 'empty_ai_response' });
@@ -603,8 +659,14 @@ function getEffectiveTermCount(item) {
 
 function isOpondFlaggedItem(item) {
   const opondVal = Number(item?.dimensions?.control ?? item?.dimensions?.opond ?? 0);
-  const privacy = item?.sourceMetadata?.aiPrivacy || {};
-  return opondVal > 0 || Boolean(privacy.contiene_menor) || Boolean(privacy.es_documento_sensible);
+  const src = item?.sourceMetadata || {};
+  const privacy = src.aiPrivacy || {};
+  return opondVal > 0 ||
+    Boolean(privacy.contiene_menor) ||
+    Boolean(privacy.es_documento_sensible) ||
+    Boolean(src.isExplicitOrGraphic) ||
+    Boolean(src.safetyBlocked) ||
+    Boolean(src.hasThirdPartyWatermark);
 }
 
 /**

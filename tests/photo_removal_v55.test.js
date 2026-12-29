@@ -99,7 +99,8 @@ test('Worker v55: POST /api/ufi/fichas/withdraw permite al autor retirar su fich
     omega: 0.75,
     dimensions: { social: 0.6, tecnica: 0.7 },
     tags: [{ termino: 'lago', peso: 0.9 }],
-    thumbnailUrl: 'data:image/jpeg;base64,AAAA'
+    thumbnailUrl: 'data:image/jpeg;base64,AAAA',
+    sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00.000Z' }
   }, { nodeId: author.nodeId });
   const signedFicha = await signPortableFicha(portable, author);
 

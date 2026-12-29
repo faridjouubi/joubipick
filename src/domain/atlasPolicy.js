@@ -77,7 +77,10 @@ export function isItemEligibleForAtlas(item) {
   const src = item.sourceMetadata || {};
   if (src.unreadableFormat) return false;
   if (src.isSensitiveDocument === true) return false;
+  if (src.isExplicitOrGraphic === true || src.safetyBlocked === true) return false;
+  if (src.hasThirdPartyWatermark === true) return false;
   if (src.containsMinor === true) return false;
+  if (!String(src.aiAnalyzedAt || '').trim()) return false;
   const opond = Number(item.dimensions?.control ?? item.dimensions?.opond ?? item.dimensions?.otra ?? 0);
   if (opond > 0.5) return false;
   if (Number(item.omega ?? 0) <= 0) return false;

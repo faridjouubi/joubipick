@@ -36,6 +36,7 @@ test('Atlas: partitionAtlasItems no inventa (0,0) ni Caracas y excluye bloqueada
       isUserUpload: true,
       omega: 0.72,
       dimensions: { control: 0 },
+      sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' },
       thumbnailUrl: 'data:image/jpeg;base64,ok1',
       geografia: { macro: { ciudad: 'Lechería', pais: 'Venezuela', lat: 10.22, lng: -64.71 } }
     },
@@ -44,6 +45,7 @@ test('Atlas: partitionAtlasItems no inventa (0,0) ni Caracas y excluye bloqueada
       isUserUpload: false,
       omega: 0.65,
       dimensions: { control: 0 },
+      sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' },
       thumbnailUrl: 'data:image/jpeg;base64,ok2',
       geografia: { macro: { ciudad: 'Parroquia Maturín', pais: 'Venezuela', lat: null, lng: null } }
     },
@@ -52,6 +54,7 @@ test('Atlas: partitionAtlasItems no inventa (0,0) ni Caracas y excluye bloqueada
       isUserUpload: true,
       omega: 0.6,
       dimensions: { control: 0 },
+      sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' },
       thumbnailUrl: 'data:image/jpeg;base64,ok3',
       geografia: { macro: { ciudad: 'Aldea Desconocida', pais: 'Narnia', lat: null, lng: null } }
     },
@@ -101,6 +104,7 @@ test('Atlas: buildAtlasCollectionMarkers genera pines reales solo de colecciones
       id: 'IDU-1',
       omega: 0.7,
       dimensions: { control: 0 },
+      sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' },
       thumbnailUrl: 'data:image/jpeg;base64,a',
       geografia: { macro: { ciudad: 'Lechería', pais: 'Venezuela', lat: 10.22, lng: -64.71 } }
     }

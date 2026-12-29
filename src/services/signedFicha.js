@@ -108,6 +108,9 @@ function pickSafeSourceMetadata(raw, item = null) {
   if (raw.containsMinor === true) out.containsMinor = true;
   if (raw.containsPeople === true || (item && detectContainsPeople(item))) out.containsPeople = true;
   if (raw.isSensitiveDocument === true) out.isSensitiveDocument = true;
+  if (raw.isExplicitOrGraphic === true) out.isExplicitOrGraphic = true;
+  if (raw.safetyBlocked === true) out.safetyBlocked = true;
+  if (raw.hasThirdPartyWatermark === true) out.hasThirdPartyWatermark = true;
   if (raw.fromCamera === true) {
     out.fromCamera = true;
     out.isPostInstallCapture = raw.isPostInstallCapture !== false;

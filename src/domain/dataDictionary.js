@@ -7,7 +7,7 @@
  */
 
 export const DATA_DICTIONARY_VERSION = 'jp-dict-v1.0';
-export const OPOND_RULE_VERSION = 'opond-v1.0';
+export const OPOND_RULE_VERSION = 'opond-v2.0';
 export const ANALYTICS_K_MIN_UF = 5;
 export const ANALYTICS_K_MIN_NODES = 3;
 export const OPOND_BLOCK_THRESHOLD = 0.5;
@@ -180,9 +180,9 @@ export const CANONICAL_ENTITIES = Object.freeze({
       pt: 'Módulo de Privacidade e Tolerância Zero'
     }),
     definition: Object.freeze({
-      es: 'Filtro estricto de documentos sensibles (> 0.50), menores y protección biométrica. Nunca retiene binarios en servidor.',
-      en: 'Strict filter for sensitive documents (> 0.50), minors, and biometric safety. Never retains binaries on server.',
-      pt: 'Filtro rigoroso para documentos sensíveis (> 0,50), menores e proteção biométrica. Nunca retém binários no servidor.'
+      es: 'Filtro estricto Fail-Closed: exige verificación visual previa (Visión IA). Tolerancia cero para menores identificables, contenido explícito/violento y documentos sensibles (> 0.50); excluye marcas de agua de terceros. Nunca retiene binarios en servidor.',
+      en: 'Strict Fail-Closed filter: requires prior visual check (AI Vision). Zero tolerance for identifiable minors, explicit/violent content, and sensitive documents (> 0.50); excludes third-party watermarks. Never retains binaries on server.',
+      pt: 'Filtro rigoroso Fail-Closed: exige verificação visual prévia (Visão IA). Tolerância zero para menores identificáveis, conteúdo explícito/violento e documentos sensíveis (> 0,50); exclui marcas d\'água de terceiros. Nunca retém binários no servidor.'
     })
   }),
   geoExact: Object.freeze({

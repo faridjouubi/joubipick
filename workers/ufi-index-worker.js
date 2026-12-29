@@ -738,14 +738,24 @@ function checkFichaEligibility(ficha) {
   const src = ficha?.sourceMetadata || {};
   const opond = Number(ficha?.dimensions?.control ?? ficha?.dimensions?.opond ?? ficha?.dimensions?.otra ?? 0);
   const omega = Number(ficha?.omega ?? 0);
+  if (src.isExplicitOrGraphic === true || src.safetyBlocked === true) {
+    return { ok: false, status: 403, reason: 'blocked_zero_tolerance' };
+  }
   if (src.isSensitiveDocument === true || opond > 0.5) {
     return { ok: false, status: 403, reason: 'blocked_sensitive_or_opond' };
   }
   if (src.containsMinor === true) {
     return { ok: false, status: 403, reason: 'blocked_minor_protection' };
   }
+  if (src.hasThirdPartyWatermark === true) {
+    return { ok: false, status: 403, reason: 'blocked_third_party_rights' };
+  }
   if (omega <= 0 || ficha?.available === false) {
     return { ok: false, status: 403, reason: 'blocked_not_commercializable' };
+  }
+  const aiAt = String(src.aiAnalyzedAt || '').trim();
+  if (aiAt.length < 8) {
+    return { ok: false, status: 403, reason: 'pending_ai_safety_check' };
   }
   const hasPeople = fichaContainsPeople(ficha);
   const scope = ficha?.diffusionSettings?.visibilityScope || 'global_out_of_locality';
@@ -813,7 +823,7 @@ async function verifySignedFicha(ficha) {
 const ANALYTICS_DAILY_KEY = '__analytics_daily_v1__';
 const ANALYTICS_MAX_DAILY_SNAPSHOTS = 365;
 const ANALYTICS_DICT_VERSION = 'jp-dict-v1.0';
-const ANALYTICS_OPOND_VERSION = 'opond-v1.0';
+const ANALYTICS_OPOND_VERSION = 'opond-v2.0';
 const ANALYTICS_K_MIN_UF = 5;
 const ANALYTICS_K_MIN_NODES = 3;
 const ANALYTICS_CANONICAL_WEIGHTS = {

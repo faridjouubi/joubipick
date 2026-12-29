@@ -38,6 +38,7 @@ test('Política UFI: detecta personas y aplica escudo local (50 km) o preferenci
     id: 'IDU-PEOPLE',
     omega: 0.72,
     dimensions: { control: 0.0 },
+    sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' },
     tags: [{ termino: 'retrato', peso: 0.9 }, { termino: 'mujer', peso: 0.85 }]
   };
   assert.equal(detectContainsPeople(peopleItem), true);
@@ -58,7 +59,7 @@ test('Política UFI: detecta personas y aplica escudo local (50 km) o preferenci
   assert.equal(privRes.eligible, false);
   assert.equal(privRes.reason, 'private_people_preference');
 
-  const landscape = { id: 'IDU-LAND', omega: 0.8, dimensions: { control: 0 }, tags: [{ termino: 'montana', peso: 0.9 }] };
+  const landscape = { id: 'IDU-LAND', omega: 0.8, dimensions: { control: 0 }, sourceMetadata: { aiAnalyzedAt: '2026-12-28T20:00:00Z' }, tags: [{ termino: 'montana', peso: 0.9 }] };
   assert.equal(detectContainsPeople(landscape), false);
   assert.equal(evaluateUfiPublicationEligibility(landscape).reason, 'ok_global');
 });

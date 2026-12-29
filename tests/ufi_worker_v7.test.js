@@ -78,7 +78,7 @@ async function makeSignedFicha(node, overrides = {}) {
   }
   if (overrides.issuedAt) base.issuedAt = overrides.issuedAt;
   if (overrides.tags) base.tags = overrides.tags;
-  if (overrides.sourceMetadata) base.sourceMetadata = { ...(base.sourceMetadata || {}), ...overrides.sourceMetadata };
+  base.sourceMetadata = { aiAnalyzedAt: '2026-12-26T10:00:00.000Z', ...(base.sourceMetadata || {}), ...(overrides.sourceMetadata || {}) };
   return signPortableFicha(base, node);
 }
 

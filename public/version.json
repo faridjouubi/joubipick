@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v66",
-  "apkVersionCode": 31,
-  "apkVersionName": "1.30",
+  "pwaVersion": "v67",
+  "apkVersionCode": 32,
+  "apkVersionName": "1.31",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Atlas con franja inferior unificada de 2 filas (Solo puntos, zoom, ubicación y globo integrados abajo): libera 100 % de los costados del mapa.",
+  "notes": "Privacidad OPOND v2.0 Fail-Closed: solo UF analizadas por Visión IA y libres de bloqueos ingresan al UFI y Atlas; fotos sin analizar permanecen solo en Mis fotos; tolerancia cero para menores identificables, contenido explícito/violento y bloqueos SAFETY de Gemini.",
   "releasedAt": "2026-12-28"
 }

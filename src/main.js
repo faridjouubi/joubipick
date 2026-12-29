@@ -42,6 +42,7 @@ import {
 } from './domain/appUpdatePolicy.js';
 import {
   evaluateUfiPublicationEligibility,
+  isItemEligibleForUfiMosaic,
   getUserDiffusionScope
 } from './domain/ufiPrivacyPolicy.js';
 import { SEED_DATA } from './domain/seed.js';
@@ -886,17 +887,29 @@ function createCompactThumbnailDataUrl(file, fallbackTitle) {
   });
 }
 
-function getFullVisualUniverse() {
+function isItemAllowedInUfiView(it) {
+  if (!it) return false;
+  return isItemEligibleForUfiMosaic(it, {
+    blockMinorsInUfi: Boolean(getPolicyParam('blockMinorsInUfi')),
+    shieldRadiusKm: Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50),
+    userDiffusionScope: it?.isUserUpload ? getUserDiffusionScope() : undefined
+  });
+}
+
+function getFullVisualUniverse({ includePrivateOwn = false } = {}) {
   const visual = baseCatalog.filter((it) => {
     const u = String(it.thumbnailUrl || it.mediaUrl || '');
-    return Boolean(u) && !u.startsWith('blob:') && !isSvgPlaceholderThumbnail(u);
+    if (!u || u.startsWith('blob:') || isSvgPlaceholderThumbnail(u)) return false;
+    if (!includePrivateOwn && !isItemAllowedInUfiView(it)) return false;
+    return true;
   });
   const sharedFirst = visual.filter((it) => Boolean(it.isSharedFocus));
   const userFirst = visual.filter((it) => !it.isSharedFocus && Boolean(it.isUserUpload));
   const rest = visual.filter((it) => !it.isSharedFocus && !it.isUserUpload);
   const combined = [...sharedFirst, ...userFirst, ...rest];
   const collapsed = applyBurstCollapseForMosaic(combined);
-  return collapsed.length > 0 ? collapsed : baseCatalog;
+  if (collapsed.length > 0) return collapsed;
+  return includePrivateOwn ? baseCatalog : [];
 }
 
 async function removeOwnPhotosLocallyAndFromUfi(targetItems = []) {
@@ -948,8 +961,8 @@ async function removeOwnPhotosLocallyAndFromUfi(targetItems = []) {
   return { removedLocalCount: ids.length, withdrawnCount, withdrawnError };
 }
 
-function getActiveBasePool() {
-  const full = getFullVisualUniverse();
+function getActiveBasePool({ includePrivateOwn = false } = {}) {
+  const full = getFullVisualUniverse({ includePrivateOwn });
   const userVisual = full.filter((it) => Boolean(it.isUserUpload));
   return userVisual.length > 0 ? userVisual : full;
 }
@@ -1232,7 +1245,8 @@ function matchesLocationLevel(idu, loc, level) {
 }
 
 function getFilterResult() {
-  const fullUniverse = getFullVisualUniverse();
+  const includePrivateOwn = Boolean(onlyMyGallery);
+  const fullUniverse = getFullVisualUniverse({ includePrivateOwn });
   if (focusedCollectionId) {
     const col = loadCommercialCollections().find((c) => c?.id === focusedCollectionId);
     if (col && Array.isArray(col.iduIds) && col.iduIds.length > 0) {
@@ -1264,14 +1278,14 @@ function getFilterResult() {
         broadenedLabel: null
       };
     }
-    const fallbackPool = getActiveBasePool();
+    const fallbackPool = getActiveBasePool({ includePrivateOwn });
     return {
       items: buildDeskGridFromPool(fallbackPool, fullUniverse),
       matchedCount: 0,
       broadenedLabel: null
     };
   }
-  const activePool = getActiveBasePool();
+  const activePool = getActiveBasePool({ includePrivateOwn });
   const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
   const dateActive = isDateFilterActive(dateFilter);
   const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec || dateActive);
@@ -1541,6 +1555,10 @@ const aiQueue = new AiVisionQueue({
         containsMinor: Boolean(aiRes.containsMinor),
         containsPeople: Boolean(aiRes.containsPeople),
         isSensitiveDocument: Boolean(aiRes.isSensitiveDocument),
+        isExplicitOrGraphic: Boolean(aiRes.isExplicitOrGraphic),
+        safetyBlocked: Boolean(aiRes.safetyBlocked),
+        safetyReason: aiRes.safetyReason || null,
+        hasThirdPartyWatermark: Boolean(aiRes.hasThirdPartyWatermark),
         englishTags: Array.isArray(aiRes.englishTags) ? aiRes.englishTags : [],
         publishedToUfiAt: null
       }
@@ -1551,6 +1569,9 @@ const aiQueue = new AiVisionQueue({
     baseCatalog[idx] = updated;
     await saveVaultItem(updated);
     scheduleContinuitySync();
+    if (isItemAllowedInUfiView(updated) && (getUfiNodeConfig().nodeUrl || serverConnected)) {
+      syncGlobalUfiIndex({ silent: true, trigger: 'ai_verified' }).catch(() => {});
+    }
 
     if (modals.currentCardItem?.id === updated.id) {
       modals.currentCardItem = updated;
@@ -4228,6 +4249,12 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     touchAccountActivity('upload');
     reconcileCollectionsAndGuides();
   }
+  const hasPendingUnanalyzedNew = addedCount > 0 && baseCatalog
+    .slice(0, addedCount)
+    .some((it) => Boolean(it?.isUserUpload) && !String(it?.sourceMetadata?.aiAnalyzedAt || '').trim());
+  if (hasPendingUnanalyzedNew) {
+    onlyMyGallery = true;
+  }
   tiledDeskItems = buildDeskGrid(baseCatalog);
   refreshCanvas();
   syncAccountLifecycleToUi();
@@ -4244,6 +4271,9 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   ).length;
   const needsContinuityPermNote = addedCount > 0 && currentContinuityDirHandle && currentContinuityPermission !== 'granted'
     ? ' · Pulsa "Sincronizar ahora" en /JoubiPick/ para respaldar originales HD'
+    : '';
+  const pendingAiNote = hasPendingUnanalyzedNew
+    ? ' · Visible solo en Mis fotos hasta completar Visión IA'
     : '';
   if (pendingEventParticipation) {
     showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
@@ -4277,7 +4307,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         : `Sin duplicados: ${parts.join(' · ')}`
     );
   } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0 && failedCount === 0) {
-    showToast(`1 foto analizada en Galeria JoubiPick · Mantén presionado al elegir para subir varias${needsContinuityPermNote}`);
+    showToast(`1 foto guardada en Mis fotos · Mantén presionado al elegir para subir varias${pendingAiNote}${needsContinuityPermNote}`);
   } else {
     const extras = [];
     if (promotedQualityCount > 0) extras.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
@@ -4289,7 +4319,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
     if (failedCount > 0) extras.push(`${failedCount} con error`);
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
-    showToast(`${addedCount} foto(s) nueva(s) analizadas en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${extraStr}${needsContinuityPermNote}`);
+    showToast(`${addedCount} foto(s) nueva(s) en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${pendingAiNote}${extraStr}${needsContinuityPermNote}`);
   }
 }
 
