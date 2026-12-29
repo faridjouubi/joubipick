@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v67",
-  "apkVersionCode": 32,
-  "apkVersionName": "1.31",
+  "pwaVersion": "v68",
+  "apkVersionCode": 33,
+  "apkVersionName": "1.32",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Privacidad OPOND v2.0 Fail-Closed: solo UF analizadas por Visión IA y libres de bloqueos ingresan al UFI y Atlas; fotos sin analizar permanecen solo en Mis fotos; tolerancia cero para menores identificables, contenido explícito/violento y bloqueos SAFETY de Gemini.",
+  "notes": "Blindaje OPOND v2.0 reforzado: aceptación inmediata de bloqueos IA sin etiquetas mínimas, invalidación automática de caché UFI por versión OPOND y defensa extra geoExact: null.",
   "releasedAt": "2026-12-28"
 }

@@ -404,7 +404,13 @@ export async function analyzeImageWithUserAI(item, config = getAiVisionConfig())
       }
 
       const parsed = parseAiVisionPayload(textOut);
-      if (!Array.isArray(parsed.tags) || parsed.tags.length < 3) {
+      const isHardSafetyBlock = Boolean(
+        parsed.isExplicitOrGraphic ||
+        parsed.isSensitiveDocument ||
+        parsed.containsMinor ||
+        Number(parsed.dimensions?.control || 0) > 0.5
+      );
+      if (!isHardSafetyBlock && (!Array.isArray(parsed.tags) || parsed.tags.length < 3)) {
         lastErr = Object.assign(new Error('Etiquetas insuficientes de Gemini'), { code: 'insufficient_ai_tags' });
         continue;
       }

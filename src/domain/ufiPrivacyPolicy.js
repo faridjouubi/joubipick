@@ -116,6 +116,7 @@ export function evaluateUfiPublicationEligibility(
   const isSensitiveDoc = Boolean(src.isSensitiveDocument);
   const isExplicitOrGraphic = Boolean(src.isExplicitOrGraphic || src.safetyBlocked);
   const hasThirdPartyWatermark = Boolean(src.hasThirdPartyWatermark);
+  const hasGeoExactLeak = item?.geografia?.geoExact != null || item?.reservedData?.geoExact != null;
   const aiVerified = hasCompletedAiSafetyCheck(item);
   const containsMinor = Boolean(src.containsMinor);
   const containsPeople = detectContainsPeople(item);
@@ -126,6 +127,21 @@ export function evaluateUfiPublicationEligibility(
   const radius = Math.max(0, Number(shieldRadiusKm ?? DEFAULT_PEOPLE_SHIELD_RADIUS_KM) || 0);
 
   const base = { containsPeople, containsMinor, isSensitiveDoc, isExplicitOrGraphic, hasThirdPartyWatermark, aiVerified, visibilityScope };
+
+  if (hasGeoExactLeak) {
+    return {
+      ...base,
+      eligible: false,
+      reason: 'blocked_geo_exact_leak',
+      badgeLabel: 'Bloqueada (geoExact)',
+      tone: 'blocked',
+      bannerBg: '#FCE8E6',
+      bannerBorder: '#D93025',
+      bannerText: '#8C1D18',
+      message: 'Ubicación exacta detectada; bloqueada por privacidad.',
+      technicalMessage: 'Invariante geoExact: null violada; jamás se expone ni publica al UFI.'
+    };
+  }
 
   if (isExplicitOrGraphic || isSensitiveDoc || opond > 0.5) {
     return {

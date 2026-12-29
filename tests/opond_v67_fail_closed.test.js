@@ -8,7 +8,7 @@ import {
   isItemEligibleForUfiMosaic
 } from '../src/domain/ufiPrivacyPolicy.js';
 import { isItemEligibleForAtlas } from '../src/domain/atlasPolicy.js';
-import { parseAiVisionPayload, detectGeminiSafetyBlock } from '../src/services/aiVision.js';
+import { parseAiVisionPayload, detectGeminiSafetyBlock, analyzeImageWithUserAI } from '../src/services/aiVision.js';
 import { OPOND_RULE_VERSION } from '../src/domain/dataDictionary.js';
 import worker from '../workers/ufi-index-worker.js';
 
@@ -162,4 +162,104 @@ test('v67 OPOND v2.0: Worker oculta fichas sin aiAnalyzedAt en /api/ufi/sync y m
   const modalsSrc = fs.readFileSync(new URL('../src/ui/modals.js', import.meta.url), 'utf8');
   assert.ok(modalsSrc.includes('elig.aiVerified ? `Personas:'));
   assert.ok(modalsSrc.includes('Sin verificar aún (Visión IA pendiente)'));
+});
+
+test('v68 OPOND v2.0: bloqueos IA sin etiquetas mínimas, feedVersion con OPOND y guardia geoExact', async () => {
+  // 1. analyzeImageWithUserAI acepta un bloqueo duro explícito aunque devuelva 0 etiquetas
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({
+      candidates: [{
+        finishReason: 'STOP',
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              tipo_medio: 'ilustracion',
+              privacidad: {
+                contiene_menor: false,
+                contiene_personas: true,
+                es_documento_sensible: false,
+                contenido_explicito_o_violento: true,
+                marca_agua_o_tercero: false
+              },
+              observacion: {},
+              dimensiones_propuestas: { opond: 0.0 }
+            })
+          }]
+        }
+      }]
+    })
+  });
+  try {
+    const aiRes = await analyzeImageWithUserAI(
+      { id: 'IDU-TAGLESS-BLOCK', thumbnailUrl: 'data:image/jpeg;base64,AAAA', sourceMetadata: {} },
+      { apiKey: 'test-key-v68', model: 'gemini-2.5-flash' }
+    );
+    assert.equal(aiRes.isExplicitOrGraphic, true);
+    assert.equal(aiRes.dimensions.control, 1.0);
+    assert.ok(aiRes.tags.length < 3, `Expected fewer than 3 tags to verify tagless bypass, got ${aiRes.tags.length}`);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 2. Worker prefija versions.feed con ANALYTICS_OPOND_VERSION e invalida vf viejo
+  const kv = createMemKv();
+  await kv.put('__snapshot_fichas_v1__', JSON.stringify({
+    version: 'f-test-v68',
+    updatedAt: '2026-12-28T23:00:00Z',
+    totalGlobalAd: 1,
+    items: [
+      {
+        idu: 'IDU-VERIFIED-68',
+        nodeId: 'NODE-A',
+        omega: 0.8,
+        available: true,
+        dimensions: { control: 0 },
+        sourceMetadata: { aiAnalyzedAt: '2026-12-28T23:00:00Z' },
+        geografia: { geoExact: null, macro: { lat: 10.48, lng: -66.9, ciudad: 'Caracas', pais: 'Venezuela' } }
+      }
+    ]
+  }));
+  await kv.put('__snapshot_atlas_v1__', JSON.stringify({
+    version: 'a-test-0',
+    events: [],
+    collections: [],
+    billboards: []
+  }));
+
+  const firstRes = await worker.fetch(new Request('https://ufi.test/api/ufi/sync?vf=none&va=none'), { UFI_INDEX: kv });
+  const firstJson = await firstRes.json();
+  assert.ok(firstJson.versions.feed.startsWith('opond-v2.0|'), `Expected opond-v2.0| prefix, got ${firstJson.versions.feed}`);
+
+  const staleVf = firstJson.versions.feed.replace(/^opond-v2\.0\|/, '');
+  const staleRes = await worker.fetch(
+    new Request(`https://ufi.test/api/ufi/sync?vf=${encodeURIComponent(staleVf)}&va=a-test-0`),
+    { UFI_INDEX: kv }
+  );
+  const staleJson = await staleRes.json();
+  assert.equal(staleJson.feed.unchanged, false);
+
+  const freshRes = await worker.fetch(
+    new Request(`https://ufi.test/api/ufi/sync?vf=${encodeURIComponent(firstJson.versions.feed)}&va=a-test-0`),
+    { UFI_INDEX: kv }
+  );
+  const freshJson = await freshRes.json();
+  assert.equal(freshJson.feed.unchanged, true);
+
+  // 3. Defensa extra en profundidad para fuga geoExact != null en cliente
+  const leaked = {
+    id: 'IDU-GEO-LEAK',
+    omega: 0.85,
+    available: true,
+    dimensions: { control: 0 },
+    sourceMetadata: { aiAnalyzedAt: '2026-12-28T23:00:00Z' },
+    geografia: { geoExact: { lat: 10.4801, lng: -66.9001 }, macro: { lat: 10.48, lng: -66.9 } }
+  };
+  const leakElig = evaluateUfiPublicationEligibility(leaked);
+  assert.equal(leakElig.eligible, false);
+  assert.equal(leakElig.reason, 'blocked_geo_exact_leak');
+  assert.equal(isItemEligibleForUfiMosaic(leaked), false);
 });

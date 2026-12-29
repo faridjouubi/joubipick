@@ -1118,7 +1118,7 @@ export default {
         loadAtlasSnapshot(env)
       ]);
 
-      const feedVersion = `${fichasSnap.version}|${viewerNodeId || 'anon'}|${viewer.city || ''}|${radiusKm}|${limit}`;
+      const feedVersion = `${ANALYTICS_OPOND_VERSION}|${fichasSnap.version}|${viewerNodeId || 'anon'}|${viewer.city || ''}|${radiusKm}|${limit}`;
       const atlasVersion = atlasSnap.version;
 
       let feed;
