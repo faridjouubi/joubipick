@@ -2477,7 +2477,7 @@ const modals = new ModalManager({
     syncAtlasFabVisibility();
     showToast(`Selecciona o toma una foto para participar en "${normalized.title}"`);
     if (mode === 'camera') {
-      document.getElementById('camera-input')?.click();
+      cameraPickerEl?.click();
     } else {
       filePickerEl?.click();
     }
@@ -3912,6 +3912,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   let burstGroupedCount = 0;
   let skippedUnreadableCount = 0;
   let lastMatchedExistingId = null;
+  let lastNativeVaultPath = '';
 
   const resolveGeoWithTimeout = (file, allowLiveGps) => Promise.race([
     resolveRelativeLocation({
@@ -4226,7 +4227,10 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
       fileExt: binaryForensics?.fileExt || ''
     });
     if (isNativeAndroidApp() && (fromCamera || cfg.directToVault !== false)) {
-      await saveFileToNativeVaultFolder(file).catch(() => false);
+      const vaultSaveRes = await saveFileToNativeVaultFolder(file).catch(() => ({ ok: false }));
+      if (vaultSaveRes?.ok && vaultSaveRes.pathLabel) {
+        lastNativeVaultPath = vaultSaveRes.pathLabel;
+      }
     }
     savedCpIds.add(newItem.id);
     persistSavedCpIds(savedCpIds);
@@ -4275,8 +4279,13 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
   const pendingAiNote = hasPendingUnanalyzedNew
     ? ' · Visible solo en Mis fotos hasta completar Visión IA'
     : '';
+  const cameraStorageNote = (fromCamera && addedCount > 0)
+    ? (isNativeAndroidApp() && lastNativeVaultPath
+      ? ` · Guardada en ${lastNativeVaultPath}`
+      : ' · Guardada en bóveda del navegador (para copia en carpeta del celular usa el APK o Drive)')
+    : '';
   if (pendingEventParticipation) {
-    showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}`);
+    showToast(`UF enviada al evento "${pendingEventParticipation.title}" y guardada en ${VAULT_FOLDER_NAME}${cameraStorageNote}`);
     pendingEventParticipation = null;
   } else if (addedCount === 0 && promotedQualityCount > 0 && externalConflictCount === 0 && identicalCount === 0 && derivativeCount === 0) {
     showToast(
@@ -4307,7 +4316,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
         : `Sin duplicados: ${parts.join(' · ')}`
     );
   } else if (totalUserCount === 1 && addedCount === 1 && skippedUnreadableCount === 0 && failedCount === 0) {
-    showToast(`1 foto guardada en Mis fotos · Mantén presionado al elegir para subir varias${pendingAiNote}${needsContinuityPermNote}`);
+    showToast(`1 foto guardada en Mis fotos · Mantén presionado al elegir para subir varias${pendingAiNote}${cameraStorageNote}${needsContinuityPermNote}`);
   } else {
     const extras = [];
     if (promotedQualityCount > 0) extras.push(`${promotedQualityCount} mejorada(s) a mayor calidad`);
@@ -4319,7 +4328,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     if (skippedUnreadableCount > 0) extras.push(`${skippedUnreadableCount} omitida(s) (.HEIC/ilegible)`);
     if (failedCount > 0) extras.push(`${failedCount} con error`);
     const extraStr = extras.length ? ` · ${extras.join(', ')}` : '';
-    showToast(`${addedCount} foto(s) nueva(s) en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${pendingAiNote}${extraStr}${needsContinuityPermNote}`);
+    showToast(`${addedCount} foto(s) nueva(s) en ${VAULT_FOLDER_NAME} (${totalUserCount} total)${pendingAiNote}${cameraStorageNote}${extraStr}${needsContinuityPermNote}`);
   }
 }
 

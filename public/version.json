@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v68",
-  "apkVersionCode": 33,
-  "apkVersionName": "1.32",
+  "pwaVersion": "v69",
+  "apkVersionCode": 34,
+  "apkVersionName": "1.33",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "Blindaje OPOND v2.0 reforzado: aceptación inmediata de bloqueos IA sin etiquetas mínimas, invalidación automática de caché UFI por versión OPOND y defensa extra geoExact: null.",
-  "releasedAt": "2026-12-28"
+  "notes": "Cámara y bóveda Android reforzadas: captura directa en concursos corregida, respaldo HD con fallback DOCUMENTS/EXTERNAL/DATA en Android 11–15 y aviso claro de carpeta de almacenamiento.",
+  "releasedAt": "2026-12-29"
 }

@@ -14,6 +14,10 @@ import {
   getLocalContinuityStatus
 } from '../src/services/localContinuityFolder.js';
 import { buildCloudIndexPayload } from '../src/services/cloudDriveSync.js';
+import {
+  saveFileToNativeVaultFolder,
+  readNewFilesFromNativeVaultFolder
+} from '../src/services/deviceVault.js';
 
 function createMemoryDirHandle(name = 'JoubiPick') {
   const dirs = new Map();
@@ -295,5 +299,64 @@ describe('Continuidad soberana en Carpeta Local Sincronizada /JoubiPick/ (Sin OA
     assert.equal(readRes.ok, true);
     assert.equal(readRes.directory, 'EXTERNAL');
     assert.equal(readRes.payload.items[0].id, 'IDU-SCOPED-1');
+  });
+
+  it('v69: bóveda nativa hace fallback DOCUMENTS -> EXTERNAL -> DATA, recupera sin duplicar y main.js usa cameraPickerEl', async () => {
+    const extStore = new Map();
+    const dataStore = new Map();
+    const makeFs = (blockedDirs) => ({
+      async mkdir({ directory }) {
+        if (blockedDirs.has(directory)) throw new Error('file not created');
+      },
+      async writeFile({ path, data, directory }) {
+        if (blockedDirs.has(directory)) throw new Error('file not created');
+        const target = directory === 'EXTERNAL' ? extStore : dataStore;
+        target.set(path, data);
+        return { uri: path };
+      },
+      async readdir({ path, directory }) {
+        if (blockedDirs.has(directory)) throw new Error('file not created');
+        const target = directory === 'EXTERNAL' ? extStore : dataStore;
+        const prefix = `${path}/`;
+        const files = [];
+        for (const k of target.keys()) {
+          if (k.startsWith(prefix)) {
+            files.push({ name: k.slice(prefix.length), type: 'file', size: target.get(k).length });
+          }
+        }
+        return { files };
+      },
+      async readFile({ path, directory }) {
+        if (blockedDirs.has(directory)) throw new Error('file not created');
+        const target = directory === 'EXTERNAL' ? extStore : dataStore;
+        if (!target.has(path)) throw new Error('not found');
+        return { data: target.get(path) };
+      }
+    });
+
+    const sampleFile = Object.assign(new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' }), {
+      name: 'cam_test.jpg'
+    });
+
+    const extFs = makeFs(new Set(['DOCUMENTS']));
+    const savedExt = await saveFileToNativeVaultFolder(sampleFile, { nativeFs: extFs });
+    assert.equal(savedExt.ok, true);
+    assert.equal(savedExt.directory, 'EXTERNAL');
+    assert.equal(savedExt.pathLabel, '/Android/data/com.joubipick.app/files/Galeria JoubiPick');
+
+    const dataFs = makeFs(new Set(['DOCUMENTS', 'EXTERNAL']));
+    const savedData = await saveFileToNativeVaultFolder(sampleFile, { nativeFs: dataFs });
+    assert.equal(savedData.ok, true);
+    assert.equal(savedData.directory, 'DATA');
+    assert.equal(savedData.pathLabel, '/AppData/Galeria JoubiPick');
+
+    const readRes = await readNewFilesFromNativeVaultFolder(new Set(), { nativeFs: extFs });
+    assert.equal(readRes.supported, true);
+    assert.equal(readRes.files.length, 1);
+    assert.equal(readRes.files[0].name, 'cam_test.jpg');
+
+    const mainSrc = readFileSync('src/main.js', 'utf8');
+    assert.equal(mainSrc.includes("getElementById('camera-input')"), false);
+    assert.ok(mainSrc.includes("if (mode === 'camera') {\n      cameraPickerEl?.click();") || mainSrc.includes("if (mode === 'camera') {\r\n      cameraPickerEl?.click();"));
   });
 });

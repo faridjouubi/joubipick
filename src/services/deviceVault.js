@@ -8,6 +8,13 @@ import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
 
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
 export const CAPACITOR_NATIVE_DIRECTORY = 'DOCUMENTS';
+export const CAPACITOR_NATIVE_FALLBACK_DIRECTORIES = Object.freeze(['DOCUMENTS', 'EXTERNAL', 'DATA']);
+
+export function resolveNativeVaultPathLabel(directory = CAPACITOR_NATIVE_DIRECTORY) {
+  if (directory === 'EXTERNAL') return `/Android/data/com.joubipick.app/files/${VAULT_FOLDER_NAME}`;
+  if (directory === 'DATA') return `/AppData/${VAULT_FOLDER_NAME}`;
+  return `/Documents/${VAULT_FOLDER_NAME}`;
+}
 const VAULT_INSTALLED_AT_KEY = 'joubipick_vault_installed_at_v1';
 
 export function getVaultInstalledAt() {
@@ -81,31 +88,34 @@ async function idbSetMeta(key, value) {
   }
 }
 
-export async function ensureVaultFolder() {
+export async function ensureVaultFolder({ nativeFs: injectedNativeFs } = {}) {
   getVaultInstalledAt();
-  const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
+  const nativeFs = injectedNativeFs ?? (typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null);
   if (nativeFs?.mkdir) {
     try {
       const perm = await nativeFs.checkPermissions?.();
       if (perm && perm.publicStorage !== 'granted') {
         await nativeFs.requestPermissions?.();
       }
-      await nativeFs.mkdir({
-        path: VAULT_FOLDER_NAME,
-        directory: CAPACITOR_NATIVE_DIRECTORY,
-        recursive: true
-      });
-      return { folderName: VAULT_FOLDER_NAME, mode: 'capacitor-android', isNativeFolder: true };
     } catch {
+      // Continuar con fallback de directorios Scoped Storage
+    }
+    for (const directory of CAPACITOR_NATIVE_FALLBACK_DIRECTORIES) {
       try {
         await nativeFs.mkdir({
           path: VAULT_FOLDER_NAME,
-          directory: 'EXTERNAL',
+          directory,
           recursive: true
         });
-        return { folderName: VAULT_FOLDER_NAME, mode: 'capacitor-android', isNativeFolder: true };
+        return {
+          folderName: VAULT_FOLDER_NAME,
+          mode: 'capacitor-android',
+          isNativeFolder: true,
+          directory,
+          pathLabel: resolveNativeVaultPathLabel(directory)
+        };
       } catch {
-        // Continuar con bóveda web si el permiso nativo aún no fue concedido
+        // Intentar siguiente directorio compatible con Scoped Storage
       }
     }
   }
@@ -265,64 +275,101 @@ export async function ensureNativeGalleryMediaScan(filename) {
   }
 }
 
-export async function saveFileToNativeVaultFolder(file) {
-  const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
-  if (!nativeFs?.writeFile || !file) return false;
-  try {
-    await ensureVaultFolder();
+async function fileToBase64(file) {
+  if (typeof FileReader !== 'undefined') {
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('No se pudo leer archivo'));
       reader.readAsDataURL(file);
     });
-    const base64 = dataUrl.split(',')[1] || '';
-    const safeName = String(file.name || `uf_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
-    await nativeFs.writeFile({
-      path: `${VAULT_FOLDER_NAME}/${safeName}`,
-      data: base64,
-      directory: CAPACITOR_NATIVE_DIRECTORY,
-      recursive: true
-    });
-    await ensureNativeGalleryMediaScan(safeName);
-    return true;
-  } catch {
-    return false;
+    return dataUrl.split(',')[1] || '';
   }
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
 }
 
-export async function readNewFilesFromNativeVaultFolder(existingSignatures = new Set()) {
-  const nativeFs = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null;
+export async function saveFileToNativeVaultFolder(file, { nativeFs: injectedNativeFs } = {}) {
+  const nativeFs = injectedNativeFs ?? (typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null);
+  if (!nativeFs?.writeFile || !file) return false;
+  let base64 = '';
+  try {
+    base64 = await fileToBase64(file);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'file_read_failed' };
+  }
+  const safeName = String(file.name || `uf_${Date.now()}.jpg`).replace(/[^a-zA-Z0-9._-]/g, '_');
+  let lastErr = '';
+  for (const directory of CAPACITOR_NATIVE_FALLBACK_DIRECTORIES) {
+    try {
+      if (nativeFs.mkdir) {
+        try {
+          await nativeFs.mkdir({ path: VAULT_FOLDER_NAME, directory, recursive: true });
+        } catch {
+          // La carpeta puede ya existir o fallar en writeFile si no hay permiso
+        }
+      }
+      await nativeFs.writeFile({
+        path: `${VAULT_FOLDER_NAME}/${safeName}`,
+        data: base64,
+        directory,
+        recursive: true
+      });
+      if (directory === CAPACITOR_NATIVE_DIRECTORY) {
+        await ensureNativeGalleryMediaScan(safeName);
+      }
+      return {
+        ok: true,
+        directory,
+        pathLabel: resolveNativeVaultPathLabel(directory),
+        fileName: safeName
+      };
+    } catch (err) {
+      lastErr = err?.message || String(err || 'write_failed');
+    }
+  }
+  return { ok: false, error: lastErr || 'write_failed' };
+}
+
+export async function readNewFilesFromNativeVaultFolder(existingSignatures = new Set(), { nativeFs: injectedNativeFs } = {}) {
+  const nativeFs = injectedNativeFs ?? (typeof window !== 'undefined' ? window.Capacitor?.Plugins?.Filesystem : null);
   if (!nativeFs?.readdir || !nativeFs?.readFile) {
     return { supported: false, files: [], folderName: VAULT_FOLDER_NAME };
   }
-  await ensureVaultFolder();
+  await ensureVaultFolder({ nativeFs });
   const files = [];
+  const seenSigs = new Set(existingSignatures);
   const foldersToCheck = [VAULT_FOLDER_NAME, ALT_NATIVE_FOLDER_NAME];
-  for (const folder of foldersToCheck) {
-    try {
-      const res = await nativeFs.readdir({ path: folder, directory: CAPACITOR_NATIVE_DIRECTORY });
-      const entries = Array.isArray(res?.files) ? res.files : [];
-      for (const entry of entries) {
-        const name = typeof entry === 'string' ? entry : entry?.name;
-        if (!name || (entry?.type && entry.type !== 'file')) continue;
-        if (!/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(name)) continue;
-        const sizeHint = Number(entry?.size || 0);
-        if (sizeHint > 0 && existingSignatures.has(`${name}::${sizeHint}`)) continue;
-        try {
-          const fileData = await nativeFs.readFile({ path: `${folder}/${name}`, directory: CAPACITOR_NATIVE_DIRECTORY });
-          if (!fileData?.data) continue;
-          const file = base64ToFile(fileData.data, name, guessMimeFromFilename(name));
-          const sig = `${file.name}::${file.size}`;
-          if (!existingSignatures.has(sig)) {
-            files.push(file);
+  for (const directory of CAPACITOR_NATIVE_FALLBACK_DIRECTORIES) {
+    for (const folder of foldersToCheck) {
+      try {
+        const res = await nativeFs.readdir({ path: folder, directory });
+        const entries = Array.isArray(res?.files) ? res.files : [];
+        for (const entry of entries) {
+          const name = typeof entry === 'string' ? entry : entry?.name;
+          if (!name || (entry?.type && entry.type !== 'file')) continue;
+          if (!/\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(name)) continue;
+          const sizeHint = Number(entry?.size || 0);
+          if (sizeHint > 0 && seenSigs.has(`${name}::${sizeHint}`)) continue;
+          try {
+            const fileData = await nativeFs.readFile({ path: `${folder}/${name}`, directory });
+            if (!fileData?.data) continue;
+            const file = base64ToFile(fileData.data, name, guessMimeFromFilename(name));
+            const sig = `${file.name}::${file.size}`;
+            if (!seenSigs.has(sig)) {
+              seenSigs.add(sig);
+              files.push(file);
+            }
+          } catch {
+            // Omitir archivo ilegible
           }
-        } catch {
-          // Omitir archivo ilegible
         }
+      } catch {
+        // Carpeta alternativa o directorio puede no existir aún
       }
-    } catch {
-      // Carpeta alternativa puede no existir aún
     }
   }
   return { supported: true, files, folderName: VAULT_FOLDER_NAME };
