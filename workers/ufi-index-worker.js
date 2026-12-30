@@ -14,7 +14,7 @@
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers': 'Content-Type, X-JoubiPick-Admin-Key'
 };
 
 function jsonResponse(body, status = 200) {
@@ -1039,6 +1039,673 @@ async function computeDailyCipSnapshot(env, { dateKeyUtc = null, refreshToday = 
   return { snapshot, alreadySealed: false, totalSnapshots: historyList.length };
 }
 
+// --- CD CIP Fase 0 (cip-v2-multitier): Acceso multinivel, licencias ECDSA y gobernanza ---
+const CIP_API_VERSION = 'cip-v2-multitier';
+const CIP_LICENSE_SCHEMA = 'cip-sponsor-license-v1';
+const CIP_REVOKED_SUBS_KEY = '__cip_revoked_subs_v1__';
+const PLATFORM_POLICY_KEY = '__platform_policy_v1__';
+const CIP_VALID_SPONSOR_PLANS = new Set(['SPONSOR_PRO', 'ENTERPRISE']);
+const CIP_VALID_SCOPES = new Set(['observatory', 'trends', 'dossiers', 'ai_exports']);
+const CIP_MAX_REVOKED_ENTRIES = 500;
+const CIP_SUB_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+
+async function computeOwnerOrDelegateKeyId(jwk) {
+  if (!jwk || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) return null;
+  const h = await sha256Hex(payCanonicalStringifyNoUndef({ crv: jwk.crv, x: jwk.x, y: jwk.y }));
+  return `KEY-${h.slice(0, 14)}`;
+}
+
+async function loadPlatformPolicyWorker(env) {
+  const doc = await env.UFI_INDEX.get(PLATFORM_POLICY_KEY, { type: 'json' });
+  return doc && typeof doc === 'object' ? doc : null;
+}
+
+async function loadRevokedSponsorsWorker(env) {
+  const doc = await env.UFI_INDEX.get(CIP_REVOKED_SUBS_KEY, { type: 'json' });
+  if (doc && typeof doc === 'object' && Array.isArray(doc.revoked)) {
+    return {
+      version: doc.version || 'cip-revoked-v1',
+      updatedAt: doc.updatedAt || null,
+      revoked: doc.revoked.filter((r) => r && typeof r.subscriptionId === 'string' && r.subscriptionId)
+    };
+  }
+  return { version: 'cip-revoked-v1', updatedAt: null, revoked: [] };
+}
+
+function normalizeCipRegionListWorker(raw) {
+  const source = Array.isArray(raw)
+    ? raw
+    : (typeof raw === 'string' && raw.trim() ? raw.split(/[,;]+/) : []);
+  const out = [];
+  const seen = new Set();
+  for (const entry of source) {
+    const clean = String(entry || '').trim().slice(0, 64);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 32) break;
+  }
+  return out.length > 0 ? out : ['*'];
+}
+
+async function verifyPlatformPolicyDocWorker(doc, env) {
+  if (!doc || typeof doc !== 'object' || doc.schema !== 'joubipick-policy-v1') {
+    return { ok: false, status: 400, error: 'invalid_policy_doc' };
+  }
+  const version = Number(doc.version);
+  if (!Number.isInteger(version) || version < 1) {
+    return { ok: false, status: 400, error: 'invalid_policy_version' };
+  }
+  const signature = String(doc.signature || '').trim();
+  if (!signature) {
+    return { ok: false, status: 401, error: 'invalid_policy_signature' };
+  }
+  const ownerPub = env.__testOwnerPublicKeyJwk || PAY_OWNER_PUBLIC_KEY_JWK;
+  const expectedOwnerKeyId = await computeOwnerOrDelegateKeyId(ownerPub);
+  if (!expectedOwnerKeyId || doc.ownerKeyId !== expectedOwnerKeyId) {
+    return { ok: false, status: 403, error: 'policy_wrong_owner' };
+  }
+  const unsigned = { ...doc };
+  delete unsigned.signature;
+  const valid = await verifyEcdsaPayload(ownerPub, unsigned, signature);
+  if (!valid) {
+    return { ok: false, status: 401, error: 'invalid_policy_signature' };
+  }
+  return { ok: true, version, ownerKeyId: expectedOwnerKeyId };
+}
+
+async function verifyCipSponsorLicenseWorker(license, env) {
+  if (!license || typeof license !== 'object' || license.schema !== CIP_LICENSE_SCHEMA) {
+    return { ok: false, status: 400, error: 'invalid_sponsor_license_schema' };
+  }
+  const subscriptionId = String(license.subscriptionId || '').trim();
+  if (!CIP_SUB_ID_RE.test(subscriptionId)) {
+    return { ok: false, status: 400, error: 'invalid_subscription_id' };
+  }
+  const orgName = String(license.orgName || '').trim();
+  if (orgName.length < 2 || orgName.length > 80) {
+    return { ok: false, status: 400, error: 'invalid_org_name' };
+  }
+  const plan = String(license.plan || '').trim().toUpperCase();
+  if (!CIP_VALID_SPONSOR_PLANS.has(plan)) {
+    return { ok: false, status: 400, error: 'invalid_sponsor_plan' };
+  }
+  const signature = String(license.signature || '').trim();
+  if (!signature) {
+    return { ok: false, status: 401, error: 'invalid_sponsor_license_signature' };
+  }
+  const ownerPub = env.__testOwnerPublicKeyJwk || PAY_OWNER_PUBLIC_KEY_JWK;
+  const expectedOwnerKeyId = await computeOwnerOrDelegateKeyId(ownerPub);
+  if (!expectedOwnerKeyId || license.ownerKeyId !== expectedOwnerKeyId) {
+    return { ok: false, status: 403, error: 'sponsor_license_wrong_owner' };
+  }
+  const issuedMs = Date.parse(String(license.issuedAt || ''));
+  const expiresMs = Date.parse(String(license.expiresAt || ''));
+  if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs)) {
+    return { ok: false, status: 400, error: 'invalid_license_dates' };
+  }
+  const nowMs = Date.now();
+  if (issuedMs > nowMs + PAY_SIGNED_MAX_SKEW_MS) {
+    return { ok: false, status: 401, error: 'sponsor_license_future_dated' };
+  }
+  if (expiresMs <= nowMs) {
+    return { ok: false, status: 403, error: 'sponsor_license_expired' };
+  }
+  const unsigned = { ...license };
+  delete unsigned.signature;
+  const valid = await verifyEcdsaPayload(ownerPub, unsigned, signature);
+  if (!valid) {
+    return { ok: false, status: 401, error: 'invalid_sponsor_license_signature' };
+  }
+  const revokedDoc = await loadRevokedSponsorsWorker(env);
+  if (revokedDoc.revoked.some((r) => r.subscriptionId === subscriptionId)) {
+    return { ok: false, status: 403, error: 'sponsor_license_revoked' };
+  }
+  const allowedRegions = normalizeCipRegionListWorker(license.allowedRegions);
+  const rawScopes = Array.isArray(license.allowedScopes) ? license.allowedScopes : [];
+  const defaultScopes = plan === 'ENTERPRISE'
+    ? ['observatory', 'trends', 'dossiers', 'ai_exports']
+    : ['observatory', 'trends', 'dossiers'];
+  const allowedScopes = Array.from(new Set(rawScopes.map((s) => String(s || '').trim()).filter((s) => CIP_VALID_SCOPES.has(s))));
+  return {
+    ok: true,
+    role: plan,
+    isSponsor: true,
+    license: {
+      subscriptionId,
+      orgName,
+      plan,
+      ownerKeyId: expectedOwnerKeyId,
+      allowedRegions,
+      allowedScopes: allowedScopes.length > 0 ? allowedScopes : defaultScopes,
+      exportQuotaMonth: Math.max(0, Math.floor(Number(license.exportQuotaMonth) || 0)),
+      issuedAt: new Date(issuedMs).toISOString(),
+      expiresAt: new Date(expiresMs).toISOString()
+    }
+  };
+}
+
+async function verifyCipAccessAuth(body, env) {
+  if (body?.sponsorLicense) {
+    return verifyCipSponsorLicenseWorker(body.sponsorLicense, env);
+  }
+  if (body?.adminToken && env.ADMIN_TOKEN && String(body.adminToken) === String(env.ADMIN_TOKEN)) {
+    return { ok: true, role: 'ADMIN', isSponsor: false, viaAdminToken: true, envelope: body.envelope || body.payload || {} };
+  }
+  const envelope = body?.envelope;
+  const signature = body?.signature;
+  if (!envelope || typeof envelope !== 'object' || !signature) {
+    return { ok: false, status: 401, error: 'cip_auth_required' };
+  }
+  const issuedMs = Date.parse(String(envelope.issuedAt || ''));
+  if (!Number.isFinite(issuedMs) || Math.abs(Date.now() - issuedMs) > PAY_SIGNED_MAX_SKEW_MS) {
+    return { ok: false, status: 401, error: 'owner_signature_expired' };
+  }
+  const ownerPub = env.__testOwnerPublicKeyJwk || PAY_OWNER_PUBLIC_KEY_JWK;
+  const expectedOwnerKeyId = await computeOwnerOrDelegateKeyId(ownerPub);
+  if (!envelope.signerKeyId || envelope.signerKeyId === expectedOwnerKeyId) {
+    const okOwner = await verifyEcdsaPayload(ownerPub, envelope, signature);
+    if (okOwner) {
+      return { ok: true, role: 'OWNER', isSponsor: false, keyId: expectedOwnerKeyId, envelope };
+    }
+  }
+  const policyDoc = await loadPlatformPolicyWorker(env);
+  const delegates = Array.isArray(policyDoc?.params?.delegates) ? policyDoc.params.delegates : [];
+  for (const d of delegates) {
+    if (!d || (d.role !== 'ADMIN' && d.role !== 'AUDITOR') || !d.publicKeyJwk) continue;
+    const delegateKeyId = await computeOwnerOrDelegateKeyId(d.publicKeyJwk);
+    if (!delegateKeyId) continue;
+    if (envelope.signerKeyId && envelope.signerKeyId !== delegateKeyId) continue;
+    const okDelegate = await verifyEcdsaPayload(d.publicKeyJwk, envelope, signature);
+    if (okDelegate) {
+      return { ok: true, role: d.role, isSponsor: false, keyId: delegateKeyId, label: String(d.label || d.role).slice(0, 60), envelope };
+    }
+  }
+  return { ok: false, status: 401, error: 'invalid_cip_signature' };
+}
+
+function isCorpusItemHardBlocked(it) {
+  if (!it || typeof it !== 'object') return true;
+  if (it.geografia?.geoExact != null || it.reservedData?.geoExact != null) return true;
+  const src = it.sourceMetadata || {};
+  if (
+    src.isExplicitOrGraphic === true ||
+    src.safetyBlocked === true ||
+    src.isSensitiveDocument === true ||
+    it.isSensitiveDocument === true ||
+    src.containsMinor === true ||
+    it.containsMinor === true ||
+    src.hasThirdPartyWatermark === true ||
+    it.blockedForThirdParties === true
+  ) {
+    return true;
+  }
+  const opondScore = Number(
+    it.opondScore ??
+    it.dimensions?.control ??
+    it.dimensions?.opond ??
+    it.dimensions?.otra ??
+    src.opondScore ??
+    0
+  );
+  if (Number.isFinite(opondScore) && opondScore > 0.5) return true;
+  if (it.available === false) return true;
+  if (it.omega !== undefined && it.omega !== null && Number(it.omega) <= 0) return true;
+  return false;
+}
+
+function extractCorpusMacro(it) {
+  const geoMacro = it?.geografia?.macro || {};
+  const gm = it?.geografia?.galleryMacro || {};
+  const src = it?.sourceMetadata || {};
+  const macroCoords = parseValidCoordPair(geoMacro.lat, geoMacro.lng);
+  const gmCoords = !macroCoords ? parseValidCoordPair(gm.lat, gm.lng) : null;
+  const chosen = macroCoords || gmCoords;
+
+  const ciudad = String(geoMacro.ciudad || gm.ciudad || src.city || it?.city || '').trim().slice(0, 64);
+  const region = String(src.macroRegion || it?.macroRegion || geoMacro.region || geoMacro.estado || '').trim().slice(0, 64);
+  const pais = String(geoMacro.pais || gm.pais || src.country || it?.country || '').trim().slice(0, 64);
+  const source = macroCoords
+    ? (geoMacro.source || 'macro')
+    : (gmCoords ? 'gallery_macro' : 'sin_gps_propio');
+
+  const cellCountry = normLoc(pais || 'global') || 'global';
+  const cellPlace = normLoc(ciudad || region || 'sin_region') || 'sin_region';
+  const cellKey = `${cellCountry}|${cellPlace}`;
+  const label = [ciudad || region || 'Sin región', pais].filter(Boolean).join(', ');
+
+  return {
+    cellKey,
+    label,
+    ciudad: ciudad || null,
+    region: region || null,
+    pais: pais || null,
+    lat: chosen ? roundMacroCoord(chosen.lat) : null,
+    lng: chosen ? roundMacroCoord(chosen.lng) : null,
+    source,
+    geoExact: null
+  };
+}
+
+function extractCompactTags(it) {
+  const out = [];
+  const seen = new Set();
+  const pushTag = (raw, fallbackDim = 'general', fallbackWeight = 0.5) => {
+    let tRaw = '';
+    let dRaw = fallbackDim;
+    let wRaw = fallbackWeight;
+    if (typeof raw === 'string') {
+      tRaw = raw;
+    } else if (raw && typeof raw === 'object') {
+      tRaw = raw.termino ?? raw.term ?? raw.t ?? '';
+      dRaw = raw.dimension ?? raw.d ?? fallbackDim;
+      if (Number.isFinite(Number(raw.peso ?? raw.weight ?? raw.w))) {
+        wRaw = Number(raw.peso ?? raw.weight ?? raw.w);
+      }
+    }
+    const t = normLoc(tRaw).replace(/[^a-z0-9_]+/g, ' ').trim().slice(0, 32);
+    if (!t || t.length < 2 || seen.has(t)) return;
+    seen.add(t);
+    out.push({
+      t,
+      d: String(dRaw || 'general').trim().slice(0, 16),
+      w: Math.max(0, Math.min(1, Math.round(Number(wRaw) * 100) / 100))
+    });
+  };
+  for (const raw of (Array.isArray(it?.tags) ? it.tags : [])) {
+    pushTag(raw, 'general', 0.5);
+    if (out.length >= 24) return out;
+  }
+  for (const raw of (Array.isArray(it?.sourceMetadata?.aiTags) ? it.sourceMetadata.aiTags : [])) {
+    pushTag(raw, 'ai', 0.6);
+    if (out.length >= 24) return out;
+  }
+  return out;
+}
+
+function extractSafeDimensions(it) {
+  const dims = it?.dimensions || {};
+  const out = {};
+  for (const k of ['social', 'tecnica', 'artistica', 'comercial', 'cultural', 'arte', 'uso', 'lugar']) {
+    if (dims[k] !== undefined && Number.isFinite(Number(dims[k]))) {
+      out[k] = Math.round(Number(dims[k]) * 1000) / 1000;
+    }
+  }
+  return out;
+}
+
+function matchesAllowedRegions(macro, allowedRegionsNorm) {
+  if (!allowedRegionsNorm || allowedRegionsNorm.has('*')) return true;
+  const candidates = [
+    normLoc(macro.pais || ''),
+    normLoc(macro.region || ''),
+    normLoc(macro.ciudad || ''),
+    normLoc(macro.cellKey || '')
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (allowedRegionsNorm.has(c)) return true;
+  }
+  return false;
+}
+
+function sanitizeSnapshotForSponsor(snap) {
+  if (!snap || typeof snap !== 'object') return null;
+  const clone = { ...snap };
+  delete clone.snapshotFichasBytes;
+  delete clone.opondBlockedCount;
+  delete clone.payPendingQueueCount;
+  delete clone.billboardsCount;
+  return clone;
+}
+
+function stripAtlasItemsForCip(atlasSnap, isSponsor) {
+  const rawEvents = Array.isArray(atlasSnap?.events) ? atlasSnap.events : [];
+  const rawCols = Array.isArray(atlasSnap?.collections) ? atlasSnap.collections : [];
+  const rawBillboards = Array.isArray(atlasSnap?.billboards) ? atlasSnap.billboards : [];
+  const events = rawEvents.map((ev) => {
+    if (isSponsor) {
+      return {
+        id: ev?.id || null,
+        kind: ev?.kind || 'Evento',
+        status: ev?.status || 'active',
+        macro: ev?.macro ? { ciudad: ev.macro.ciudad || null, pais: ev.macro.pais || null } : null,
+        tags: Array.isArray(ev?.tags) ? ev.tags.slice(0, 12) : [],
+        createdAt: ev?.createdAt ? String(ev.createdAt).slice(0, 10) : null,
+        geoExact: null
+      };
+    }
+    return {
+      id: ev?.id || null,
+      kind: ev?.kind || 'Evento',
+      title: ev?.title || '',
+      status: ev?.status || 'active',
+      organizerRole: ev?.organizerRole || null,
+      prizeType: ev?.prizeType || 'non_money',
+      prizeAmountUsd: Number(ev?.prizeAmountUsd || 0),
+      macro: ev?.macro || null,
+      tags: Array.isArray(ev?.tags) ? ev.tags.slice(0, 12) : [],
+      createdAt: ev?.createdAt || null,
+      closedAt: ev?.closedAt || null,
+      geoExact: null
+    };
+  });
+  const collections = rawCols.map((c) => {
+    if (isSponsor) {
+      return {
+        id: c?.id || null,
+        kind: c?.kind || 'CP',
+        status: c?.status || 'active',
+        topKeywords: Array.isArray(c?.topKeywords) ? c.topKeywords.slice(0, 12) : [],
+        itemCount: Array.isArray(c?.iduIds) ? c.iduIds.length : 0,
+        createdAt: c?.createdAtIso ? String(c.createdAtIso).slice(0, 10) : null,
+        geoExact: null
+      };
+    }
+    return {
+      id: c?.id || null,
+      kind: c?.kind || 'CP',
+      title: c?.title || '',
+      status: c?.status || 'active',
+      sponsorId: c?.sponsorId || null,
+      sponsorNodeId: c?.sponsorNodeId || null,
+      topKeywords: Array.isArray(c?.topKeywords) ? c.topKeywords.slice(0, 12) : [],
+      itemCount: Array.isArray(c?.iduIds) ? c.iduIds.length : 0,
+      referenceTotalUsd: Number(c?.referenceTotalUsd || 0),
+      currentPriceUsd: Number(c?.currentPriceUsd || 0),
+      createdAtIso: c?.createdAtIso || null,
+      updatedAtIso: c?.updatedAtIso || null,
+      geoExact: null
+    };
+  });
+  if (isSponsor) return { events, collections };
+  const billboards = rawBillboards.map((b) => ({
+    id: b?.id || null,
+    kind: b?.kind || 'Patrocinado',
+    title: b?.title || '',
+    region: b?.region || 'Global',
+    status: b?.status || 'active',
+    tags: Array.isArray(b?.tags) ? b.tags.slice(0, 12) : [],
+    nodeId: b?.nodeId || null,
+    createdAt: b?.createdAt || null,
+    expiresAt: b?.expiresAt || null,
+    geoExact: null
+  }));
+  return { events, collections, billboards };
+}
+
+async function buildCipCorpusResponse(env, auth, body) {
+  const [fichasSnap, atlasSnap, policyDoc, revokedDoc, payQueue] = await Promise.all([
+    loadFichasSnapshot(env),
+    loadAtlasSnapshot(env),
+    loadPlatformPolicyWorker(env),
+    loadRevokedSponsorsWorker(env),
+    env.UFI_INDEX.get(PAY_PENDING_QUEUE_KEY, { type: 'json' })
+  ]);
+
+  const requestedPreview = String(body?.previewAs || auth.envelope?.previewAs || '').trim().toUpperCase();
+  const isSponsorMode = auth.isSponsor || CIP_VALID_SPONSOR_PLANS.has(requestedPreview);
+  const corpusMode = isSponsorMode ? 'sponsor_kanon' : 'master';
+  const effectivePlan = auth.isSponsor
+    ? auth.license.plan
+    : (CIP_VALID_SPONSOR_PLANS.has(requestedPreview) ? requestedPreview : auth.role);
+  const isPreview = !auth.isSponsor && isSponsorMode;
+  const includeUnverified = !isSponsorMode && (auth.envelope?.includeUnverified === true || body?.includeUnverified === true);
+
+  const allowedRegionsNorm = auth.isSponsor
+    ? new Set(auth.license.allowedRegions.map((r) => normLoc(r)))
+    : null;
+
+  const rawItems = Array.isArray(fichasSnap?.items) ? fichasSnap.items : [];
+  const snapshotFichasBytes = fichasSnap ? UTF8_ENCODER.encode(JSON.stringify(fichasSnap)).length : 0;
+
+  let excludedPrivacyCount = 0;
+  let unverifiedCount = 0;
+  const eligibleRows = [];
+  const cellMap = new Map();
+  const allNodesSet = new Set();
+
+  for (const it of rawItems) {
+    if (isCorpusItemHardBlocked(it)) {
+      excludedPrivacyCount++;
+      continue;
+    }
+    const aiVerified = String(it?.sourceMetadata?.aiAnalyzedAt || '').trim().length >= 8;
+    if (!aiVerified) {
+      unverifiedCount++;
+      if (isSponsorMode || !includeUnverified) continue;
+    }
+    const macro = extractCorpusMacro(it);
+    if (allowedRegionsNorm && !matchesAllowedRegions(macro, allowedRegionsNorm)) continue;
+
+    const nodeId = String(it?.nodeId || '').trim();
+    if (nodeId) allNodesSet.add(nodeId);
+
+    let cell = cellMap.get(macro.cellKey);
+    if (!cell) {
+      cell = {
+        cellKey: macro.cellKey,
+        label: macro.label,
+        ciudad: macro.ciudad,
+        pais: macro.pais,
+        ufCount: 0,
+        nodes: new Set(),
+        latSum: 0,
+        lngSum: 0,
+        coordCount: 0
+      };
+      cellMap.set(macro.cellKey, cell);
+    }
+    cell.ufCount++;
+    if (nodeId) cell.nodes.add(nodeId);
+    if (macro.lat !== null && macro.lng !== null) {
+      cell.latSum += macro.lat;
+      cell.lngSum += macro.lng;
+      cell.coordCount++;
+    }
+
+    eligibleRows.push({ it, macro, aiVerified, nodeId });
+  }
+
+  const totalEligible = Math.max(1, eligibleRows.length);
+  const cellStats = new Map();
+  for (const cell of cellMap.values()) {
+    const passesK = cell.ufCount >= ANALYTICS_K_MIN_UF && cell.nodes.size >= ANALYTICS_K_MIN_NODES;
+    cellStats.set(cell.cellKey, {
+      cellKey: cell.cellKey,
+      label: cell.label,
+      ciudad: cell.ciudad,
+      pais: cell.pais,
+      ufCount: cell.ufCount,
+      uniqueNodesCount: cell.nodes.size,
+      sharePct: Number(((cell.ufCount / totalEligible) * 100).toFixed(1)),
+      centroidLat: cell.coordCount > 0 ? roundMacroCoord(cell.latSum / cell.coordCount) : null,
+      centroidLng: cell.coordCount > 0 ? roundMacroCoord(cell.lngSum / cell.coordCount) : null,
+      passesK
+    });
+  }
+
+  const collections = Array.isArray(atlasSnap?.collections) ? atlasSnap.collections : [];
+  let cpCount = 0;
+  let ccCount = 0;
+  for (const c of collections) {
+    const kind = String(c?.kind || '').toUpperCase();
+    if (kind === 'CC') ccCount++;
+    else if (kind === 'CP') cpCount++;
+  }
+  const eventsCount = Array.isArray(atlasSnap?.events) ? atlasSnap.events.length : 0;
+  const billboardsCount = Array.isArray(atlasSnap?.billboards) ? atlasSnap.billboards.length : 0;
+  const payPendingQueueCount = Array.isArray(payQueue) ? payQueue.length : 0;
+  const generatedAt = new Date().toISOString();
+
+  if (corpusMode === 'sponsor_kanon') {
+    const records = [];
+    let suppressedCount = 0;
+    for (let i = 0; i < eligibleRows.length; i++) {
+      const { it, macro } = eligibleRows[i];
+      const cs = cellStats.get(macro.cellKey);
+      if (!cs || !cs.passesK) {
+        suppressedCount++;
+        continue;
+      }
+      const obsRec = {
+        obsId: `OBS-${String(records.length + 1).padStart(4, '0')}`,
+        issuedDate: String(it?.issuedAt || generatedAt).slice(0, 10),
+        omega: Math.round((Number(it?.omega) || 0) * 1000) / 1000,
+        frame: classifyAnalyticsFrameWorker(it),
+        quality: classifyAnalyticsQualityWorker(it),
+        dimensions: extractSafeDimensions(it),
+        tags: extractCompactTags(it),
+        industries: Array.isArray(it?.sourceMetadata?.aiIndustries) ? it.sourceMetadata.aiIndustries.slice(0, 12) : [],
+        cellKey: macro.cellKey,
+        macro: {
+          ciudad: cs.ciudad,
+          pais: cs.pais,
+          lat: cs.centroidLat,
+          lng: cs.centroidLng
+        },
+        geoExact: null
+      };
+      if (effectivePlan === 'ENTERPRISE' && it?.idu) {
+        obsRec.idu = it.idu;
+      }
+      records.push(obsRec);
+    }
+
+    const macroCells = [];
+    let suppressedCellsCount = 0;
+    let suppressedUfSum = 0;
+    for (const cs of cellStats.values()) {
+      if (cs.passesK) {
+        macroCells.push({
+          cellKey: cs.cellKey,
+          label: cs.label,
+          ciudad: cs.ciudad,
+          pais: cs.pais,
+          ufCount: cs.ufCount,
+          uniqueNodesCount: cs.uniqueNodesCount,
+          sharePct: cs.sharePct,
+          centroidLat: cs.centroidLat,
+          centroidLng: cs.centroidLng,
+          suppressed: false
+        });
+      } else {
+        suppressedCellsCount++;
+        suppressedUfSum += cs.ufCount;
+      }
+    }
+    macroCells.sort((a, b) => b.ufCount - a.ufCount || a.cellKey.localeCompare(b.cellKey));
+    const activeMacroCells = macroCells.length;
+    if (suppressedUfSum > 0) {
+      macroCells.push({
+        cellKey: '__other__',
+        label: 'Otras regiones (K-anon)',
+        ciudad: null,
+        pais: null,
+        ufCount: suppressedUfSum,
+        uniqueNodesCount: null,
+        sharePct: Number(((suppressedUfSum / totalEligible) * 100).toFixed(1)),
+        centroidLat: null,
+        centroidLng: null,
+        suppressed: true,
+        suppressedCellsCount
+      });
+    }
+
+    return {
+      success: true,
+      cipVersion: CIP_API_VERSION,
+      corpusMode: 'sponsor_kanon',
+      effectiveRole: effectivePlan,
+      isPreview,
+      generatedAt,
+      dictionaryVersion: ANALYTICS_DICT_VERSION,
+      opondRuleVersion: ANALYTICS_OPOND_VERSION,
+      weightsHash: computeCipWeightsHash(),
+      geoExact: null,
+      kPolicy: { minUf: ANALYTICS_K_MIN_UF, minNodes: ANALYTICS_K_MIN_NODES },
+      summary: {
+        corpusCount: records.length,
+        suppressedCount,
+        activeMacroCells,
+        cpCount,
+        ccCount,
+        eventsCount
+      },
+      macroCells,
+      records,
+      atlasMeta: stripAtlasItemsForCip(atlasSnap, true)
+    };
+  }
+
+  const records = eligibleRows.map(({ it, macro, aiVerified, nodeId }) => ({
+    idu: it?.idu || null,
+    title: String(it?.title || '').slice(0, 120),
+    issuedAt: it?.issuedAt || null,
+    capturedDate: it?.sourceMetadata?.capturedOrIngestedDate || null,
+    nodeId: nodeId || null,
+    omega: Math.round((Number(it?.omega) || 0) * 1000) / 1000,
+    vfUsd: Math.round((Number(it?.vfUsd ?? it?.jpk ?? 0) || 0) * 100) / 100,
+    frame: classifyAnalyticsFrameWorker(it),
+    quality: classifyAnalyticsQualityWorker(it),
+    dimensions: extractSafeDimensions(it),
+    tags: extractCompactTags(it),
+    atomicTagsByDimension: it?.atomicTagsByDimension && typeof it.atomicTagsByDimension === 'object'
+      ? it.atomicTagsByDimension
+      : null,
+    industries: Array.isArray(it?.sourceMetadata?.aiIndustries) ? it.sourceMetadata.aiIndustries.slice(0, 12) : [],
+    containsPeople: fichaContainsPeople(it),
+    aiVerified,
+    cellKey: macro.cellKey,
+    macro: {
+      ciudad: macro.ciudad,
+      region: macro.region,
+      pais: macro.pais,
+      lat: macro.lat,
+      lng: macro.lng,
+      source: macro.source
+    },
+    geoExact: null
+  }));
+
+  const macroCells = Array.from(cellStats.values())
+    .sort((a, b) => b.ufCount - a.ufCount || a.cellKey.localeCompare(b.cellKey));
+
+  return {
+    success: true,
+    cipVersion: CIP_API_VERSION,
+    corpusMode: 'master',
+    effectiveRole: auth.role,
+    isPreview: false,
+    generatedAt,
+    dictionaryVersion: ANALYTICS_DICT_VERSION,
+    opondRuleVersion: ANALYTICS_OPOND_VERSION,
+    weightsHash: computeCipWeightsHash(),
+    geoExact: null,
+    summary: {
+      totalGlobalAd: Math.max(Number(fichasSnap?.totalGlobalAd || 0), rawItems.length),
+      corpusCount: records.length,
+      excludedPrivacyCount,
+      unverifiedCount,
+      uniqueNodes: allNodesSet.size,
+      cpCount,
+      ccCount,
+      eventsCount,
+      billboardsCount,
+      snapshotFichasBytes,
+      payPendingQueueCount
+    },
+    macroCells,
+    records,
+    atlasMeta: stripAtlasItemsForCip(atlasSnap, false),
+    governance: {
+      policyVersion: Number(policyDoc?.version || 0),
+      revokedLicensesCount: revokedDoc.revoked.length
+    }
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -1047,7 +1714,36 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/health') {
-      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v7', paymentsVersion: PAY_VERSION });
+      return jsonResponse({ success: true, service: 'joubipick-ufi-index', version: 'v7', paymentsVersion: PAY_VERSION, cipVersion: CIP_API_VERSION });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/ufi/policy') {
+      const policy = await loadPlatformPolicyWorker(env);
+      return jsonResponse({
+        success: true,
+        policy,
+        source: policy ? 'signed' : 'default',
+        version: Number(policy?.version || 0)
+      });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/governance/policy/publish') {
+      const body = await request.json().catch(() => null);
+      if (body?.sponsorLicense) {
+        return jsonResponse({ success: false, error: 'governance_owner_only' }, 403);
+      }
+      const policyDoc = body?.policyDoc;
+      const check = await verifyPlatformPolicyDocWorker(policyDoc, env);
+      if (!check.ok) {
+        return jsonResponse({ success: false, error: check.error }, check.status);
+      }
+      const existing = await loadPlatformPolicyWorker(env);
+      const previousVersion = Number(existing?.version || 0);
+      if (existing && check.version < previousVersion) {
+        return jsonResponse({ success: false, error: 'policy_version_rollback', currentVersion: previousVersion }, 409);
+      }
+      await env.UFI_INDEX.put(PLATFORM_POLICY_KEY, JSON.stringify(policyDoc));
+      return jsonResponse({ success: true, policy: policyDoc, previousVersion });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/ufi/translate') {
@@ -2621,22 +3317,92 @@ export default {
       return jsonResponse({ success: false, error: 'unknown_admin_action' }, 400);
     }
 
-    // --- Centro de Datos CIP (v57): Historial y corte diario bajo firma OWNER/ADMIN ---
+    // --- Centro de Datos CIP (v57 + Fase 0 multinivel cip-v2-multitier) ---
+    if (request.method === 'POST' && url.pathname === '/api/analytics/cip/corpus') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyCipAccessAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+      const result = await buildCipCorpusResponse(env, auth, body || {});
+      return jsonResponse(result);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/analytics/cip/licenses/revoked') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyCipAccessAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+      if (auth.role !== 'OWNER' && !auth.viaAdminToken) {
+        return jsonResponse({ success: false, error: 'governance_owner_only' }, 403);
+      }
+      const revokedDoc = await loadRevokedSponsorsWorker(env);
+      return jsonResponse({ success: true, ...revokedDoc });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/analytics/cip/licenses/revoke') {
+      const body = await request.json().catch(() => null);
+      const auth = await verifyCipAccessAuth(body, env);
+      if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+      if (auth.role !== 'OWNER' && !auth.viaAdminToken) {
+        return jsonResponse({ success: false, error: 'governance_owner_only' }, 403);
+      }
+      const action = String(auth.envelope?.action || body?.action || 'revoke_sponsor_license').trim();
+      const subscriptionId = String(auth.envelope?.subscriptionId || body?.subscriptionId || '').trim();
+      if (!CIP_SUB_ID_RE.test(subscriptionId)) {
+        return jsonResponse({ success: false, error: 'invalid_subscription_id' }, 400);
+      }
+      const revokedDoc = await loadRevokedSponsorsWorker(env);
+      const nowIso = new Date().toISOString();
+      let nextRevoked;
+      if (action === 'restore_sponsor_license') {
+        nextRevoked = revokedDoc.revoked.filter((r) => r.subscriptionId !== subscriptionId);
+      } else if (action === 'revoke_sponsor_license') {
+        const reason = String(auth.envelope?.reason || body?.reason || 'revoked_by_owner').trim().slice(0, 120);
+        nextRevoked = [
+          { subscriptionId, reason, revokedAt: nowIso },
+          ...revokedDoc.revoked.filter((r) => r.subscriptionId !== subscriptionId)
+        ].slice(0, CIP_MAX_REVOKED_ENTRIES);
+      } else {
+        return jsonResponse({ success: false, error: 'unknown_license_action' }, 400);
+      }
+      await env.UFI_INDEX.put(CIP_REVOKED_SUBS_KEY, JSON.stringify({
+        version: 'cip-revoked-v1',
+        updatedAt: nowIso,
+        revoked: nextRevoked
+      }));
+      return jsonResponse({
+        success: true,
+        action,
+        subscriptionId,
+        revokedCount: nextRevoked.length,
+        revoked: nextRevoked
+      });
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/analytics/cip/history') {
       const body = await request.json().catch(() => null);
-      const auth = await verifyOwnerPayAuth(body, env);
+      const auth = await verifyCipAccessAuth(body, env);
       if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+
+      const requestedPreview = String(body?.previewAs || auth.envelope?.previewAs || '').trim().toUpperCase();
+      const isSponsorView = auth.isSponsor || CIP_VALID_SPONSOR_PLANS.has(requestedPreview);
 
       const [existingDaily, liveRes] = await Promise.all([
         env.UFI_INDEX.get(ANALYTICS_DAILY_KEY, { type: 'json' }),
         computeDailyCipSnapshot(env, { persist: false })
       ]);
-      const snapshots = Array.isArray(existingDaily?.snapshots) ? existingDaily.snapshots : [];
+      const rawSnapshots = Array.isArray(existingDaily?.snapshots) ? existingDaily.snapshots : [];
+      const snapshots = isSponsorView
+        ? rawSnapshots.map(sanitizeSnapshotForSponsor).filter(Boolean)
+        : rawSnapshots;
+      const latest = snapshots.length > 0 ? snapshots[snapshots.length - 1] : null;
+      const liveEstimate = isSponsorView
+        ? sanitizeSnapshotForSponsor(liveRes.snapshot)
+        : liveRes.snapshot;
       return jsonResponse({
         success: true,
+        corpusMode: isSponsorView ? 'sponsor_kanon' : 'master',
         snapshots,
-        latest: snapshots.length > 0 ? snapshots[snapshots.length - 1] : null,
-        liveEstimate: liveRes.snapshot,
+        latest,
+        liveEstimate,
         dictionaryVersion: ANALYTICS_DICT_VERSION,
         opondRuleVersion: ANALYTICS_OPOND_VERSION,
         geoExact: null
@@ -2645,8 +3411,11 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/api/analytics/cip/snapshot') {
       const body = await request.json().catch(() => null);
-      const auth = await verifyOwnerPayAuth(body, env);
+      const auth = await verifyCipAccessAuth(body, env);
       if (!auth.ok) return jsonResponse({ success: false, error: auth.error }, auth.status);
+      if (auth.role !== 'OWNER' && auth.role !== 'ADMIN') {
+        return jsonResponse({ success: false, error: 'owner_or_admin_required' }, 403);
+      }
 
       const requestedDate = typeof auth.envelope?.date === 'string' ? auth.envelope.date.trim() : null;
       const result = await computeDailyCipSnapshot(env, {
