@@ -943,11 +943,11 @@ export class ModalManager {
     });
     if (this.activeOverlay === 'vault') this.render();
     if (res.ok) {
-      this.onShowToast?.(`Solicitud ${res.requestId || ''} autorizada (${action === 'import' ? 'Importar' : 'Exportar'} AD)`);
+      this.onShowToast?.(t('cfg.transferAuthorized', { id: res.requestId || '', action: action === 'import' ? t('cfg.transferImport') : t('cfg.transferExport') }));
       onApproved?.();
       return;
     }
-    this.onShowToast?.(res.reason || 'Solicitud por autorizar por JoubiPick');
+    this.onShowToast?.(res.reason || t('cfg.transferPendingFallback'));
   }
 
   async shareOrCopyReferralLink({ copyOnly = false } = {}) {
@@ -989,9 +989,9 @@ export class ModalManager {
       } catch {}
     }
     if (copied) {
-      this.onShowToast?.('Enlace de invitación copiado');
+      this.onShowToast?.(t('share.inviteCopied'));
     } else {
-      this.onShowToast?.(`Comparte este enlace: ${shareUrl}`);
+      this.onShowToast?.(t('share.shareThisLink', { url: shareUrl }));
     }
     return { ok: copied, method: 'copy', url: shareUrl };
   }
@@ -1031,7 +1031,7 @@ export class ModalManager {
       ).trim();
       if (saved) return saved;
     } catch {}
-    return this.userProfile === 'PE' ? 'Entidad' : 'Usuario';
+    return this.userProfile === 'PE' ? t('cfg.profileEntity') : t('cfg.profileUser');
   }
 
   openAiHub(tab = 'engine', adFilter = null) {
@@ -1075,37 +1075,37 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Mi galería · ${userItems.length} foto(s)</span></span></div>
-        <div class="auth-title">Mis fotos y cámara</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>${this.escAttr(t('vault.badge', { count: userItems.length }))}</span></span></div>
+        <div class="auth-title">${this.escAttr(t('vault.title'))}</div>
         <div class="auth-lead">
-          Elige fotos de tu equipo o toma una ahora. JoubiPick las organiza y describe automáticamente.
+          ${this.escAttr(t('vault.lead'))}
         </div>
 
         <div class="vault-grid-actions">
-          <button type="button" class="sub-fn-btn primary-md" id="vault-add-files-btn"><span class="jp-btn-ic">${this.ic('image')}<span>Elegir foto(s)</span></span></button>
-          <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn"><span class="jp-btn-ic">${this.ic('camera')}<span>Usar cámara</span></span></button>
+          <button type="button" class="sub-fn-btn primary-md" id="vault-add-files-btn"><span class="jp-btn-ic">${this.ic('image')}<span>${this.escAttr(t('vault.pickFiles'))}</span></span></button>
+          <button type="button" class="sub-fn-btn tonal-md" id="vault-camera-btn"><span class="jp-btn-ic">${this.ic('camera')}<span>${this.escAttr(t('vault.useCamera'))}</span></span></button>
         </div>
 
         <button type="button" class="sub-fn-btn" id="vault-add-folder-btn">
-          <span class="jp-btn-ic">${this.ic('folder')}<span>${this.state.isNativeApp || this.state.dirPickerSupported ? 'Seleccionar carpeta de fotos' : 'Elegir varias fotos desde carpeta'}</span></span>
+          <span class="jp-btn-ic">${this.ic('folder')}<span>${this.escAttr(this.state.isNativeApp || this.state.dirPickerSupported ? t('vault.pickFolder') : t('vault.pickMultiFromFolder'))}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         <div style="font-size:11px;color:#5F6368;line-height:1.35;padding:0 2px;">
-          ${this.state.isNativeApp
-            ? 'Automático en Android: JoubiPick crea y gestiona /Documents/Galeria JoubiPick/ por ti.'
+          ${this.escAttr(this.state.isNativeApp
+            ? t('vault.hintNative')
             : (this.state.dirPickerSupported
-              ? 'Sin configuración previa: tus fotos se resguardan automáticamente en la bóveda del navegador.'
-              : 'En celular web: abre tu carpeta, mantén presionada la 1.ª foto (o toca ⋮ → Seleccionar todo) y pulsa Seleccionar.')}
+              ? t('vault.hintDesktop')
+              : t('vault.hintMobile')))}
         </div>
 
         <button type="button" class="sub-fn-btn" id="vault-geo-btn">
-          <span class="jp-btn-ic">${this.ic('pin')}<span>${this.state.geoStatus?.status === 'granted' ? 'Ubicación GPS relativa activa' : (this.state.geoStatus?.status === 'insecure_http' ? 'GPS requiere HTTPS/APK · Fijar ubicación en mapa' : 'Activar ubicación GPS / mapa')}</span></span>
+          <span class="jp-btn-ic">${this.ic('pin')}<span>${this.escAttr(this.state.geoStatus?.status === 'granted' ? t('vault.geoActive') : (this.state.geoStatus?.status === 'insecure_http' ? t('vault.geoInsecure') : t('vault.geoEnable')))}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         <button type="button" class="sub-fn-btn" id="vault-toggle-camcfg">
-          <span class="jp-btn-ic">${this.ic('settings')}<span>Opciones de cámara</span></span>
+          <span class="jp-btn-ic">${this.ic('settings')}<span>${this.escAttr(t('vault.cameraOpts'))}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">${this.vaultCameraOpen ? '▴' : '▾'}</span>
         </button>
 
@@ -1113,28 +1113,28 @@ export class ModalManager {
           <div class="vault-cfg-box">
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-direct" ${cfg.directToVault !== false ? 'checked' : ''} />
-              <span><strong>Guardar capturas directo en tu galería:</strong> cada foto se agrega sin pasos extra.</span>
+              <span><strong>${this.escAttr(t('vault.camDirectTitle'))}</strong> ${this.escAttr(t('vault.camDirectBody'))}</span>
             </label>
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-6d" ${cfg.autoAnalyze6D !== false ? 'checked' : ''} />
-              <span><strong>Análisis automático al instante:</strong> funciona incluso sin internet.</span>
+              <span><strong>${this.escAttr(t('vault.cam6dTitle'))}</strong> ${this.escAttr(t('vault.cam6dBody'))}</span>
             </label>
             <label class="auth-check-row" style="padding:7px 9px;">
               <input type="checkbox" id="chk-cam-native" ${cfg.watchNativeFolders !== false ? 'checked' : ''} />
-              <span><strong>Detectar carpeta de cámara (app Android):</strong> sincroniza nuevas capturas automáticamente.</span>
+              <span><strong>${this.escAttr(t('vault.camNativeTitle'))}</strong> ${this.escAttr(t('vault.camNativeBody'))}</span>
             </label>
-            <button type="button" class="g1-pill-btn" id="btn-save-camcfg" style="align-self:flex-end;">Guardar configuración</button>
+            <button type="button" class="g1-pill-btn" id="btn-save-camcfg" style="align-self:flex-end;">${this.escAttr(t('vault.saveCamCfg'))}</button>
           </div>
         ` : ''}
 
         <button type="button" class="sub-fn-btn" id="vault-open-aihub-btn">
-          <span class="jp-btn-ic">${this.ic('ai')}<span>${userItems.length} fotos guardadas · Ver análisis e IA</span></span>
+          <span class="jp-btn-ic">${this.ic('ai')}<span>${this.escAttr(t('vault.viewAiSummary', { count: userItems.length }))}</span></span>
           <span style="color:var(--md-primary);font-weight:700;">›</span>
         </button>
 
         ${blockedInfo.removable.length > 0 ? `
           <button type="button" class="sub-fn-btn" id="vault-clean-blocked-btn" style="color:#B3261E;background:#FEF2F2;border-color:#F2B8B5;font-weight:700;">
-            <span class="jp-btn-ic">${this.ic('shield', { size: 14, color: '#B3261E' })}<span>Limpiar bloqueadas (${blockedInfo.removable.length})</span></span>
+            <span class="jp-btn-ic">${this.ic('shield', { size: 14, color: '#B3261E' })}<span>${this.escAttr(t('vault.cleanBlocked', { count: blockedInfo.removable.length }))}</span></span>
             <span style="color:#B3261E;font-weight:700;">›</span>
           </button>
         ` : ''}
@@ -1142,13 +1142,13 @@ export class ModalManager {
         ${(() => {
           const localStPeek = this.state.localContinuityStatus || {};
           const backupPill = this.state.isNativeApp
-            ? 'APK auto'
+            ? t('vault.pillApkAuto')
             : (localStPeek.ready && localStPeek.folderName
-              ? `Vinculada: ${localStPeek.folderName}`
-              : (this.state.driveSyncStatus?.connected ? 'Drive conectado' : 'Opcional'));
+              ? t('vault.pillLinked', { name: localStPeek.folderName })
+              : (this.state.driveSyncStatus?.connected ? t('vault.pillDriveOn') : t('vault.pillOptional')));
           return `
             <button type="button" class="sub-fn-btn" id="vault-toggle-backup-panel">
-              <span class="jp-btn-ic">${this.ic('cloud')}<span>Copia de seguridad y cambio de equipo</span></span>
+              <span class="jp-btn-ic">${this.ic('cloud')}<span>${this.escAttr(t('vault.backupTitle'))}</span></span>
               <span style="display:flex;align-items:center;gap:6px;">
                 <span style="background:#F1F3F4;color:#475569;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;">${this.escAttr(backupPill)}</span>
                 <span style="color:var(--md-primary);font-weight:700;">${this.vaultBackupOpen ? '▴' : '▾'}</span>
@@ -1160,7 +1160,7 @@ export class ModalManager {
         ${this.vaultBackupOpen ? `
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:2px;">
             <button type="button" class="sub-fn-btn" id="vault-link-dir-btn">
-              <span class="jp-btn-ic">${this.ic(this.state.isNativeApp || this.state.linkedDirStatus?.linked || !this.state.dirPickerSupported ? 'sync' : 'link')}<span>${this.state.isNativeApp ? 'Sincronizar /Pictures/Galeria JoubiPick' : (this.state.linkedDirStatus?.linked ? `Sincronizar carpeta "${this.state.linkedDirStatus.name}"` : (this.state.dirPickerSupported ? 'Vincular carpeta origen fija' : 'Sincronizar lote (omite duplicados)'))}</span></span>
+              <span class="jp-btn-ic">${this.ic(this.state.isNativeApp || this.state.linkedDirStatus?.linked || !this.state.dirPickerSupported ? 'sync' : 'link')}<span>${this.escAttr(this.state.isNativeApp ? t('vault.syncNativeDir') : (this.state.linkedDirStatus?.linked ? t('vault.syncNamedDir', { name: this.state.linkedDirStatus.name }) : (this.state.dirPickerSupported ? t('vault.linkOriginDir') : t('vault.syncBatchNoDup'))))}</span></span>
               <span style="color:var(--md-primary);font-weight:700;">›</span>
             </button>
         ${(() => {
@@ -1172,22 +1172,22 @@ export class ModalManager {
           const localBusy = Boolean(localSt.busy);
           const needsPerm = Boolean(localSt.needsPermission);
 
-          let localBadgeText = 'Sin vincular';
+          let localBadgeText = t('vault.badgeUnlinked');
           let localBadgeStyle = 'background:#F1F3F4;color:#5F6368;';
           if (isNative) {
-            localBadgeText = 'Activa (APK Android)';
+            localBadgeText = t('vault.badgeNativeActive');
             localBadgeStyle = 'background:#E6F4EA;color:#137333;';
           } else if (localReady && localSt.folderName) {
-            localBadgeText = needsPerm ? `Permiso pendiente (${localSt.folderName})` : `Vinculada: ${localSt.folderName}`;
+            localBadgeText = needsPerm ? t('vault.badgePermPending', { name: localSt.folderName }) : t('vault.pillLinked', { name: localSt.folderName });
             localBadgeStyle = needsPerm ? 'background:#FEF7E0;color:#78350F;' : 'background:#E6F4EA;color:#137333;';
           } else if (!fsaSupported) {
-            localBadgeText = 'Modo archivo móvil';
+            localBadgeText = t('vault.badgeMobileFile');
             localBadgeStyle = 'background:#E8F0FE;color:#0B57D0;';
           }
 
           const localSyncText = localSt.lastSyncAt
-            ? `Última sincronización: ${new Date(localSt.lastSyncAt).toLocaleString('es')}`
-            : 'Aún sin sincronizar en carpeta local';
+            ? t('vault.lastSyncAt', { date: new Date(localSt.lastSyncAt).toLocaleString(getLang()) })
+            : t('vault.noLocalSyncYet');
           const localOrigCount = Number(localSt.syncedOriginalsCount || 0);
           const localIdxCount = Number(localSt.lastIndexCount || 0);
 
@@ -1195,37 +1195,37 @@ export class ModalManager {
           if (isNative) {
             localActionButtons = `
               <button type="button" class="sub-fn-btn primary-md" id="vault-local-sync-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>Sincronizar /JoubiPick/</span></span>
+                <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>${this.escAttr(t('vault.syncFolderBtn'))}</span></span>
               </button>
               <button type="button" class="sub-fn-btn tonal-md" id="vault-local-restore-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Restaurar desde carpeta</span></span>
+                <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>${this.escAttr(t('vault.restoreFromFolder'))}</span></span>
               </button>
             `;
           } else if (fsaSupported) {
             if (!localReady) {
               localActionButtons = `
                 <button type="button" class="sub-fn-btn primary-md" id="vault-local-link-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                  <span class="jp-btn-ic">${this.ic('folder', { size: 14 })}<span>Vincular carpeta /JoubiPick/</span></span>
+                  <span class="jp-btn-ic">${this.ic('folder', { size: 14 })}<span>${this.escAttr(t('vault.linkFolderBtn'))}</span></span>
                 </button>
               `;
             } else {
               localActionButtons = `
                 <button type="button" class="sub-fn-btn primary-md" id="vault-local-sync-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                  <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>Sincronizar ahora</span></span>
+                  <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>${this.escAttr(t('vault.syncNow'))}</span></span>
                 </button>
                 <button type="button" class="sub-fn-btn tonal-md" id="vault-local-restore-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                  <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Restaurar desde carpeta</span></span>
+                  <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>${this.escAttr(t('vault.restoreFromFolder'))}</span></span>
                 </button>
-                <button type="button" class="sub-fn-btn" id="vault-local-unlink-btn" style="width:auto;padding:8px 10px;" ${localBusy ? 'disabled' : ''}>Desvincular</button>
+                <button type="button" class="sub-fn-btn" id="vault-local-unlink-btn" style="width:auto;padding:8px 10px;" ${localBusy ? 'disabled' : ''}>${this.escAttr(t('vault.unlink'))}</button>
               `;
             }
           } else {
             localActionButtons = `
               <button type="button" class="sub-fn-btn primary-md" id="vault-local-sync-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Guardar indice_ad_idu.json</span></span>
+                <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>${this.escAttr(t('vault.saveIndexFile'))}</span></span>
               </button>
               <button type="button" class="sub-fn-btn tonal-md" id="vault-local-mobile-restore-btn" style="flex:1;justify-content:center;" ${localBusy ? 'disabled' : ''}>
-                <span class="jp-btn-ic">${this.ic('upload', { size: 14 })}<span>Restaurar indice_ad_idu.json</span></span>
+                <span class="jp-btn-ic">${this.ic('upload', { size: 14 })}<span>${this.escAttr(t('vault.restoreIndexFile'))}</span></span>
               </button>
               <input type="file" id="vault-local-restore-file" accept=".json,application/json" style="display:none;" />
             `;
@@ -1237,93 +1237,93 @@ export class ModalManager {
           const busy = Boolean(driveSt.busy);
           const clientIdVal = String(driveCfg.clientId || driveSt.clientId || '').trim();
           const lastSyncText = driveSt.lastSyncAt
-            ? `Última sincronización: ${new Date(driveSt.lastSyncAt).toLocaleString('es')}`
-            : 'Aún sin sincronizar con tu Google Drive';
+            ? t('vault.lastSyncAt', { date: new Date(driveSt.lastSyncAt).toLocaleString(getLang()) })
+            : t('vault.noDriveSyncYet');
           const origCount = Number(driveSt.syncedOriginalsCount || 0);
           const idxCount = Number(driveSt.lastIndexCount || 0);
           const statusBadge = connected
-            ? '<span style="background:#E6F4EA;color:#137333;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">Conectado</span>'
-            : '<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">Sin conectar</span>';
+            ? `<span style="background:#E6F4EA;color:#137333;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">${this.escAttr(t('vault.driveConnected'))}</span>`
+            : `<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">${this.escAttr(t('vault.driveDisconnected'))}</span>`;
 
           return `
             <div style="background:#F8FAFC;border:1px solid #DADCE0;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="jp-btn-ic" style="font-size:13px;font-weight:700;color:#1F2937;">
                   ${this.ic('folder', { size: 15, color: '#0B57D0' })}
-                  <span>Carpeta de respaldo /JoubiPick/</span>
+                  <span>${this.escAttr(t('vault.backupCardTitle'))}</span>
                 </span>
                 <span style="${localBadgeStyle}border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;">${this.escAttr(localBadgeText)}</span>
               </div>
               <div style="font-size:11.5px;color:#475569;line-height:1.45;">
-                Guarda tus fotos originales y tu índice en una carpeta local o en tu nube (Drive, MEGA, Dropbox, OneDrive) sin cuentas extra.
+                ${this.escAttr(t('vault.backupCardDesc'))}
               </div>
               <details class="jp-tech-details">
-                <summary>Ver detalle técnico del respaldo</summary>
+                <summary>${this.escAttr(t('vault.backupTechSummary'))}</summary>
                 <div class="jp-tech-details-body">
-                  <div>Sin OAuth ($0): resguarda originales HD en <code>/originales/</code> y tu catálogo en <code>indice_ad_idu.json</code>, compatible con Google Drive de escritorio, MEGA, Dropbox, OneDrive o Syncthing, con puente automático al <strong>UFI</strong> (<code>geoExact: null</code>).</div>
+                  <div>${this.escAttr(t('vault.backupTechBody'))}</div>
                 </div>
               </details>
               <div style="font-size:11px;color:#334155;">
-                ${localBusy ? `<strong>${this.escAttr(localSt.busyMessage || 'Sincronizando…')}</strong>` : `${localSyncText} · ${localOrigCount} original(es) · ${localIdxCount} UF en índice`}
+                ${localBusy ? `<strong>${this.escAttr(localSt.busyMessage || t('vault.syncing'))}</strong>` : this.escAttr(t('vault.syncStatsLine', { syncText: localSyncText, orig: localOrigCount, idx: localIdxCount }))}
               </div>
-              ${userItems.length === 0 && localIdxCount > 0 ? `<div style="font-size:11px;color:#1E3A8A;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;padding:6px 8px;line-height:1.4;">${isNative || fsaSupported ? `Galería local en 0 UF · Tu carpeta aún conserva <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (pulsa <strong>Restaurar desde carpeta</strong> para recuperarlas, o sube fotos nuevas y pulsa <strong>Sincronizar ahora</strong> para reemplazar el índice).` : `Galería local en 0 UF · Último archivo usado: <strong>${localIdxCount} UF</strong> en <code>indice_ad_idu.json</code> (toca <strong>Restaurar indice_ad_idu.json</strong> para elegirlo desde Drive, o sube fotos nuevas y pulsa <strong>Guardar</strong>).`}</div>` : ''}
+              ${userItems.length === 0 && localIdxCount > 0 ? `<div style="font-size:11px;color:#1E3A8A;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;padding:6px 8px;line-height:1.4;">${this.escAttr(isNative || fsaSupported ? t('vault.zeroUfNoticeFolder', { count: localIdxCount }) : t('vault.zeroUfNoticeMobile', { count: localIdxCount }))}</div>` : ''}
               ${localSt.lastError ? `<div style="font-size:11px;color:#B91C1C;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:5px 8px;">${this.escAttr(localSt.lastError)}</div>` : ''}
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${localActionButtons}
               </div>
               <button type="button" class="sub-fn-btn" id="vault-toggle-local-cloud-cfg">
-                <span class="jp-btn-ic">${this.ic('settings')}<span>Opciones de respaldo local y Puente UFI</span></span>
+                <span class="jp-btn-ic">${this.ic('settings')}<span>${this.escAttr(t('vault.localOptsTitle'))}</span></span>
                 <span style="color:var(--md-primary);font-weight:700;">${this.vaultLocalCloudCfgOpen ? '▴' : '▾'}</span>
               </button>
               ${this.vaultLocalCloudCfgOpen ? `
                 <div class="vault-cfg-box">
                   <label class="auth-check-row" style="padding:6px 8px;">
                     <input type="checkbox" id="chk-local-originals" ${localCfg.autoBackupOriginals !== false ? 'checked' : ''} />
-                    <span>Respaldar originales HD automáticamente en <code>/originales/</code></span>
+                    <span>${this.escAttr(t('vault.localAutoOrig'))}</span>
                   </label>
                   <label class="auth-check-row" style="padding:6px 8px;">
                     <input type="checkbox" id="chk-local-index" ${localCfg.autoSyncIndex !== false ? 'checked' : ''} />
-                    <span>Actualizar automáticamente <code>indice_ad_idu.json</code></span>
+                    <span>${this.escAttr(t('vault.localAutoIdx'))}</span>
                   </label>
                   <label class="auth-check-row" style="padding:6px 8px;">
                     <input type="checkbox" id="chk-local-ufi" ${localCfg.autoBridgeUfi !== false ? 'checked' : ''} />
-                    <span>Puente automático al nodo UFI (fichas livianas firmadas, <code>geoExact: null</code>)</span>
+                    <span>${this.escAttr(t('vault.localAutoUfi'))}</span>
                   </label>
-                  <button type="button" class="g1-pill-btn" id="btn-save-local-cloud-cfg" style="align-self:flex-end;">Guardar opciones</button>
+                  <button type="button" class="g1-pill-btn" id="btn-save-local-cloud-cfg" style="align-self:flex-end;">${this.escAttr(t('vault.saveOpts'))}</button>
                 </div>
               ` : ''}
 
               <button type="button" class="sub-fn-btn" id="vault-toggle-oauth-drive">
-                <span class="jp-btn-ic">${this.ic('cloud')}<span>Google Drive OAuth directo (opcional · países habilitados)</span></span>
+                <span class="jp-btn-ic">${this.ic('cloud')}<span>${this.escAttr(t('vault.gdriveOAuthToggle'))}</span></span>
                 <span style="color:var(--md-primary);font-weight:700;">${this.vaultOAuthDriveOpen ? '▴' : '▾'}</span>
               </button>
               ${this.vaultOAuthDriveOpen ? `
                 <div class="vault-cfg-box" style="background:#FFFFFF;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                    <span style="font-size:12px;font-weight:700;color:#1F2937;">Conector API Google Drive (<code>drive.file</code>)</span>
+                    <span style="font-size:12px;font-weight:700;color:#1F2937;">${this.escAttr(t('vault.gdriveApiTitle'))}</span>
                     ${statusBadge}
                   </div>
                   <div style="font-size:11px;color:#334155;">
-                    ${busy ? `<strong>${this.escAttr(driveSt.busyMessage || 'Sincronizando…')}</strong>` : `${lastSyncText} · ${origCount} original(es) · ${idxCount} UF en índice`}
+                    ${busy ? `<strong>${this.escAttr(driveSt.busyMessage || t('vault.syncing'))}</strong>` : this.escAttr(t('vault.syncStatsLine', { syncText: lastSyncText, orig: origCount, idx: idxCount }))}
                   </div>
                   ${driveSt.lastError ? `<div style="font-size:11px;color:#B91C1C;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:5px 8px;">${this.escAttr(driveSt.lastError)}</div>` : ''}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     ${!connected ? `
                       <button type="button" class="sub-fn-btn primary-md" id="vault-gdrive-connect-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
-                        <span class="jp-btn-ic">${this.ic('cloud', { size: 14 })}<span>Conectar Google Drive (/JoubiPick/)</span></span>
+                        <span class="jp-btn-ic">${this.ic('cloud', { size: 14 })}<span>${this.escAttr(t('vault.gdriveConnectBtn'))}</span></span>
                       </button>
                     ` : `
                       <button type="button" class="sub-fn-btn primary-md" id="vault-gdrive-sync-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
-                        <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>Sincronizar ahora</span></span>
+                        <span class="jp-btn-ic">${this.ic('sync', { size: 14 })}<span>${this.escAttr(t('vault.syncNow'))}</span></span>
                       </button>
                       <button type="button" class="sub-fn-btn tonal-md" id="vault-gdrive-restore-btn" style="flex:1;justify-content:center;" ${busy ? 'disabled' : ''}>
-                        <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Restaurar desde Drive</span></span>
+                        <span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>${this.escAttr(t('vault.gdriveRestoreBtn'))}</span></span>
                       </button>
-                      <button type="button" class="sub-fn-btn" id="vault-gdrive-disconnect-btn" style="width:auto;padding:8px 10px;" ${busy ? 'disabled' : ''}>Desconectar</button>
+                      <button type="button" class="sub-fn-btn" id="vault-gdrive-disconnect-btn" style="width:auto;padding:8px 10px;" ${busy ? 'disabled' : ''}>${this.escAttr(t('vault.gdriveDisconnectBtn'))}</button>
                     `}
                   </div>
                   <button type="button" class="sub-fn-btn" id="vault-toggle-gdrive-cfg">
-                    <span class="jp-btn-ic">${this.ic('settings')}<span>Configurar OAuth Client ID (países habilitados)</span></span>
+                    <span class="jp-btn-ic">${this.ic('settings')}<span>${this.escAttr(t('vault.gdriveCfgToggle'))}</span></span>
                     <span style="color:var(--md-primary);font-weight:700;">${this.vaultCloudOpen ? '▴' : '▾'}</span>
                   </button>
                   ${this.vaultCloudOpen ? `
@@ -1331,17 +1331,17 @@ export class ModalManager {
                       <input type="text" id="gdrive-client-id-input" class="search-input" value="${this.escAttr(clientIdVal)}" placeholder="1234567890-xxxx.apps.googleusercontent.com" style="font-size:11.5px;padding:7px 9px;" />
                       <label class="auth-check-row" style="padding:6px 8px;">
                         <input type="checkbox" id="chk-gdrive-originals" ${driveCfg.autoBackupOriginals !== false ? 'checked' : ''} />
-                        <span>Respaldar originales HD automáticamente en <code>/JoubiPick/originales/</code></span>
+                        <span>${this.escAttr(t('vault.gdriveAutoOrig'))}</span>
                       </label>
                       <label class="auth-check-row" style="padding:6px 8px;">
                         <input type="checkbox" id="chk-gdrive-index" ${driveCfg.autoSyncIndex !== false ? 'checked' : ''} />
-                        <span>Sincronizar índice incremental <code>indice_ad_idu.json</code></span>
+                        <span>${this.escAttr(t('vault.gdriveAutoIdx'))}</span>
                       </label>
                       <label class="auth-check-row" style="padding:6px 8px;">
                         <input type="checkbox" id="chk-gdrive-ufi" ${driveCfg.autoBridgeUfi !== false ? 'checked' : ''} />
-                        <span>Puente automático al nodo UFI (<code>geoExact: null</code>)</span>
+                        <span>${this.escAttr(t('vault.gdriveAutoUfi'))}</span>
                       </label>
-                      <button type="button" class="g1-pill-btn" id="btn-save-gdrive-cfg" style="align-self:flex-end;">Guardar configuración nube</button>
+                      <button type="button" class="g1-pill-btn" id="btn-save-gdrive-cfg" style="align-self:flex-end;">${this.escAttr(t('vault.saveCloudCfg'))}</button>
                     </div>
                   ` : ''}
                 </div>
@@ -1360,16 +1360,16 @@ export class ModalManager {
             const impSt = getTransferButtonState('import', actorId);
             const pendingStyle = 'background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;';
             return `
-              <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;${expSt.state === 'pending_auth' ? pendingStyle : ''}" title="${expSt.state === 'pending_auth' ? (expSt.remaining ? `Diferida (${expSt.remaining})` : 'Pendiente de autorización') : 'Exportar análisis AD'}">
-                <span class="jp-btn-ic">${this.ic(expSt.state === 'pending_auth' ? 'lock' : 'download', { size: 13 })}<span>${expSt.state === 'pending_auth' ? 'Por autorizar' : 'Exportar'}</span></span>
+              <button type="button" class="sub-fn-btn" id="vault-export-btn" style="flex:1;justify-content:center;${expSt.state === 'pending_auth' ? pendingStyle : ''}" title="${this.escAttr(expSt.state === 'pending_auth' ? (expSt.remaining ? t('vault.deferredTitle', { rem: expSt.remaining }) : t('vault.pendingAuthTitle')) : t('vault.exportAdTitle'))}">
+                <span class="jp-btn-ic">${this.ic(expSt.state === 'pending_auth' ? 'lock' : 'download', { size: 13 })}<span>${this.escAttr(expSt.state === 'pending_auth' ? t('vault.toAuthorize') : t('vault.export'))}</span></span>
               </button>
-              <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;${impSt.state === 'pending_auth' ? pendingStyle : ''}" title="${impSt.state === 'pending_auth' ? (impSt.remaining ? `Diferida (${impSt.remaining})` : 'Pendiente de autorización') : 'Importar análisis AD'}">
-                <span class="jp-btn-ic">${this.ic(impSt.state === 'pending_auth' ? 'lock' : 'upload', { size: 13 })}<span>${impSt.state === 'pending_auth' ? 'Por autorizar' : 'Importar'}</span></span>
+              <button type="button" class="sub-fn-btn" id="vault-import-btn" style="flex:1;justify-content:center;${impSt.state === 'pending_auth' ? pendingStyle : ''}" title="${this.escAttr(impSt.state === 'pending_auth' ? (impSt.remaining ? t('vault.deferredTitle', { rem: impSt.remaining }) : t('vault.pendingAuthTitle')) : t('vault.importAdTitle'))}">
+                <span class="jp-btn-ic">${this.ic(impSt.state === 'pending_auth' ? 'lock' : 'upload', { size: 13 })}<span>${this.escAttr(impSt.state === 'pending_auth' ? t('vault.toAuthorize') : t('vault.import'))}</span></span>
               </button>
               <input type="file" id="vault-import-file" accept=".json,application/json" style="display:none;" />
             `;
           })()}
-          <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="vault-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -1574,28 +1574,28 @@ export class ModalManager {
     let tabBodyHtml = '';
 
     if (activeTab === 'engine') {
-      let queueStateText = 'Todas tus UF tienen análisis o la cola está inactiva.';
+      let queueStateText = t('aihub.queueIdle');
       let queueBtnLabel = userSummary.pendingAiCount > 0 ? t('aihub.analyzePending', { count: userSummary.pendingAiCount }) : t('aihub.reviewQueue');
       if (!isAiReady) {
-        queueStateText = 'Activa tu clave gratuita de Google Gemini para clasificar automáticamente con hasta 180 etiquetas.';
-        queueBtnLabel = 'Ir a Autorizaciones completas';
+        queueStateText = t('aihub.queueNeedKey');
+        queueBtnLabel = t('aihub.queueGoAuth');
       } else if (aiSt.pausedReason === 'offline') {
-        queueStateText = `En pausa por falta de conexión · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueStateText = t('aihub.queueOffline', { done: aiSt.processed || 0, pending: aiSt.pending || 0 });
         queueBtnLabel = t('aihub.resume');
       } else if (aiSt.pausedReason === 'quota_wait') {
-        queueStateText = `En espera de cuota gratuita · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueStateText = t('aihub.queueQuota', { done: aiSt.processed || 0, pending: aiSt.pending || 0 });
         queueBtnLabel = t('aihub.resume');
       } else if (aiSt.pausedReason === 'user_paused' || aiSt.userPaused) {
-        queueStateText = `Cola en pausa manual · ${aiSt.pending || 0} pendientes`;
+        queueStateText = t('aihub.queueUserPaused', { pending: aiSt.pending || 0 });
         queueBtnLabel = t('aihub.resume');
       } else if (aiSt.running) {
-        queueStateText = `Analizando "${this.escAttr(aiSt.currentTitle || 'UF')}" · ${aiSt.processed || 0} listas · ${aiSt.pending || 0} pendientes`;
+        queueStateText = t('aihub.queueRunning', { title: aiSt.currentTitle || 'UF', done: aiSt.processed || 0, pending: aiSt.pending || 0 });
         queueBtnLabel = t('aihub.pause');
       } else if (userSummary.pendingAiCount > 0) {
-        queueStateText = `${userSummary.pendingAiCount} de ${userSummary.totalItems} UF propias solo tienen análisis local básico.`;
+        queueStateText = t('aihub.queuePendingLocal', { pending: userSummary.pendingAiCount, total: userSummary.totalItems });
         queueBtnLabel = t('aihub.analyzePending', { count: userSummary.pendingAiCount });
       } else if (userSummary.totalItems > 0) {
-        queueStateText = `Cobertura completa: ${userSummary.aiAnalyzedCount}/${userSummary.totalItems} UF analizadas con Visión IA.`;
+        queueStateText = t('aihub.queueComplete', { done: userSummary.aiAnalyzedCount, total: userSummary.totalItems });
       }
 
       tabBodyHtml = `
@@ -1610,7 +1610,7 @@ export class ModalManager {
           <details class="jp-tech-details" style="margin-top:4px;">
             <summary>${this.escAttr(t('aihub.techSummary'))}</summary>
             <div class="jp-tech-details-body">
-              <div>Modelo activo: <strong>${this.escAttr(aiCfg.model || 'gemini-2.5-flash')}</strong> (cuota gratuita directa desde tu cuenta de Google AI Studio; solo se envía una copia reducida).</div>
+              <div>${this.escAttr(t('aihub.activeModel', { model: aiCfg.model || 'gemini-2.5-flash' }))}</div>
             </div>
           </details>
           <div class="auth-ai-steps" style="margin-top:4px;">
@@ -1624,7 +1624,7 @@ export class ModalManager {
             </button>
             <div class="auth-key-row">
               <input id="aihub-key-input" type="password" class="auth-key-input" placeholder="${this.escAttr(t('aihub.keyPh'))}" value="${this.escAttr(keyTrimmed)}" autocomplete="off" />
-              <button type="button" id="aihub-key-eye" class="auth-key-toggle" title="Mostrar u ocultar clave">${this.ic('eye')}</button>
+              <button type="button" id="aihub-key-eye" class="auth-key-toggle" title="${this.escAttr(t('aihub.toggleKeyTitle'))}">${this.ic('eye')}</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
               <button type="button" id="aihub-key-save" class="sub-fn-btn primary-md" style="flex:1;justify-content:center;">${this.escAttr(t('aihub.saveEnableBtn'))}</button>
@@ -1642,10 +1642,10 @@ export class ModalManager {
             <div class="aihub-progress-fill" style="width:${userSummary.coveragePct}%;"></div>
           </div>
           <div style="font-size:0.71rem;color:var(--md-text-secondary);line-height:1.4;">
-            ${queueStateText}${aiSt.lastError ? ` · Error: ${this.escAttr(aiSt.lastError)}` : ''}
+            ${this.escAttr(queueStateText)}${aiSt.lastError ? this.escAttr(t('aihub.errorSuffix', { err: aiSt.lastError })) : ''}
           </div>
           <button type="button" id="aihub-queue-action-btn" class="sub-fn-btn tonal-md" style="justify-content:center;">
-            <span class="jp-btn-ic">${this.ic(aiSt.running ? 'pause' : 'play', { size: 13 })}<span>${queueBtnLabel}</span></span>
+            <span class="jp-btn-ic">${this.ic(aiSt.running ? 'pause' : 'play', { size: 13 })}<span>${this.escAttr(queueBtnLabel)}</span></span>
           </button>
         </div>
       `;
@@ -1657,24 +1657,24 @@ export class ModalManager {
 
       tabBodyHtml = `
         <div class="tag-cloud" style="gap:5px;">
-          <button type="button" class="pick-chip ${adFilter === 'all' ? 'active' : ''}" data-aihub-filter="all">Todas (${userSummary.totalItems})</button>
-          <button type="button" class="pick-chip ${adFilter === 'ai' ? 'active' : ''}" data-aihub-filter="ai">Con IA (${userSummary.aiAnalyzedCount})</button>
-          <button type="button" class="pick-chip ${adFilter === 'pending' ? 'active' : ''}" data-aihub-filter="pending">Pendientes (${userSummary.pendingAiCount})</button>
+          <button type="button" class="pick-chip ${adFilter === 'all' ? 'active' : ''}" data-aihub-filter="all">${this.escAttr(t('aihub.filterAll', { count: userSummary.totalItems }))}</button>
+          <button type="button" class="pick-chip ${adFilter === 'ai' ? 'active' : ''}" data-aihub-filter="ai">${this.escAttr(t('aihub.filterAi', { count: userSummary.aiAnalyzedCount }))}</button>
+          <button type="button" class="pick-chip ${adFilter === 'pending' ? 'active' : ''}" data-aihub-filter="pending">${this.escAttr(t('aihub.filterPending', { count: userSummary.pendingAiCount }))}</button>
           ${showAuditChips ? `
-            <button type="button" class="pick-chip ${adFilter === 'low' ? 'active' : ''}" data-aihub-filter="low">Pocas etiquetas (${userSummary.lowCoverageIds.length})</button>
-            <button type="button" class="pick-chip ${adFilter === 'opond' ? 'active' : ''}" data-aihub-filter="opond">Bloqueadas (${userSummary.opondAlertIds.length})</button>
+            <button type="button" class="pick-chip ${adFilter === 'low' ? 'active' : ''}" data-aihub-filter="low">${this.escAttr(t('aihub.filterLow', { count: userSummary.lowCoverageIds.length }))}</button>
+            <button type="button" class="pick-chip ${adFilter === 'opond' ? 'active' : ''}" data-aihub-filter="opond">${this.escAttr(t('aihub.filterOpond', { count: userSummary.opondAlertIds.length }))}</button>
           ` : ''}
         </div>
 
         <div class="vault-list aihub-ad-list" id="aihub-ad-list">
           ${userItems.length === 0 ? `
             <div style="font-size:0.75rem;color:var(--md-text-secondary);padding:12px;text-align:center;background:#F8F9FA;border-radius:12px;">
-              Aún no tienes UF propias en <strong>Galeria JoubiPick</strong>.<br/>
-              <button type="button" class="vault-mini-btn" id="aihub-open-vault-btn" style="margin-top:8px;">Ir a Carpeta Galeria JoubiPick y Cámara</button>
+              ${this.escAttr(t('aihub.emptyGallery'))}<br/>
+              <button type="button" class="vault-mini-btn" id="aihub-open-vault-btn" style="margin-top:8px;">${this.escAttr(t('aihub.goVaultBtn'))}</button>
             </div>
           ` : filteredItems.length === 0 ? `
             <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:12px;text-align:center;background:#F8F9FA;border-radius:12px;">
-              No hay UF que coincidan con este filtro.
+              ${this.escAttr(t('aihub.emptyFilter'))}
             </div>
           ` : filteredItems.map((it) => {
             const totalTerms = Math.max((it.tags || []).length, Number(it.atomicTagsCount || 0));
@@ -1689,17 +1689,17 @@ export class ModalManager {
                   <div class="vault-item-title">${this.escAttr(it.title || it.id)}</div>
                   <div class="vault-item-sub">IDU: ${this.escAttr(it.id)} · Ω ${Number(it.omega ?? 0).toFixed(2)} · VF $${Number(it.vfUsd ?? 0).toFixed(2)}</div>
                   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;">
-                    <span class="aihub-badge ${hasAi ? 'is-ai' : 'is-local'}">${hasAi ? 'Gemini IA' : 'Local'}</span>
+                    <span class="aihub-badge ${hasAi ? 'is-ai' : 'is-local'}">${this.escAttr(hasAi ? t('aihub.badgeGemini') : t('aihub.badgeLocal'))}</span>
                     ${colInfo ? `<button type="button" class="col-pill ${colInfo.kind === 'CC' ? 'is-cc' : 'is-cp'}" data-aihub-open-col="${this.escAttr(colInfo.id)}" style="border:none;cursor:pointer;">${colInfo.kind}</button>` : ''}
                     ${hasOpond ? '<span class="aihub-badge is-opond">OPOND</span>' : ''}
-                    <span style="font-size:0.66rem;color:var(--md-text-secondary);">${totalTerms}/180 términos</span>
+                    <span style="font-size:0.66rem;color:var(--md-text-secondary);">${this.escAttr(t('aihub.termsCount', { count: totalTerms }))}</span>
                   </div>
                 </div>
                 <div class="vault-item-btns">
-                  <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">Ver ficha</button>
-                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">Más datos</button>` : ''}
-                  ${!hasAi ? `<button type="button" class="vault-mini-btn" data-aihub-run-ai="${it.id}">Analizar IA</button>` : ''}
-                  <button type="button" class="vault-mini-btn secondary" data-aihub-del="${this.escAttr(it.id)}" title="Eliminar foto" style="color:#B3261E;border-color:#F2B8B5;background:#FEF2F2;">Eliminar</button>
+                  <button type="button" class="vault-mini-btn" data-aihub-6d="${it.id}">${this.escAttr(t('aihub.viewCard'))}</button>
+                  ${this.adAccessPoints.vault ? `<button type="button" class="vault-mini-btn secondary" data-aihub-ad="${it.id}">${this.escAttr(t('aihub.moreData'))}</button>` : ''}
+                  ${!hasAi ? `<button type="button" class="vault-mini-btn" data-aihub-run-ai="${it.id}">${this.escAttr(t('aihub.analyzeAi'))}</button>` : ''}
+                  <button type="button" class="vault-mini-btn secondary" data-aihub-del="${this.escAttr(it.id)}" title="${this.escAttr(t('aihub.deletePhotoTitle'))}" style="color:#B3261E;border-color:#F2B8B5;background:#FEF2F2;">${this.escAttr(t('aihub.delete'))}</button>
                 </div>
               </div>
             `;
@@ -1714,51 +1714,51 @@ export class ModalManager {
       tabBodyHtml = `
         <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <span class="jp-section-title">Nube de palabras</span>
+            <span class="jp-section-title">${this.escAttr(t('aihub.tagCloudTitle'))}</span>
             <div style="display:flex;gap:4px;">
-              <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">Mis fotos (${userItems.length})</button>
-              <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">Todas (${allItems.length})</button>
+              <button type="button" class="pick-chip ${effectiveScope === 'user' ? 'active' : ''}" data-aihub-scope="user">${this.escAttr(t('aihub.scopeMine', { count: userItems.length }))}</button>
+              <button type="button" class="pick-chip ${effectiveScope === 'ufi' ? 'active' : ''}" data-aihub-scope="ufi">${this.escAttr(t('aihub.scopeAll', { count: allItems.length }))}</button>
             </div>
           </div>
           <div style="font-size:0.69rem;color:var(--md-text-secondary);">
-            ${scopeSummary.uniqueTagCount} palabras únicas en ${scopeItemsCount} fotos. Toca una para filtrar:
+            ${this.escAttr(t('aihub.uniqueWordsHint', { words: scopeSummary.uniqueTagCount, count: scopeItemsCount }))}
           </div>
           <div class="jp-tags-wrap" style="max-height:145px;overflow-y:auto;">
             ${scopeSummary.topTags.length === 0
-              ? '<span style="font-size:0.71rem;color:var(--md-text-secondary);">Sin etiquetas disponibles todavía.</span>'
-              : scopeSummary.topTags.map((t) => `<button type="button" class="aihub-tag-chip" data-aihub-tag="${this.escAttr(t.term)}">${this.escAttr(t.term)} <small>${t.count}</small></button>`).join('')}
+              ? `<span style="font-size:0.71rem;color:var(--md-text-secondary);">${this.escAttr(t('aihub.noTagsYet'))}</span>`
+              : scopeSummary.topTags.map((tag) => `<button type="button" class="aihub-tag-chip" data-aihub-tag="${this.escAttr(tag.term)}">${this.escAttr(tag.term)} <small>${tag.count}</small></button>`).join('')}
           </div>
         </div>
 
         <div class="jp-section">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span class="jp-section-title">Auditoría taxonómica</span>
-            <span class="aihub-badge ${hasAuditAccess ? 'is-ai' : 'is-local'}">${hasAuditAccess ? `${this.userProfile} activo` : 'PE / PP'}</span>
+            <span class="jp-section-title">${this.escAttr(t('aihub.auditTitle'))}</span>
+            <span class="aihub-badge ${hasAuditAccess ? 'is-ai' : 'is-local'}">${this.escAttr(hasAuditAccess ? t('aihub.profileActive', { profile: this.userProfile }) : 'PE / PP')}</span>
           </div>
           ${hasAuditAccess ? `
             <div class="aihub-stat-grid">
               <div class="aihub-stat-card">
                 <div class="aihub-stat-val">${userSummary.avgTagsPerItem}</div>
-                <div class="aihub-stat-lbl">Promedio / UF</div>
+                <div class="aihub-stat-lbl">${this.escAttr(t('aihub.avgPerUf'))}</div>
               </div>
               <button type="button" class="aihub-stat-card is-clickable" id="aihub-audit-low">
                 <div class="aihub-stat-val">${userSummary.lowCoverageIds.length}</div>
-                <div class="aihub-stat-lbl">Cobertura &lt;15</div>
+                <div class="aihub-stat-lbl">${this.escAttr(t('aihub.lowCovLbl'))}</div>
               </button>
               <button type="button" class="aihub-stat-card is-clickable" id="aihub-audit-opond">
                 <div class="aihub-stat-val">${userSummary.opondAlertIds.length}</div>
-                <div class="aihub-stat-lbl">Alertas OPOND</div>
+                <div class="aihub-stat-lbl">${this.escAttr(t('aihub.opondAlertsLbl'))}</div>
               </button>
             </div>
             <div style="font-size:0.68rem;color:var(--md-text-secondary);">
-              Toca «Cobertura &lt;15» o «Alertas OPOND» para abrir esas UF en el Listado AD.
+              ${this.escAttr(t('aihub.auditHint'))}
             </div>
           ` : `
             <div style="font-size:0.7rem;color:var(--md-text-secondary);line-height:1.4;">
-              La auditoría de densidad (&lt;15 etiquetas) y alertas ${renderDimIcon('opond', { size: 12 })} OPOND se desbloquea en perfiles <strong>PE</strong> y <strong>PP</strong>.
+              ${renderDimIcon('opond', { size: 12 })} ${this.escAttr(t('aihub.auditLockedMsg'))}
             </div>
             <button type="button" class="sub-fn-btn tonal-md" id="aihub-upgrade-pe" style="justify-content:center;">
-              <span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>Verificar perfil PE / PP</span></span>
+              <span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>${this.escAttr(t('aihub.verifyPePp'))}</span></span>
             </button>
           `}
         </div>
@@ -1769,34 +1769,34 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('ai')}<span>Asistente IA · Etiquetas</span></span></div>
-        <div class="auth-title">Asistente IA de fotos</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('ai')}<span>${this.escAttr(t('aihub.badge'))}</span></span></div>
+        <div class="auth-title">${this.escAttr(t('aihub.title'))}</div>
         <div style="font-size:0.73rem;color:var(--md-text-secondary);">
-          ${userSummary.totalItems} fotos · ${userSummary.aiAnalyzedCount} analizadas con IA · ${userSummary.uniqueTagCount} palabras
+          ${this.escAttr(t('aihub.summary', { total: userSummary.totalItems, analyzed: userSummary.aiAnalyzedCount, words: userSummary.uniqueTagCount }))}
         </div>
         ${placeholderItems.length > 0 ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.70rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:10px;padding:6px 9px;">
-            <span><strong>${placeholderItems.length}</strong> archivo(s) sin imagen real (.HEIC / ilegibles) ocultos del mosaico.</span>
-            <button type="button" class="vault-mini-btn" id="aihub-purge-placeholders" style="flex-shrink:0;">Limpiar</button>
+            <span>${this.escAttr(t('aihub.placeholderWarn', { count: placeholderItems.length }))}</span>
+            <button type="button" class="vault-mini-btn" id="aihub-purge-placeholders" style="flex-shrink:0;">${this.escAttr(t('aihub.clean'))}</button>
           </div>
         ` : ''}
         ${blockedInfo.removable.length > 0 ? `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.70rem;background:#FEF2F2;color:#7F1D1D;border:1px solid #F2B8B5;border-radius:10px;padding:6px 9px;">
-            <span><strong>${blockedInfo.removable.length}</strong> foto(s) bloqueada(s) por seguridad o privacidad en tu galería.</span>
-            <button type="button" class="vault-mini-btn" id="aihub-clean-blocked" style="flex-shrink:0;background:#B3261E;border-color:#B3261E;color:#FFFFFF;">Limpiar bloqueadas</button>
+            <span>${this.escAttr(t('aihub.blockedWarn', { count: blockedInfo.removable.length }))}</span>
+            <button type="button" class="vault-mini-btn" id="aihub-clean-blocked" style="flex-shrink:0;background:#B3261E;border-color:#B3261E;color:#FFFFFF;">${this.escAttr(t('aihub.cleanBlocked'))}</button>
           </div>
         ` : ''}
 
-        <div class="aihub-tabs" role="tablist" aria-label="Secciones de Asistente IA">
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">Activar IA</button>
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'ad' ? 'is-active' : ''}" data-aihub-tab="ad" aria-selected="${activeTab === 'ad'}">Mis fotos (${userSummary.totalItems})</button>
-          <button type="button" role="tab" class="aihub-tab ${activeTab === 'cjt' ? 'is-active' : ''}" data-aihub-tab="cjt" aria-selected="${activeTab === 'cjt'}">Etiquetas</button>
+        <div class="aihub-tabs" role="tablist" aria-label="${this.escAttr(t('aihub.tabsAria'))}">
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'engine' ? 'is-active' : ''}" data-aihub-tab="engine" aria-selected="${activeTab === 'engine'}">${this.escAttr(t('aihub.tabEngine'))}</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'ad' ? 'is-active' : ''}" data-aihub-tab="ad" aria-selected="${activeTab === 'ad'}">${this.escAttr(t('aihub.tabAd', { count: userSummary.totalItems }))}</button>
+          <button type="button" role="tab" class="aihub-tab ${activeTab === 'cjt' ? 'is-active' : ''}" data-aihub-tab="cjt" aria-selected="${activeTab === 'cjt'}">${this.escAttr(t('aihub.tabTags'))}</button>
         </div>
 
         ${tabBodyHtml}
 
         <div style="display:flex;justify-content:flex-end;margin-top:4px;">
-          <button type="button" class="sub-fn-btn" id="aihub-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="aihub-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -1835,34 +1835,34 @@ export class ModalManager {
         const clip = await navigator.clipboard?.readText?.();
         const cleaned = String(clip || '').trim();
         if (!cleaned) {
-          this.onShowToast?.('Portapapeles vacío. Copia primero tu clave en Google AI Studio.');
+          this.onShowToast?.(t('aihub.toastClipEmpty'));
           keyInputEl?.focus();
           return;
         }
         if (keyInputEl) keyInputEl.value = cleaned;
         this.applyVisualGuideCue();
-        this.onShowToast?.(cleaned.startsWith('AIza') ? 'Clave pegada. Pulsa «Guardar y activar IA».' : 'Texto pegado. Verifica que empiece por AIza.');
+        this.onShowToast?.(cleaned.startsWith('AIza') ? t('aihub.toastKeyPasted') : t('aihub.toastTextPastedCheck'));
       } catch {
         keyInputEl?.focus();
-        this.onShowToast?.('Mantén presionado el campo de clave y toca «Pegar».');
+        this.onShowToast?.(t('aihub.toastManualPaste'));
       }
     });
     document.getElementById('aihub-key-save')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const val = String(keyInputEl?.value || '').trim();
       if (val.length < 10) {
-        this.onShowToast?.('Ingresa una clave API válida de Google Gemini (AIza...).');
+        this.onShowToast?.(t('aihub.toastInvalidKey'));
         keyInputEl?.focus();
         return;
       }
       this.onSaveAiConfig?.({ enabled: true, approvedOnce: true, apiKey: val });
-      this.onShowToast?.('Visión IA (Gemini) activada');
+      this.onShowToast?.(t('aihub.toastAiEnabled'));
       this.render();
     });
     document.getElementById('aihub-key-disable')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onSaveAiConfig?.({ enabled: false });
-      this.onShowToast?.('Visión IA pausada');
+      this.onShowToast?.(t('aihub.toastAiPaused'));
       this.render();
     });
     document.getElementById('aihub-queue-action-btn')?.addEventListener('click', (e) => {
@@ -1952,7 +1952,7 @@ export class ModalManager {
     });
     document.getElementById('aihub-upgrade-pe')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade('PE', 'Auditoría taxonómica avanzada (Joubi AI)');
+      this.openProfileUpgrade('PE', t('aihub.upgradeReason'));
     });
 
     document.getElementById('aihub-close-btn')?.addEventListener('click', (e) => {
@@ -1964,40 +1964,40 @@ export class ModalManager {
   renderAuthOverlay() {
     const consent = this.state.consent || {};
     const vaultMode = this.state.vaultInfo?.mode === 'capacitor-android'
-      ? 'Carpeta nativa Android (/Documents/Galeria JoubiPick)'
-      : 'Bóveda offline persistente del dispositivo + respaldo servidor';
+      ? t('auth.vaultNative')
+      : t('auth.vaultWeb');
 
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="auth-card">
-        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>Permisos y privacidad</span></span></div>
-        <div class="auth-title">Activa tu galería en 1 paso</div>
+        <div class="auth-badge"><span class="jp-btn-ic">${this.ic('folder')}<span>${this.escAttr(t('auth.badge'))}</span></span></div>
+        <div class="auth-title">${this.escAttr(t('auth.title'))}</div>
         <div class="auth-lead">
-          Autoriza estos permisos para guardar tus fotos en tu equipo, organizarlas automáticamente y usar JoubiPick incluso sin internet.
+          ${this.escAttr(t('auth.lead'))}
         </div>
 
         <div class="auth-checks">
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-vault" ${consent.localVault !== false ? 'checked' : ''} />
-            <span><strong>Guardar mis fotos en este equipo:</strong> crea tu galería privada sin pasos extra.</span>
+            <span><strong>${this.escAttr(t('auth.chkVaultTitle'))}</strong> ${this.escAttr(t('auth.chkVaultBody'))}</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-cloud" ${consent.cloudBackupSync !== false ? 'checked' : ''} />
-            <span><strong>Copia de respaldo para compartir:</strong> mantiene tus fotos y fichas disponibles sin señal.</span>
+            <span><strong>${this.escAttr(t('auth.chkCloudTitle'))}</strong> ${this.escAttr(t('auth.chkCloudBody'))}</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-geo" ${consent.locationGeo !== false ? 'checked' : ''} />
-            <span><strong>Ubicación aproximada en el mapa:</strong> solo muestra zona o ciudad, nunca tu dirección exacta.</span>
+            <span><strong>${this.escAttr(t('auth.chkGeoTitle'))}</strong> ${this.escAttr(t('auth.chkGeoBody'))}</span>
           </label>
           <label class="auth-check-row">
             <input type="checkbox" id="chk-auth-legal" ${consent.adultLegalConsentConfirmed !== false ? 'checked' : ''} />
-            <span><strong>Soy mayor de edad y dueño de mis fotos:</strong> confirmo mis derechos y autorizo a mostrarlas y ofrecer licencias en JoubiPick.</span>
+            <span><strong>${this.escAttr(t('auth.chkLegalTitle'))}</strong> ${this.escAttr(t('auth.chkLegalBody'))}</span>
           </label>
           <div class="auth-ai-guide">
             <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
               <input type="checkbox" id="chk-auth-ai" ${(this.state.aiConfig?.enabled || !this.state.aiConfig?.approvedOnce) ? 'checked' : ''} />
-              <span><strong>(Opcional) Activar IA gratuita de Google:</strong> describe tus fotos automáticamente sin enviar tus originales HD a JoubiPick.</span>
+              <span><strong>${this.escAttr(t('auth.chkAiTitle'))}</strong> ${this.escAttr(t('auth.chkAiBody'))}</span>
             </label>
             <div class="auth-ai-steps">
               <a
@@ -2007,14 +2007,14 @@ export class ModalManager {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <span>1. Obtener mi clave gratis en Google</span>
+                <span>${this.escAttr(t('auth.step1GetKey'))}</span>
                 <span>↗</span>
               </a>
               <div class="auth-step-hint">
-                Inicia sesión con tu Gmail, toca <strong>«Create API key»</strong> y luego <strong>«Copy»</strong>.
+                ${this.escAttr(t('auth.step1Hint'))}
               </div>
               <button type="button" id="btn-auth-paste-key" class="auth-step-btn auth-step-btn-paste">
-                <span>2. Pegar clave copiada automáticamente</span>
+                <span>${this.escAttr(t('auth.step2PasteKey'))}</span>
                 <span>${this.ic('clipboard')}</span>
               </button>
               <div class="auth-key-row">
@@ -2022,53 +2022,53 @@ export class ModalManager {
                   id="inp-auth-ai-key"
                   type="password"
                   class="auth-key-input"
-                  placeholder="Aquí aparecerá tu clave (AIza...)"
+                  placeholder="${this.escAttr(t('auth.keyPh'))}"
                   value="${this.escAttr(this.state.aiConfig?.apiKey || '')}"
                   autocomplete="off"
                 />
-                <button type="button" id="btn-auth-toggle-key" class="auth-key-toggle" title="Mostrar u ocultar clave">${this.ic('eye')}</button>
+                <button type="button" id="btn-auth-toggle-key" class="auth-key-toggle" title="${this.escAttr(t('aihub.toggleKeyTitle'))}">${this.ic('eye')}</button>
               </div>
               <div id="auth-ai-key-status" class="auth-key-status ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza') ? 'is-ready' : 'is-missing'}">
-                ${(this.state.aiConfig?.apiKey || '').trim().startsWith('AIza')
-                  ? '✓ Clave detectada y lista. Toca «3. Aprobar y activar» abajo.'
-                  : 'Pendiente: sigue los pasos 1 y 2 para activar Visión IA.'}
+                ${this.escAttr((this.state.aiConfig?.apiKey || '').trim().startsWith('AIza')
+                  ? t('auth.keyReady')
+                  : t('auth.keyPending'))}
               </div>
             </div>
           </div>
         </div>
 
         <button type="button" class="sub-fn-btn" id="btn-auth-toggle-details">
-          <span>${this.authDetailsOpen ? 'Ocultar detalle legal y técnico' : 'Ver detalle legal y técnico (RGPD, IDU, CP/CC)'}</span>
+          <span>${this.escAttr(this.authDetailsOpen ? t('auth.hideDetails') : t('auth.showDetails'))}</span>
           <span style="color:var(--md-primary);font-weight:700;">${this.authDetailsOpen ? '▴' : '▾'}</span>
         </button>
 
         ${this.authDetailsOpen ? `
           <div class="auth-legal-panel">
             <div class="auth-legal-item">
-              <strong>Mandato y alcance técnico:</strong> Al aprobar, las miniaturas y sus <strong>IDU</strong> integran la <strong>Galería Fotográfica Universal (GFU)</strong> en modo local (${vaultMode}). Autorizas a operadores verificados (PP) a incluir tus UF vírgenes en colecciones estratégicas (CP/CC) bajo piso protegido por singularidad (20%–80%) y reparto proporcional. Ubicación relativa GPS/EXIF siempre con <code>geoExact: null</code> (${this.state.geoStatus?.status === 'insecure_http' ? 'GPS en vivo requiere HTTPS/APK' : 'privacidad macro activa'}).
+              ${this.escAttr(t('auth.legalIntro', { mode: vaultMode, geoNote: this.state.geoStatus?.status === 'insecure_http' ? t('auth.geoNoteInsecure') : t('auth.geoNoteActive') }))}
             </div>
             <div class="auth-legal-item">
-              <strong>1. Protección de Datos y Privacidad por Diseño:</strong> Alineado con el <strong>RGPD / GDPR</strong> (Reglamento UE 2016/679, Arts. 6, 7, 17, 20 y 25), el <strong>Convenio 108+</strong> del Consejo de Europa, directrices <strong>OCDE</strong> y <strong>CCPA/CPRA</strong>. Tu consentimiento es granular y revocable; puedes exportar tus datos o solicitar anonimización (<code>retirado_anonimizado</code>), y tu ubicación exacta residencial permanece aislada (<code>geoExact: null</code>).
+              ${this.escAttr(t('auth.legal1'))}
             </div>
             <div class="auth-legal-item">
-              <strong>2. Propiedad Intelectual y Autoría:</strong> Regido por el <strong>Convenio de Berna</strong> y el <strong>Tratado de la OMPI sobre Derecho de Autor (WCT)</strong>. Tú conservas la titularidad original de cada fotografía; cada imagen recibe un identificador único <strong>IDU</strong> trazable para proteger autoría y licenciamiento.
+              ${this.escAttr(t('auth.legal2'))}
             </div>
             <div class="auth-legal-item">
-              <strong>3. Tolerancia Cero y Preservación Probatoria (&amp;):</strong> Conforme al <strong>Protocolo Facultativo de la Convención sobre los Derechos del Niño (ONU)</strong> y el <strong>Convenio de Budapest sobre Ciberdelincuencia</strong>, cualquier contenido ilícito grave se bloquea de inmediato en <code>cuarentena_judicial</code> con registro inmutable de auditoría.
+              ${this.escAttr(t('auth.legal3'))}
             </div>
             <div class="auth-legal-item">
-              <strong>4. Nota técnica dispositivo / nube:</strong> En navegador móvil (PWA), Android protege el almacenamiento externo y guarda la bóveda dentro de la app con respaldo exportable y servidor local; la creación automática de la carpeta física visible (como WhatsApp/Instagram en <code>/Pictures/Galeria JoubiPick</code>) se activa al instalar el APK nativo Android (Capacitor) y la carpeta en Google Drive (<code>drive.file</code>) en entorno HTTPS.
+              ${this.escAttr(t('auth.legal4'))}
             </div>
           </div>
         ` : ''}
 
         <div class="auth-actions">
           <button type="button" class="sub-fn-btn primary-md" id="btn-auth-approve">
-            ✓ Aprobar y activar mi galería
+            ${this.escAttr(t('auth.approveBtn'))}
           </button>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>Cargar mis fotos ahora</span></span></button>
-            <button type="button" class="sub-fn-btn" id="btn-auth-later" style="width:auto;">Cerrar</button>
+            <button type="button" class="sub-fn-btn tonal-md" id="btn-auth-upload" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('camera')}<span>${this.escAttr(t('auth.uploadNowBtn'))}</span></span></button>
+            <button type="button" class="sub-fn-btn" id="btn-auth-later" style="width:auto;">${this.escAttr(t('vault.close'))}</button>
           </div>
         </div>
       </div>
@@ -2086,11 +2086,11 @@ export class ModalManager {
       const valid = val.startsWith('AIza') && val.length >= 20;
       keyStatus.className = `auth-key-status ${valid ? 'is-ready' : 'is-missing'}`;
       if (valid) {
-        keyStatus.textContent = '✓ Clave detectada y lista. Toca «3. Aprobar y activar» abajo.';
+        keyStatus.textContent = t('auth.keyReady');
       } else if (val.length > 0) {
-        keyStatus.textContent = 'Revisa tu clave: debe comenzar por AIza...';
+        keyStatus.textContent = t('auth.keyCheckPrefix');
       } else {
-        keyStatus.textContent = 'Pendiente: sigue los pasos 1 y 2 para activar Visión IA.';
+        keyStatus.textContent = t('auth.keyPending');
       }
     };
 
@@ -2110,7 +2110,7 @@ export class ModalManager {
         const clip = await navigator.clipboard?.readText?.();
         const cleaned = String(clip || '').trim();
         if (!cleaned) {
-          this.onShowToast?.('El portapapeles está vacío. Copia primero tu clave en Google y vuelve aquí.');
+          this.onShowToast?.(t('auth.toastClipEmpty'));
           keyInput?.focus();
           return;
         }
@@ -2120,10 +2120,10 @@ export class ModalManager {
           const chkAi = document.getElementById('chk-auth-ai');
           if (chkAi) chkAi.checked = true;
         }
-        this.onShowToast?.(cleaned.startsWith('AIza') ? '✓ Clave pegada correctamente' : 'Texto pegado. Verifica que empiece por AIza...');
+        this.onShowToast?.(cleaned.startsWith('AIza') ? t('auth.toastKeyPasted') : t('auth.toastCheckPrefix'));
       } catch {
         keyInput?.focus();
-        this.onShowToast?.('Mantén presionado el recuadro de abajo y toca «Pegar».');
+        this.onShowToast?.(t('auth.toastManualPaste'));
       }
     });
 
@@ -2141,7 +2141,7 @@ export class ModalManager {
       const aiEnabled = Boolean(document.getElementById('chk-auth-ai')?.checked);
       const aiApiKey = String(document.getElementById('inp-auth-ai-key')?.value || '').trim();
       if (!localVault || !adultLegalConsentConfirmed) {
-        this.onShowToast?.('Marca la bóveda Galeria JoubiPick y el consentimiento legal para continuar');
+        this.onShowToast?.(t('auth.toastRequireConsent'));
         return;
       }
       await this.onApproveConsent?.({
@@ -2264,10 +2264,10 @@ export class ModalManager {
         ${needsPublicDomain ? `
           <div class="share-lan-notice">
             <div class="share-lan-text">
-              <strong>Modo prueba LAN:</strong> WhatsApp recorta enlaces <code>http://IP:puerto</code> (solo marca la IP en verde). Para enlace directo de un toque, usa un dominio o túnel <strong>HTTPS</strong>.
+              ${this.escAttr(t('share.lanNotice'))}
             </div>
             <div class="share-domain-row">
-              <input type="url" class="share-domain-input" id="share-domain-input" placeholder="https://tu-dominio-o-tunel.com" value="${this.escAttr(savedDomain)}" />
+              <input type="url" class="share-domain-input" id="share-domain-input" placeholder="${this.escAttr(t('share.domainPh'))}" value="${this.escAttr(savedDomain)}" />
               <button type="button" class="g1-pill-btn" id="share-domain-save">${this.escAttr(t('share.apply'))}</button>
             </div>
           </div>
@@ -2321,7 +2321,7 @@ export class ModalManager {
     document.getElementById('share-copy-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
       await this.copyText(currentUrl);
-      this.onShowToast?.('Enlace copiado al portapapeles');
+      this.onShowToast?.(t('share.copyOk'));
     });
 
     document.getElementById('share-intro-slides-btn')?.addEventListener('click', (e) => {
@@ -2331,14 +2331,14 @@ export class ModalManager {
 
     document.getElementById('share-story-card-btn')?.addEventListener('click', async (e) => {
       e.stopPropagation();
-      this.onShowToast?.('Generando tarjeta 9:16 para Historia / Estado…');
+      this.onShowToast?.(t('share.storyGenerating'));
       await downloadShareStoryCardPng({
         kind: p.storyKind || (p.kind === 'event' ? 'Concurso' : 'JOUBIPICK'),
         title: p.storyTitle || p.title || 'JoubiPick · UFI',
-        subtitle: p.storySubtitle || p.subtitle || 'Observatorio Fotográfico Global Descentralizado',
+        subtitle: p.storySubtitle || p.subtitle || t('share.defaultStorySub'),
         url: currentUrl
       });
-      this.onShowToast?.('Tarjeta 9:16 guardada lista para Instagram o Estado de WhatsApp');
+      this.onShowToast?.(t('share.storySaved'));
     });
 
     document.getElementById('share-domain-input')?.addEventListener('click', (e) => {
@@ -2358,33 +2358,33 @@ export class ModalManager {
         const cleanPath = parsed.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '');
         const normalized = `${parsed.origin}${cleanPath}`;
         localStorage.setItem('joubipick_public_share_url', normalized);
-        this.onShowToast?.(`Enlace público actualizado: ${normalized}`);
+        this.onShowToast?.(t('share.domainUpdated', { url: normalized }));
         this.render();
       } catch {
-        this.onShowToast?.('Ingresa un dominio HTTPS válido (ej. https://app.joubipick.com)');
+        this.onShowToast?.(t('share.domainInvalid'));
       }
     });
 
     document.getElementById('share-domain-clear')?.addEventListener('click', (e) => {
       e.stopPropagation();
       localStorage.removeItem('joubipick_public_share_url');
-      this.onShowToast?.('Restaurado enlace local del servidor');
+      this.onShowToast?.(t('share.domainRestored'));
       this.render();
     });
 
     stack.querySelectorAll('.share-app-btn').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const t = targets.find((x) => x.id === btn.dataset.shareId);
-        if (!t) return;
-        if (t.instagram) {
+        const tg = targets.find((x) => x.id === btn.dataset.shareId);
+        if (!tg) return;
+        if (tg.instagram) {
           await this.copyText(fullText);
-          this.onShowToast?.('Enlace copiado: pégalo en tu historia, bio o mensaje de Instagram');
+          this.onShowToast?.(t('share.igCopied'));
           window.open('https://www.instagram.com/', '_blank', 'noopener');
           return;
         }
-        window.open(t.href, '_blank', 'noopener');
-        this.onShowToast?.(`Abriendo ${t.label}…`);
+        window.open(tg.href, '_blank', 'noopener');
+        this.onShowToast?.(t('share.openingApp', { label: tg.label }));
       });
     });
 
@@ -2393,7 +2393,7 @@ export class ModalManager {
       if (navigator.share) {
         try {
           await navigator.share({ title: p.title, text: p.text, url: currentUrl });
-          this.onShowToast?.('Compartido correctamente');
+          this.onShowToast?.(t('share.sharedOk'));
           return;
         } catch {
           return;
@@ -2770,7 +2770,7 @@ export class ModalManager {
     btn.type = 'button';
     btn.className = compact ? 'sub-fn-btn' : 'sub-fn-btn tonal-md';
     btn.dataset.installShortcut = '1';
-    const badgeHtml = `<span style="background:#E8F0FE;color:#0B57D0;border-radius:999px;padding:2px 8px;font-size:0.66rem;font-weight:700;white-space:nowrap;">${this.escAttr(st.badge || 'Acceso directo')}</span>`;
+    const badgeHtml = `<span style="background:#E8F0FE;color:#0B57D0;border-radius:999px;padding:2px 8px;font-size:0.66rem;font-weight:700;white-space:nowrap;">${this.escAttr(st.badge || t('install.fallbackBadge'))}</span>`;
     if (compact) {
       btn.innerHTML = `<span class="menu-flat-label">${this.renderFlatIcon('smartphone', 0)}<span>${this.escAttr(st.label)}</span></span>${badgeHtml}`;
     } else {
@@ -2792,7 +2792,7 @@ export class ModalManager {
       guide.style.cssText = 'background:#F8FAFC;border:1px solid #DADCE0;border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:5px;font-size:0.71rem;color:#334155;line-height:1.42;';
       const head = document.createElement('div');
       head.style.cssText = 'font-weight:700;color:#202124;font-size:0.72rem;';
-      head.textContent = st.subtitle || 'Cómo crear el acceso directo';
+      head.textContent = st.subtitle || t('install.howToCreate');
       guide.appendChild(head);
 
       const list = document.createElement('ol');
@@ -2810,7 +2810,7 @@ export class ModalManager {
   }
 
   renderInstallGuideOverlay() {
-    const st = this.state.pwaInstall || { visible: true, mode: 'browser_menu_guide', label: 'Crear acceso directo en pantalla', subtitle: 'Agrega JoubiPick a tu pantalla de inicio', instructions: [] };
+    const st = this.state.pwaInstall || { visible: true, mode: 'browser_menu_guide', label: t('pwa.createLabel'), subtitle: t('install.fallbackSub'), instructions: [] };
     const stack = document.createElement('div');
     stack.className = 'floating-stack align-center';
 
@@ -2823,8 +2823,8 @@ export class ModalManager {
     header.innerHTML = `
       <img src="./icons/icon-192.png" alt="JoubiPick" width="44" height="44" style="border-radius:12px;border:1px solid #E8EAED;flex-shrink:0;background:#FFFFFF;" />
       <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
-        <div class="auth-title" style="font-size:0.96rem;margin:0;line-height:1.25;">Acceso directo en tu pantalla</div>
-        <div style="font-size:0.73rem;color:var(--md-text-secondary);line-height:1.35;">${this.escAttr(st.subtitle || 'Abre JoubiPick en 1 toque')}</div>
+        <div class="auth-title" style="font-size:0.96rem;margin:0;line-height:1.25;">${this.escAttr(t('install.title'))}</div>
+        <div style="font-size:0.73rem;color:var(--md-text-secondary);line-height:1.35;">${this.escAttr(st.subtitle || t('install.oneTapSub'))}</div>
       </div>
     `;
     card.appendChild(header);
@@ -2835,21 +2835,21 @@ export class ModalManager {
       ? 'align-self:flex-start;background:#E6F4EA;color:#137333;border-radius:999px;padding:3px 9px;font-size:0.68rem;font-weight:700;'
       : 'align-self:flex-start;background:#FEF7E0;color:#B06000;border-radius:999px;padding:3px 9px;font-size:0.68rem;font-weight:700;';
     statusPill.textContent = swReady
-      ? 'SW activo · Manifiesto listo'
-      : 'Recarga la página para activar modo app';
+      ? t('install.swReady')
+      : t('install.swReload');
     card.appendChild(statusPill);
 
     if (st.mode === 'native_prompt') {
       const p = document.createElement('div');
       p.style.cssText = 'font-size:0.76rem;color:#334155;line-height:1.45;';
-      p.textContent = 'Agrega el ícono oficial de JoubiPick para entrar directo en pantalla completa, sin barra del navegador.';
+      p.textContent = t('install.nativeDesc');
       card.appendChild(p);
 
       const installBtn = document.createElement('button');
       installBtn.type = 'button';
       installBtn.className = 'sub-fn-btn primary-md';
       installBtn.style.justifyContent = 'center';
-      installBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('smartphone', { size: 15 })}<span>Instalar JoubiPick ahora</span></span>`;
+      installBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('smartphone', { size: 15 })}<span>${this.escAttr(t('install.installNow'))}</span></span>`;
       installBtn.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         await this.onInstallShortcut?.();
@@ -2867,7 +2867,7 @@ export class ModalManager {
         apkLink.rel = 'noopener';
         apkLink.className = 'sub-fn-btn tonal-md';
         apkLink.style.cssText = 'justify-content:center;text-decoration:none;';
-        apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>Descargar App Android (JoubiPick.apk)</span></span>`;
+        apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 14 })}<span>${this.escAttr(t('install.downloadApkShort'))}</span></span>`;
         apkLink.addEventListener('click', (ev) => ev.stopPropagation());
         card.appendChild(apkLink);
       }
@@ -2879,19 +2879,19 @@ export class ModalManager {
       apkLink.rel = 'noopener';
       apkLink.className = 'sub-fn-btn primary-md';
       apkLink.style.cssText = 'justify-content:center;text-decoration:none;';
-      apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 15 })}<span>Descargar e instalar App (JoubiPick.apk)</span></span>`;
+      apkLink.innerHTML = `<span class="jp-btn-ic">${this.ic('download', { size: 15 })}<span>${this.escAttr(t('install.downloadApkFull'))}</span></span>`;
       apkLink.addEventListener('click', (ev) => ev.stopPropagation());
       card.appendChild(apkLink);
 
       const desc = document.createElement('div');
       desc.style.cssText = 'font-size:0.74rem;color:#334155;line-height:1.42;';
-      desc.textContent = 'Descarga el instalador oficial y toca el archivo para poner el ícono JP directo en tu pantalla de aplicaciones.';
+      desc.textContent = t('install.apkDesc');
       card.appendChild(desc);
 
       if (Array.isArray(st.instructions) && st.instructions.length > 0) {
         const browserDetails = document.createElement('details');
         browserDetails.className = 'jp-tech-details';
-        browserDetails.innerHTML = `<summary>¿Prefieres acceso directo desde el navegador?</summary>`;
+        browserDetails.innerHTML = `<summary>${this.escAttr(t('install.preferBrowser'))}</summary>`;
         const body = document.createElement('div');
         body.className = 'jp-tech-details-body';
 
@@ -2942,7 +2942,7 @@ export class ModalManager {
     copyBtn.type = 'button';
     copyBtn.className = 'sub-fn-btn';
     copyBtn.style.cssText = 'width:auto;padding:8px 12px;justify-content:center;';
-    copyBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('link', { size: 13 })}<span>Copiar enlace</span></span>`;
+    copyBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('link', { size: 13 })}<span>${this.escAttr(t('install.copyLink'))}</span></span>`;
     copyBtn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
       const url = typeof window !== 'undefined'
@@ -2950,7 +2950,7 @@ export class ModalManager {
         : 'https://joubipick.pages.dev/';
       try {
         await navigator.clipboard.writeText(url);
-        this.onShowToast?.('Enlace copiado · Ábrelo en Chrome, Brave o Edge');
+        this.onShowToast?.(t('install.linkCopied'));
       } catch {
         this.onShowToast?.(url);
       }
@@ -2961,7 +2961,7 @@ export class ModalManager {
     closeBtn.type = 'button';
     closeBtn.className = st.mode === 'native_prompt' ? 'sub-fn-btn' : 'sub-fn-btn primary-md';
     closeBtn.style.cssText = 'width:auto;padding:8px 16px;justify-content:center;';
-    closeBtn.textContent = st.mode === 'native_prompt' ? 'Más tarde' : 'Entendido';
+    closeBtn.textContent = st.mode === 'native_prompt' ? t('install.later') : t('install.gotIt');
     closeBtn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.close();
@@ -3523,9 +3523,9 @@ export class ModalManager {
     const footer = document.createElement('div');
     footer.className = 'md-footer-links';
     footer.innerHTML = `
-      <button type="button" data-foot-act="guide">Guía de uso</button>
-      <button type="button" data-foot-act="rules">Normativa</button>
-      <button type="button" data-foot-act="auth">Privacidad</button>
+      <button type="button" data-foot-act="guide">${this.escAttr(t('rules.btnGuide'))}</button>
+      <button type="button" data-foot-act="rules">${this.escAttr(t('about.rulesBtn'))}</button>
+      <button type="button" data-foot-act="auth">${this.escAttr(t('rules.btnPrivacy'))}</button>
     `;
     footer.querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', (e) => {
@@ -3697,10 +3697,10 @@ export class ModalManager {
                   if (mergedStr) {
                     this.onSearchText?.(mergedStr, { silent: true });
                     this.onShowToast?.(newKeywords.length > 0
-                      ? `Palabras agregadas: ${newKeywords.join(', ')}`
-                      : 'No se detectaron sustantivos, verbos o adjetivos útiles');
+                      ? t('entry.voiceAddedWords', { words: newKeywords.join(', ') })
+                      : t('entry.voiceNoUseful'));
                   } else {
-                    this.onShowToast?.('Di palabras clave (sustantivos, verbos o adjetivos) sin solo conectores');
+                    this.onShowToast?.(t('entry.voiceOnlyConnectors'));
                   }
                 },
                 onError: (errMsg) => {
@@ -3723,7 +3723,7 @@ export class ModalManager {
               chip.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 const rem = chip.dataset.removeVoiceTerm;
-                const next = extractContentKeywordsFromSpeech(this.state.textQuery || '').filter((t) => t !== rem);
+                const next = extractContentKeywordsFromSpeech(this.state.textQuery || '').filter((term) => term !== rem);
                 this.onSearchText?.(next.join(' '), { silent: true });
                 this.render();
               });
@@ -3789,7 +3789,7 @@ export class ModalManager {
           const btnUp = document.createElement('button');
           btnUp.type = 'button';
           btnUp.className = 'sub-fn-btn tonal-md';
-          btnUp.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>Seleccionar carpeta</span></span>`;
+          btnUp.innerHTML = `<span class="jp-btn-ic">${this.ic('folder')}<span>${this.escAttr(t('entry.selectFolder'))}</span></span>`;
           btnUp.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.close();
@@ -3800,7 +3800,7 @@ export class ModalManager {
           const btnCam = document.createElement('button');
           btnCam.type = 'button';
           btnCam.className = 'sub-fn-btn';
-          btnCam.innerHTML = `<span class="jp-btn-ic">${this.ic('camera')}<span>Tomar foto con cámara</span></span>`;
+          btnCam.innerHTML = `<span class="jp-btn-ic">${this.ic('camera')}<span>${this.escAttr(t('entry.takePhotoCamera'))}</span></span>`;
           btnCam.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.close();
@@ -3818,7 +3818,7 @@ export class ModalManager {
           const allBtn = document.createElement('button');
           allBtn.type = 'button';
           allBtn.className = 'cyan-chip' + (!this.state.selectedGeo ? ' active' : '');
-          allBtn.textContent = 'Todas';
+          allBtn.textContent = t('entry.allGeo');
           allBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.onSelectGeo?.('');
@@ -4435,23 +4435,21 @@ export class ModalManager {
     card.style.cssText = 'max-width:350px;max-height:calc(100vh - 140px);overflow-y:auto;';
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <div class="auth-badge" style="margin-bottom:0;background:#FCE8E6;color:#A50E0E;"><span class="jp-btn-ic">${this.ic('bell', { size: 13 })}<span>Notificaciones y Novedades (${this.userProfile})</span></span></div>
-        ${feed.totalUnread > 0 ? `<button type="button" class="vault-mini-btn secondary" id="nc-mark-all-read" style="font-size:0.65rem;">Marcar leído</button>` : ''}
+        <div class="auth-badge" style="margin-bottom:0;background:#FCE8E6;color:#A50E0E;"><span class="jp-btn-ic">${this.ic('bell', { size: 13 })}<span>${this.escAttr(t('nc.badge', { profile: this.userProfile }))}</span></span></div>
+        ${feed.totalUnread > 0 ? `<button type="button" class="vault-mini-btn secondary" id="nc-mark-all-read" style="font-size:0.65rem;">${this.escAttr(t('nc.markRead'))}</button>` : ''}
       </div>
 
       <div style="display:flex;gap:6px;margin:8px 0;">
         <button type="button" id="nc-tab-notifs" style="flex:1;padding:6px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;cursor:pointer;${!isNewsTab ? 'background:#0B57D0;color:#FFFFFF;border:1px solid #0B57D0;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">
-          Notificaciones (${feed.unreadNotifCount})
+          ${this.escAttr(t('nc.tabNotifs', { count: feed.unreadNotifCount }))}
         </button>
         <button type="button" id="nc-tab-news" style="flex:1;padding:6px 8px;border-radius:999px;font-size:0.72rem;font-weight:700;cursor:pointer;${isNewsTab ? 'background:#137333;color:#FFFFFF;border:1px solid #137333;' : 'background:#F8F9FA;color:#5F6368;border:1px solid #DADCE0;'}">
-          Novedades (${feed.unreadNewsCount})
+          ${this.escAttr(t('nc.tabNews', { count: feed.unreadNewsCount }))}
         </button>
       </div>
 
       <div style="font-size:0.68rem;color:var(--md-text-secondary);margin-bottom:7px;line-height:1.35;">
-        ${isNewsTab
-          ? 'Información pública amplia, por región, dimensión o dirigida por etiquetas atómicas.'
-          : 'Avisos personalizados según tu perfil: misiones, agrupaciones, compra/venta UF, pagos y cierres.'}
+        ${this.escAttr(isNewsTab ? t('nc.descNews') : t('nc.descNotifs'))}
       </div>
 
       <div style="display:flex;flex-direction:column;gap:7px;max-height:300px;overflow-y:auto;padding-right:2px;">
@@ -4462,22 +4460,22 @@ export class ModalManager {
               <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                 <span style="font-size:0.64rem;font-weight:700;color:${r.accent || '#0B57D0'};">${this.escAttr(r.category)}</span>
                 <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
-                  ${r.isExample ? `<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:1px 6px;font-size:0.58rem;font-weight:700;">Ejemplo UFI</span>` : ''}
-                  ${r.unread ? `<span style="width:7px;height:7px;border-radius:50%;background:#D93025;flex-shrink:0;" title="Sin leer"></span>` : ''}
+                  ${r.isExample ? `<span style="background:#F1F3F4;color:#5F6368;border-radius:999px;padding:1px 6px;font-size:0.58rem;font-weight:700;">${this.escAttr(t('nc.exampleBadge'))}</span>` : ''}
+                  ${r.unread ? `<span style="width:7px;height:7px;border-radius:50%;background:#D93025;flex-shrink:0;" title="${this.escAttr(t('nc.unreadTitle'))}"></span>` : ''}
                 </span>
               </div>
               <div style="font-size:0.76rem;font-weight:700;color:var(--md-text-primary);line-height:1.25;margin-top:2px;">${this.escAttr(r.title)}</div>
               ${r.scope ? `<div style="font-size:0.64rem;color:var(--md-text-secondary);margin-top:2px;">${this.escAttr(r.scope)}</div>` : ''}
               <div style="font-size:0.69rem;color:var(--md-text-secondary);margin:3px 0 6px;line-height:1.35;">${this.escAttr(r.body)}</div>
-              <button type="button" class="vault-mini-btn secondary" data-nc-act="${idx}" style="font-size:0.66rem;">${this.escAttr(r.actionLabel || 'Ver')}</button>
+              <button type="button" class="vault-mini-btn secondary" data-nc-act="${idx}" style="font-size:0.66rem;">${this.escAttr(r.actionLabel || t('nc.viewFallback'))}</button>
             </div>
           </div>
         `).join('')}
       </div>
 
       <div style="display:flex;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
-        <button type="button" class="sub-fn-btn tonal-md" id="nc-open-catalog" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>Catálogo de Eventos</span></span></button>
-        <button type="button" class="sub-fn-btn" id="nc-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="nc-open-catalog" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('target', { size: 13 })}<span>${this.escAttr(t('nc.eventsCatalog'))}</span></span></button>
+        <button type="button" class="sub-fn-btn" id="nc-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('nc.close'))}</button>
       </div>
     `;
     card.addEventListener('click', (e) => e.stopPropagation());
@@ -4498,7 +4496,7 @@ export class ModalManager {
       e.stopPropagation();
       markNotificationsRead([...feed.notifications.map((x) => x.id), ...feed.news.map((x) => x.id)]);
       this.onSyncNotifFab?.();
-      this.onShowToast?.('Notificaciones y novedades marcadas como leídas');
+      this.onShowToast?.(t('nc.markedReadToast'));
       this.close();
     });
     card.querySelectorAll('[data-nc-act]').forEach((btn) => {
@@ -4631,31 +4629,31 @@ export class ModalManager {
     const socialTerms = claim(prioritizeEntry(allUnique.filter((t) => !assigned.has(t))), 16);
 
     const industryRules = [
-      { label: 'Ilustración, diseño gráfico y editorial', re: /^(ilustracion|dibujo|puntillismo|trazo|conejo|rabbit|cartel|tipografia|grafico|infantil)$/ },
-      { label: 'Arquitectura, diseño e interiorismo', re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete|mobiliario)$/ },
-      { label: 'Automotriz, logística y transporte', re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
-      { label: 'Retail, e-commerce y publicidad', re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },
-      { label: 'Tecnología, software y educación', re: /^(documento|texto|teclado|pantalla|digital|software|tabla|codigo|ejercicio|informacion)$/ },
-      { label: 'Turismo, ecología y editorial', re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte|naturaleza)$/ },
-      { label: 'Estilo de vida, eventos y medios', re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social)$/ }
+      { label: t('card6d.indIllust'), re: /^(ilustracion|dibujo|puntillismo|trazo|conejo|rabbit|cartel|tipografia|grafico|infantil)$/ },
+      { label: t('card6d.indArch'), re: /^(cocina|hogar|mueble|interior|interiores|diseno|arquitectura|obra|remodelacion|inmueble|casa|salon|edificio|fachada|madera|meson|gabinete|mobiliario)$/ },
+      { label: t('card6d.indAuto'), re: /^(vehiculo|auto|carro|camion|camioneta|chasis|transporte|ruta|carretera|carga|plataforma)$/ },
+      { label: t('card6d.indRetail'), re: /^(almacen|caja|cajas|producto|empaque|tienda|comercio|marca|exhibicion|vitrina|comercial)$/ },
+      { label: t('card6d.indTech'), re: /^(documento|texto|teclado|pantalla|digital|software|tabla|codigo|ejercicio|informacion)$/ },
+      { label: t('card6d.indTourism'), re: /^(paisaje|turismo|turistico|playa|atardecer|amanecer|cielo|natural|vegetacion|flor|flores|laguna|montana|bosque|horizonte|naturaleza)$/ },
+      { label: t('card6d.indLife'), re: /^(persona|mujer|hombre|familia|retrato|vestimenta|boda|fiesta|evento|social)$/ }
     ];
     const aiIndustries = Array.isArray(item.sourceMetadata?.aiIndustries) ? item.sourceMetadata.aiIndustries.filter(Boolean) : [];
     const industries = [...aiIndustries];
     if (industries.length === 0) {
       for (const rule of industryRules) {
-        if (allUnique.some((t) => rule.re.test(t))) industries.push(rule.label);
+        if (allUnique.some((term) => rule.re.test(term))) industries.push(rule.label);
       }
     }
-    if (industries.length === 0) industries.push('Editorial, documental y archivo visual');
+    if (industries.length === 0) industries.push(t('card6d.indDefault'));
 
-    const extraCultural = culturalTerms.filter((t) => !geoWords.has(t));
+    const extraCultural = culturalTerms.filter((term) => !geoWords.has(term));
     const hasCoords =
       macro.lat !== null && macro.lat !== undefined && macro.lat !== '' &&
       macro.lng !== null && macro.lng !== undefined && macro.lng !== '' &&
       Number.isFinite(Number(macro.lat)) && Number.isFinite(Number(macro.lng)) &&
       !(Math.abs(Number(macro.lat)) < 0.001 && Math.abs(Number(macro.lng)) < 0.001);
     const atlasPart = hasCoords ? `Atlas: ${Number(macro.lat).toFixed(2)}, ${Number(macro.lng).toFixed(2)}` : '';
-    const culturalParts = [geoText || 'Ubicación relativa pendiente', extraCultural.slice(0, 4).join(', '), atlasPart].filter(Boolean);
+    const culturalParts = [geoText || t('card6d.pendingGeo'), extraCultural.slice(0, 4).join(', '), atlasPart].filter(Boolean);
 
     const dateStr = item.sourceMetadata?.capturedOrIngestedDate || (item.createdAt ? String(item.createdAt).slice(0, 10) : null);
 
@@ -4676,12 +4674,12 @@ export class ModalManager {
     const opondVal = Number(dims.control ?? dims.opond ?? dims.otra ?? 0);
     const macro = item.geografia?.macro || {};
     const geoSourceMap = {
-      exif_imagen: 'EXIF de imagen',
-      gps_dispositivo: 'GPS del dispositivo',
-      mapa_usuario: 'Selector territorial',
-      zona_dispositivo: 'Zona del dispositivo'
+      exif_imagen: t('card6d.geoExif'),
+      gps_dispositivo: t('card6d.geoDevice'),
+      mapa_usuario: t('card6d.geoManual'),
+      zona_dispositivo: t('card6d.geoZone')
     };
-    const geoSourceLabel = geoSourceMap[macro.source] || 'Macro territorial';
+    const geoSourceLabel = geoSourceMap[macro.source] || t('card6d.geoMacro');
     const lic = item.licenses || {};
     const tb = item.technicalBreakdown || null;
     const cardData = this.build6DCardData(item);
@@ -4725,7 +4723,7 @@ export class ModalManager {
         <div class="dim-desc-pdf">
           ${(() => {
             const q = classifyImageQualityTier(item);
-            const dimLine = tb ? formatImageDimensionsLine(tb) : `${(item.aspect || 1.33) >= 1 ? 'Horizontal' : 'Vertical'}`;
+            const dimLine = tb ? formatImageDimensionsLine(tb) : `${(item.aspect || 1.33) >= 1 ? t('card6d.orientHoriz') : t('card6d.orientVert')}`;
             return `<span style="display:inline-block;background:${q.color};color:#FFFFFF;font-weight:700;font-size:0.68rem;padding:1px 7px;border-radius:999px;margin-right:5px;">${q.tier}</span><strong>${dimLine}</strong>${cardData.dateStr ? ` · ${cardData.dateStr}` : ''}`;
           })()}
           ${tb ? `<br/>${this.escAttr(t('card6d.sharpness'))} <strong>${tb.nitidez}%</strong> · ${this.escAttr(t('card6d.dynamicRange'))} <strong>${tb.rangoDinamico}%</strong> · ${this.escAttr(t('card6d.resolution'))} <strong>${tb.resolucion}%</strong> · ${this.escAttr(t('card6d.cleanliness'))} <strong>${tb.limpieza}%</strong>` : ''}
@@ -4783,10 +4781,10 @@ export class ModalManager {
       <details class="jp-tech-details" style="margin-bottom:6px;">
         <summary>${this.escAttr(t('card6d.techSummary'))}</summary>
         <div class="jp-tech-details-body">
-          <div><strong>IDU:</strong> <code>${this.escAttr(item.id)}</code> · <strong>Origen zona:</strong> ${this.escAttr(geoSourceLabel)} (<code>geoExact: null</code>)</div>
-          <div><strong>Ω (UVF):</strong> ${Number(item.omega ?? 0).toFixed(2)} · <strong>Clúster Kc:</strong> ${item.clusterKc ?? 1} · <strong>JPK:</strong> ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)} · <strong>VF:</strong> $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
-          <div><strong>OPOND:</strong> ${opondVal.toFixed(2)} UVF (0.00 = legítimo).</div>
-          <div><strong>Propiedad y gestión de la UF:</strong> Esta Unidad Fotográfica (UF) y sus derechos permanecen bajo titularidad exclusiva del usuario y su cuenta. El usuario autoriza a <strong>JoubiPick</strong> a gestionar, indexar y valorar técnicamente el Análisis Dimensional (<strong>AD</strong>) e <strong>IDU</strong> bajo privacidad por diseño (<code>geoExact: null</code>).</div>
+          <div><strong>IDU:</strong> <code>${this.escAttr(item.id)}</code> · <strong>${this.escAttr(t('card6d.zoneSource'))}</strong> ${this.escAttr(geoSourceLabel)} (<code>geoExact: null</code>)</div>
+          <div><strong>Ω (UVF):</strong> ${Number(item.omega ?? 0).toFixed(2)} · <strong>${this.escAttr(t('card6d.clusterKc'))}</strong> ${item.clusterKc ?? 1} · <strong>JPK:</strong> ${Number(item.jpk || item.vfUsd || item.priceUSDT || 0).toFixed(2)} · <strong>VF:</strong> $${Number(item.vfUsd ?? item.priceUSDT ?? item.jpk ?? 0).toFixed(2)}</div>
+          <div><strong>OPOND:</strong> ${this.escAttr(t('card6d.opondLegit', { val: opondVal.toFixed(2) }))}</div>
+          <div><strong>${this.escAttr(t('card6d.ownershipTitle'))}</strong> ${this.escAttr(t('card6d.ownershipBody'))}</div>
         </div>
       </details>
 
@@ -4801,7 +4799,7 @@ export class ModalManager {
 
       ${reservingCollection ? `
         <div style="background:#EEF4FF;border:1px solid #0B57D0;border-radius:12px;padding:8px 10px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.71rem;color:#041E49;">
-          <span><strong>Reservada en ${reservingCollection.kind} (${this.escAttr(reservingCollection.id)}):</strong> disponible en conjunto (${this.escAttr(COLLECTION_LICENSE_LABELS[reservingCollection.licenseType] || reservingCollection.licenseType)} · <strong>$${Number(reservingCollection.currentPriceUsd || 0).toFixed(2)} USD</strong> por ${reservingCollection.iduIds?.length || 0} UF).</span>
+          <span>${this.escAttr(t('card6d.reservedInCol', { kind: reservingCollection.kind, id: reservingCollection.id, license: COLLECTION_LICENSE_LABELS[reservingCollection.licenseType] || reservingCollection.licenseType, price: Number(reservingCollection.currentPriceUsd || 0).toFixed(2), count: reservingCollection.iduIds?.length || 0 }))}</span>
           <button type="button" class="vault-mini-btn" id="btn-6d-open-col">${this.escAttr(t('card6d.viewCollection'))}</button>
         </div>
       ` : ''}
@@ -4851,7 +4849,7 @@ export class ModalManager {
             <span class="lic-price-pdf">$${parcialPrice.toFixed(2)}</span>
           </button>
           <button type="button" class="lic-btn-pdf" data-type="contemplativa" data-price="${contempPrice}">
-            <span class="lic-type-pdf">Licencia recreativa</span>
+            <span class="lic-type-pdf">${this.escAttr(t('card6d.licRec'))}</span>
             <span class="lic-price-pdf">$${contempPrice.toFixed(contempPrice > 0 && contempPrice < 0.05 ? 3 : 2)}</span>
           </button>
         </div>
@@ -5012,8 +5010,8 @@ export class ModalManager {
     const activeCount = dims.filter((d) => activeSet.has(d.key)).length;
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-        <span style="font-size:0.73rem;font-weight:700;color:var(--md-text-primary);">Activas: ${activeCount}/5 · solo orden del mosaico</span>
-        ${activeCount < 5 ? `<button type="button" class="vault-mini-btn secondary" data-ponder-reset="1" style="padding:3px 8px;font-size:0.68rem;">Todas (5/5)</button>` : ''}
+        <span style="font-size:0.73rem;font-weight:700;color:var(--md-text-primary);">${this.escAttr(t('ponder.activeCount', { count: activeCount }))}</span>
+        ${activeCount < 5 ? `<button type="button" class="vault-mini-btn secondary" data-ponder-reset="1" style="padding:3px 8px;font-size:0.68rem;">${this.escAttr(t('ponder.all5'))}</button>` : ''}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
         ${dims.map((d) => {
@@ -5027,15 +5025,15 @@ export class ModalManager {
                 : 'background:#FFFFFF;color:#5F6368;border:1px solid #DADCE0;opacity:0.78;'}"
             >
               ${this.ic(d.icon, { size: 12, color: isOn ? '#FFFFFF' : '#5F6368' })}
-              <span>${d.label}</span>
+              <span>${this.escAttr(t(`dim.${d.key}`))}</span>
               <span style="font-size:0.66rem;opacity:${isOn ? '0.88' : '0.7'};">${d.weight}</span>
             </button>
           `;
         }).join('')}
       </div>
       <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:0.66rem;color:var(--md-text-secondary);">
-        <span class="jp-btn-ic">${renderDimIcon('opond', { size: 12 })}<span>OPOND ético siempre activo</span></span>
-        <button type="button" data-ponder-learn="1" style="background:none;border:none;padding:0;color:var(--md-primary);font-family:inherit;font-size:0.68rem;font-weight:700;cursor:pointer;">Conoce más: 6D ›</button>
+        <span class="jp-btn-ic">${renderDimIcon('opond', { size: 12 })}<span>${this.escAttr(t('ponder.opondAlwaysOn'))}</span></span>
+        <button type="button" data-ponder-learn="1" style="background:none;border:none;padding:0;color:var(--md-primary);font-family:inherit;font-size:0.68rem;font-weight:700;cursor:pointer;">${this.escAttr(t('ponder.learnMore'))}</button>
       </div>
     `;
   }
@@ -5250,23 +5248,23 @@ export class ModalManager {
         <div class="jp-section">
           <div class="jp-section-title">${this.escAttr(t('guide.frames.qualityTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> <strong>Ultra / Profesional:</strong> ideal para impresión gran formato, campañas y licencia exclusiva.</div>
-            <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> <strong>Alta Definición:</strong> ideal para editorial, medios y uso comercial.</div>
-            <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> <strong>Estándar:</strong> adecuada para web, redes sociales y disfrute recreativo.</div>
-            <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> <strong>Regular:</strong> útil como referencia visual o archivo documental.</div>
-            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">IA · No foto</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">Render · Captura</span> advertencia automática sobre imágenes no fotográficas o retocadas con IA.</div>
+            <div><span style="display:inline-block;background:#7C3AED;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD+</span> ${this.escAttr(t('guide.qHdPlus'))}</div>
+            <div><span style="display:inline-block;background:#137333;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">HD</span> ${this.escAttr(t('guide.qHd'))}</div>
+            <div><span style="display:inline-block;background:#0B57D0;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">STD</span> ${this.escAttr(t('guide.qStd'))}</div>
+            <div><span style="display:inline-block;background:#5F6368;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">REG</span> ${this.escAttr(t('guide.qReg'))}</div>
+            <div><span style="display:inline-block;background:#C2410C;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">${this.escAttr(t('integrity.generada_ia.shortPill'))}</span> / <span style="display:inline-block;background:#B45309;color:#FFFFFF;font-weight:700;padding:0 6px;border-radius:999px;font-size:0.66rem;">${this.escAttr(t('integrity.render_3d.shortPill'))}</span> ${this.escAttr(t('guide.qNonPhoto'))}</div>
           </div>
         </div>
 
         <details class="jp-tech-details">
           <summary>${this.escAttr(t('guide.frames.glossaryTitle'))}</summary>
           <div class="jp-tech-details-body">
-            <div><strong>UFI (Universo Fotográfico Infinito):</strong> mosaico global donde se organizan y exploran las fotos por afinidad temática.</div>
-            <div><strong>UF / AD:</strong> Unidad Fotográfica / Archivo Digital (cada foto evaluada).</div>
-            <div><strong>IDU:</strong> identificador único derivado de la huella SHA-256 (<code>H_orig</code>) del archivo original.</div>
-            <div><strong>5 POND + OPOND:</strong> ${renderDimIcon('social', { size: 11 })} Social, ${renderDimIcon('tecnica', { size: 11 })} Técnica, ${renderDimIcon('artistica', { size: 11 })} Artística, ${renderDimIcon('comercial', { size: 11 })} Comercial, ${renderDimIcon('cultural', { size: 11 })} Cultural y filtro ético ${renderDimIcon('opond', { size: 11 })} OPOND.</div>
-            <div><strong>Ω, JPK y VF:</strong> índice de singularidad/calidad (Ω), unidad de cuenta interna (<code>1 JPK = 1 USDT = 1 USDC</code>) y Valor Fotográfico (VF).</div>
-            <div><strong>geoExact: null:</strong> las coordenadas residenciales exactas jamás se publican.</div>
+            <div>${this.escAttr(t('guide.glUfi'))}</div>
+            <div>${this.escAttr(t('guide.glUfAd'))}</div>
+            <div>${this.escAttr(t('guide.glIdu'))}</div>
+            <div>${renderDimIcon('social', { size: 11 })} ${renderDimIcon('tecnica', { size: 11 })} ${renderDimIcon('artistica', { size: 11 })} ${renderDimIcon('comercial', { size: 11 })} ${renderDimIcon('cultural', { size: 11 })} ${renderDimIcon('opond', { size: 11 })} ${this.escAttr(t('guide.gl5Pond'))}</div>
+            <div>${this.escAttr(t('guide.glMetrics'))}</div>
+            <div>${this.escAttr(t('guide.glGeo'))}</div>
           </div>
         </details>
       `;
@@ -5275,10 +5273,10 @@ export class ModalManager {
         <div class="jp-section">
           <div class="jp-section-title">${this.escAttr(t('guide.tips.title'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div>• <strong>Fotos de WhatsApp o redes:</strong> suelen perder sus datos GPS; al subirlas quedan con <strong>marco blanco</strong> y no toman el GPS actual del teléfono.</div>
-            <div>• <strong>Cámara en vivo:</strong> usa el botón verde de cámara para capturar con GPS real (<strong>marco amarillo</strong>) e iniciar el análisis de inmediato.</div>
-            <div>• <strong>Respaldo <code>/JoubiPick/</code>:</strong> guarda tu catálogo en <code>indice_ad_idu.json</code> para restaurar tus fotos y tu atribución <code>#ref=</code> si cambias de equipo.</div>
-            <div>• <strong>Refrescar novedades:</strong> toca el botón Inicio (<code>⌂</code>) o el logo JoubiPick para consultar cambios nuevos del índice global (sin consumo en segundo plano).</div>
+            <div>• ${this.escAttr(t('guide.tipWa'))}</div>
+            <div>• ${this.escAttr(t('guide.tipCam'))}</div>
+            <div>• ${this.escAttr(t('guide.tipBackup'))}</div>
+            <div>• ${this.escAttr(t('guide.tipRefresh'))}</div>
             <div>• ${this.escAttr(t('guide.tips.shield', { km: shieldKm }))}</div>
           </div>
         </div>
@@ -5286,9 +5284,9 @@ export class ModalManager {
         <div class="jp-section">
           <div class="jp-section-title">${this.escAttr(t('guide.tips.faqTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div><strong>¿JoubiPick guarda mis fotos originales?</strong> No. Tus archivos HD permanecen siempre bajo tu custodia.</div>
-            <div><strong>¿Por qué uso mi propia clave gratuita de IA?</strong> Para mantener la app descentralizada y gratuita: el análisis viaja directo desde tu equipo usando solo una miniatura ligera.</div>
-            <div><strong>¿Qué licencias existen?</strong> Recreativa (uso personal), comercial compartida (no exclusiva) y comercial exclusiva (solo si la foto no tuvo ventas previas).</div>
+            <div>${this.escAttr(t('guide.faq1'))}</div>
+            <div>${this.escAttr(t('guide.faq2'))}</div>
+            <div>${this.escAttr(t('guide.faq3'))}</div>
             <div>• ${this.escAttr(t('guide.tips.inact', { inact: inactDays, repose: reposeDays }))}</div>
           </div>
         </div>
@@ -5305,16 +5303,16 @@ export class ModalManager {
         <div class="jp-guide-tabs" role="tablist">
           <button type="button" role="tab" aria-selected="${activeTab === 'explorar'}" class="jp-guide-tab ${activeTab === 'explorar' ? 'is-active' : ''}" data-guide-tab="explorar">${this.escAttr(t('guide.tab.explore'))}</button>
           <button type="button" role="tab" aria-selected="${activeTab === 'niveles'}" class="jp-guide-tab ${activeTab === 'niveles' ? 'is-active' : ''}" data-guide-tab="niveles">${this.escAttr(t('guide.tab.tiers'))}</button>
-          <button type="button" role="tab" aria-selected="${activeTab === 'marcos'}" class="jp-guide-tab ${activeTab === 'marcos' ? 'is-active' : ''}" data-guide-tab="marcos">Marcos</button>
-          <button type="button" role="tab" aria-selected="${activeTab === 'consejos'}" class="jp-guide-tab ${activeTab === 'consejos' ? 'is-active' : ''}" data-guide-tab="consejos">Consejos</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'marcos'}" class="jp-guide-tab ${activeTab === 'marcos' ? 'is-active' : ''}" data-guide-tab="marcos">${this.escAttr(t('guide.tab.frames'))}</button>
+          <button type="button" role="tab" aria-selected="${activeTab === 'consejos'}" class="jp-guide-tab ${activeTab === 'consejos' ? 'is-active' : ''}" data-guide-tab="consejos">${this.escAttr(t('guide.tab.tips'))}</button>
         </div>
 
         ${tabBodyHtml}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-rules-btn" style="width:auto;padding:8px 12px;">Normativa</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">Sobre JoubiPick</button>
-          <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-rules-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('about.rulesBtn'))}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="guide-open-about-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('rules.btnAbout'))}</button>
+          <button type="button" class="sub-fn-btn" id="guide-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('rules.close'))}</button>
         </div>
         <div style="font-size:0.66rem;color:#70757A;text-align:center;margin-top:6px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
           ${CIP_ATTRIBUTION_LONG}
@@ -5359,7 +5357,7 @@ export class ModalManager {
     });
     document.getElementById('guide-open-progress-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Revisión de progreso desde la Guía');
+      this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', t('guide.progressReason'));
     });
     document.getElementById('guide-open-rules-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5430,8 +5428,8 @@ export class ModalManager {
         <details class="jp-tech-details">
           <summary>${this.escAttr(t('rules.legalSummary'))}</summary>
           <div class="jp-tech-details-body">
-            <div>Propiedad intelectual alineada con el Convenio de Berna y la OMPI; protección de datos alineada con RGPD (UE 2016/679), Convenio 108+, directrices OCDE y CCPA/CPRA.</div>
-            <div>Los umbrales de política son auditables y solo pueden modificarse mediante documento firmado criptográficamente (ECDSA P-256) por la gobernanza del propietario.</div>
+            <div>${this.escAttr(t('rules.legalP1'))}</div>
+            <div>${this.escAttr(t('rules.legalP2'))}</div>
           </div>
         </details>
 
@@ -5553,11 +5551,11 @@ export class ModalManager {
         <div class="jp-section">
           <div class="jp-section-title">${this.escAttr(t('about.pillarsTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.72rem;line-height:1.42;">
-            <div>• <strong>Soberanía y propiedad intelectual:</strong> alineado con el Convenio de Berna y la OMPI; cada autor conserva sus originales HD y la trazabilidad criptográfica de su <code>IDU</code>.</div>
-            <div>• <strong>Ciencia ciudadana y servicio social:</strong> soporte a universidades, ecología, urbanismo, climatología y misiones fotográficas de emergencia humanitaria.</div>
-            <div>• <strong>Preservación cultural e identidad local:</strong> visibiliza arquitectura, tradiciones, folclore y vida comunitaria a través de ${renderDimIcon('cultural', { size: 12 })} <strong>Cultural</strong> y el Atlas Fotográfico.</div>
-            <div>• <strong>Privacidad y tolerancia cero (${renderDimIcon('opond', { size: 12 })} OPOND):</strong> protección biométrica, resguardo reforzado de menores, privacidad macro territorial (RGPD / Convenio 108+) y bloqueo estricto ante contenido ilícito.</div>
-            <div>• <strong>Sostenibilidad sinérgica:</strong> el intercambio comercial justo sostiene una infraestructura abierta, federable y de libre acceso para todo el planeta.</div>
+            <div>• ${this.escAttr(t('about.p1'))}</div>
+            <div>• ${this.escAttr(t('about.p2'))}</div>
+            <div>• ${renderDimIcon('cultural', { size: 12 })} ${this.escAttr(t('about.p3'))}</div>
+            <div>• ${renderDimIcon('opond', { size: 12 })} ${this.escAttr(t('about.p4'))}</div>
+            <div>• ${this.escAttr(t('about.p5'))}</div>
           </div>
         </div>
 
@@ -5573,7 +5571,7 @@ export class ModalManager {
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           <button type="button" class="sub-fn-btn primary-md" id="about-play-intro-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('play', { size: 13 })}<span>${this.escAttr(t('about.watchIntro'))}</span></span></button>
           <button type="button" class="sub-fn-btn tonal-md" id="about-share-app-btn" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>${this.escAttr(t('about.shareApp'))}</span></span></button>
-          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('download', { size: 13 })}<span>Descargar 6 PNG (9:16)</span></span></button>` : ''}
+          ${canDownloadIntroSlides() ? `<button type="button" class="sub-fn-btn tonal-md" id="about-download-png-btn" style="width:100%;justify-content:center;"><span class="jp-btn-ic">${this.ic('download', { size: 13 })}<span>${this.escAttr(t('about.downloadPng'))}</span></span></button>` : ''}
         </div>
         <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px;">
           <button type="button" class="sub-fn-btn tonal-md" id="about-open-rules-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('about.rulesBtn'))}</button>
@@ -8635,50 +8633,50 @@ export class ModalManager {
       const matchCount = catalog.filter((it) => it && matchesDateFilter(it, previewFilter)).length;
 
       card.innerHTML = `
-        <div class="auth-badge">Seguimiento cronológico · Rango preciso</div>
-        <div class="auth-title" style="font-size:0.95rem;">Filtro por rango de fechas</div>
+        <div class="auth-badge">${this.escAttr(t('dr.badge'))}</div>
+        <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(t('dr.title'))}</div>
         <div style="font-size:0.72rem;color:var(--md-text-secondary);line-height:1.4;">
-          Ideal para registro de avance de obra, seguimiento clínico o estudios ambientales. Filtro estricto sobre la fecha real de cada UF.
+          ${this.escAttr(t('dr.lead'))}
         </div>
 
         <div class="jp-kv-grid" style="margin-top:6px;">
           <div>
-            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Desde</label>
+            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('dr.from'))}</label>
             <input id="dr-from-input" class="entry-input" type="date" value="${this.escAttr(draftFrom)}" style="width:100%;" />
           </div>
           <div>
-            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Hasta</label>
+            <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('dr.to'))}</label>
             <input id="dr-to-input" class="entry-input" type="date" value="${this.escAttr(draftTo)}" style="width:100%;" />
           </div>
         </div>
 
         <div style="margin-top:6px;">
-          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">Atajos rápidos</div>
+          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">${this.escAttr(t('dr.presetsTitle'))}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="vault-mini-btn secondary" id="dr-preset-month">Este mes</button>
-            <button type="button" class="vault-mini-btn secondary" id="dr-preset-prev-month">Mes anterior</button>
-            <button type="button" class="vault-mini-btn secondary" id="dr-preset-6m">Últimos 6 meses</button>
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-month">${this.escAttr(t('dr.thisMonth'))}</button>
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-prev-month">${this.escAttr(t('dr.prevMonth'))}</button>
+            <button type="button" class="vault-mini-btn secondary" id="dr-preset-6m">${this.escAttr(t('dr.last6m'))}</button>
           </div>
         </div>
 
         <div style="margin-top:6px;">
-          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">Orden cronológico en el mosaico</div>
+          <div style="font-size:0.69rem;font-weight:700;margin-bottom:4px;color:var(--md-text-primary);">${this.escAttr(t('dr.orderTitle'))}</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-            <button type="button" class="sub-fn-btn ${draftOrder === 'oldest' ? 'primary-md' : 'tonal-md'}" id="dr-order-oldest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">Antiguo → Reciente (Evolución)</button>
-            <button type="button" class="sub-fn-btn ${draftOrder === 'newest' ? 'primary-md' : 'tonal-md'}" id="dr-order-newest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">Reciente → Antiguo</button>
+            <button type="button" class="sub-fn-btn ${draftOrder === 'oldest' ? 'primary-md' : 'tonal-md'}" id="dr-order-oldest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">${this.escAttr(t('dr.orderOldest'))}</button>
+            <button type="button" class="sub-fn-btn ${draftOrder === 'newest' ? 'primary-md' : 'tonal-md'}" id="dr-order-newest" style="justify-content:center;font-size:0.71rem;padding:7px 6px;">${this.escAttr(t('dr.orderNewest'))}</button>
           </div>
         </div>
 
         <div class="jp-section" style="margin-top:6px;">
           <div style="font-size:0.73rem;font-weight:700;color:${matchCount > 0 ? '#0B57D0' : '#B45309'};">
-            ${matchCount} UF coinciden entre ${this.escAttr(previewFilter.from || 'inicio')} y ${this.escAttr(previewFilter.to || 'hoy')}
+            ${this.escAttr(t('dr.matchCount', { count: matchCount, from: previewFilter.from || t('dr.start'), to: previewFilter.to || t('dr.today') }))}
           </div>
         </div>
 
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn" id="dr-reset-btn" style="width:auto;padding:8px 12px;">Restablecer (Todo)</button>
-          <button type="button" class="sub-fn-btn" id="dr-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
-          <button type="button" class="sub-fn-btn primary-md" id="dr-apply-btn" style="width:auto;padding:8px 14px;">Aplicar al mosaico</button>
+          <button type="button" class="sub-fn-btn" id="dr-reset-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('dr.reset'))}</button>
+          <button type="button" class="sub-fn-btn" id="dr-close-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('vault.close'))}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="dr-apply-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('dr.apply'))}</button>
         </div>
       `;
 
@@ -8736,7 +8734,7 @@ export class ModalManager {
           order: draftOrder
         });
         if (!isDateFilterActive(finalFilter)) {
-          this.onShowToast?.('Indica al menos una fecha Desde o Hasta');
+          this.onShowToast?.(t('dr.needOneDate'));
           return;
         }
         this.onSetDateFilter?.(finalFilter);

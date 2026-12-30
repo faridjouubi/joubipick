@@ -539,7 +539,7 @@ export class MapExplorer {
               if (this.hideThumbnails && zoomNow >= 12.2 && hit.item) {
                 this.onSelectIdu?.(hit.item);
               } else if (this.hideThumbnails && zoomNow >= 12.2 && hit.isLightweightPoint) {
-                this.onShowToast?.(`UF en ${hit.label || 'UFI global'} (ubicación macro protegida)`);
+                this.onShowToast?.(t('atlas.macroToast', { label: hit.label || t('atlas.ufiGlobal') }));
               } else {
                 const nextZoom = Math.min(13.5, Math.max(10.8, zoomNow + 2.4));
                 const targetLng = Number.isFinite(hit.dispLng) ? hit.dispLng : hit.lng;
@@ -1164,16 +1164,16 @@ export class MapExplorer {
     ];
     if (this.searchActive && this.matchedItemIds && this.matchedItemIds.size > 0) {
       const matchedMappedCount = part.mapped.filter((e) => this.matchedItemIds.has(e.item?.id)).length;
-      filters.push({ id: 'matched', icon: 'search', label: `Coincidencias (${matchedMappedCount})` });
+      filters.push({ id: 'matched', icon: 'search', label: t('atlas.filterMatched', { count: matchedMappedCount }) });
     }
     filters.push(
       { id: 'own', icon: 'camera', label: t('atlas.filterOwn', { count: part.ownCount + extraOwn }) },
-      { id: 'ufi', icon: 'globe', label: `Comunidad (${part.ufiCount + extraUfi})` },
+      { id: 'ufi', icon: 'globe', label: t('atlas.filterCommunity', { count: part.ufiCount + extraUfi }) },
       { id: 'cc', icon: 'layers', label: t('atlas.filterCols', { count: this.atlasCollections.length }) },
       { id: 'events', icon: 'trophy', label: t('atlas.filterEvents', { count: this.atlasEvents.length }) }
     );
     if (part.unlocatedCount > 0) {
-      filters.push({ id: 'unlocated', icon: 'image', label: `Sin mapa (${part.unlocatedCount})` });
+      filters.push({ id: 'unlocated', icon: 'image', label: t('atlas.filterUnlocated', { count: part.unlocatedCount }) });
     }
 
     this.atlasFiltersEl.style.display = 'flex';
@@ -1190,7 +1190,7 @@ export class MapExplorer {
         e.stopPropagation();
         const nextFilter = btn.dataset.af;
         if (nextFilter === 'unlocated') {
-          this.showClusterDrawer(part.unlocatedItems || [], 'UF del mosaico sin GPS macro');
+          this.showClusterDrawer(part.unlocatedItems || [], t('atlas.unlocatedDrawerLabel'));
           return;
         }
         this.atlasFilter = nextFilter;
@@ -1202,17 +1202,17 @@ export class MapExplorer {
     });
   }
 
-  showClusterDrawer(items = [], label = 'Zona macro') {
+  showClusterDrawer(items = [], label = t('atlas.macroZone')) {
     this.activeDetail = { kind: 'CLUSTER', data: items };
     this.detailEl.style.display = 'flex';
     const visible = items.slice(0, 60);
     this.detailEl.innerHTML = `
       <div class="atlas-detail-head">
         <div>
-          <span class="atlas-detail-badge">${items.length} UF en ${label || 'esta zona'}</span>
-          <div class="atlas-detail-title">Selecciona una miniatura para ver su ficha 6D</div>
+          <span class="atlas-detail-badge">${t('atlas.clusterBadge', { count: items.length, label: label || t('atlas.thisZone') })}</span>
+          <div class="atlas-detail-title">${t('atlas.clusterTitle')}</div>
         </div>
-        <button type="button" class="g1-link-btn" id="atlas-cluster-close">Cerrar</button>
+        <button type="button" class="g1-link-btn" id="atlas-cluster-close">${t('atlas.close')}</button>
       </div>
       <div class="atlas-cluster-grid">
         ${visible.map((it, i) => `
@@ -1245,14 +1245,14 @@ export class MapExplorer {
       this.detailEl.innerHTML = `
         <div class="atlas-detail-head">
           <div>
-            <span class="atlas-detail-badge">Colección ${colKind} · ${col.curatorRole || 'PP'}</span>
+            <span class="atlas-detail-badge">${t('atlas.colBadge', { kind: colKind, role: col.curatorRole || 'PP' })}</span>
             <div class="atlas-detail-title">${col.title}</div>
           </div>
-          <button type="button" class="g1-link-btn" id="atlas-detail-close">Cerrar</button>
+          <button type="button" class="g1-link-btn" id="atlas-detail-close">${t('atlas.close')}</button>
         </div>
         <div class="atlas-detail-desc">${col.description}</div>
-        <div class="atlas-detail-meta">Zona macro: ${col.macro?.ciudad || ''}${col.macro?.pais ? `, ${col.macro.pais}` : ''}${countText}${priceText} · ${col.curatorName || 'Patrocinante PP'}</div>
-        <button type="button" class="sub-fn-btn primary-md" id="atlas-open-cc">Ver colección ${colKind} en el mosaico</button>
+        <div class="atlas-detail-meta">${t('atlas.macroZonePrefix')} ${col.macro?.ciudad || ''}${col.macro?.pais ? `, ${col.macro.pais}` : ''}${countText}${priceText} · ${col.curatorName || t('atlas.sponsorPp')}</div>
+        <button type="button" class="sub-fn-btn primary-md" id="atlas-open-cc">${t('atlas.openColMosaic', { kind: colKind })}</button>
       `;
 
       this.detailEl.querySelector('#atlas-detail-close')?.addEventListener('click', () => this.hideAtlasDetail());
@@ -1272,17 +1272,17 @@ export class MapExplorer {
     this.detailEl.innerHTML = `
       <div class="atlas-detail-head">
         <div>
-          <span class="atlas-detail-badge">${evt.kind} · Organiza ${evt.organizerRole}</span>
+          <span class="atlas-detail-badge">${t('atlas.evtOrganizes', { kind: evt.kind, role: evt.organizerRole })}</span>
           <div class="atlas-detail-title">${evt.title}</div>
         </div>
-        <button type="button" class="g1-link-btn" id="atlas-detail-close">Cerrar</button>
+        <button type="button" class="g1-link-btn" id="atlas-detail-close">${t('atlas.close')}</button>
       </div>
       <div class="atlas-detail-desc">${evt.description}</div>
       <div class="atlas-detail-meta">${evt.macro?.ciudad || ''}, ${evt.macro?.pais || ''} · ${evt.reward}</div>
       <div class="map-bottom-actions">
-        <button type="button" class="sub-fn-btn" id="atlas-view-evt-works" style="width:auto;padding:9px 14px;">Ver obras</button>
-        <button type="button" class="sub-fn-btn tonal-md" id="atlas-share-evt" style="width:auto;padding:9px 12px;" title="Compartir evento">${renderInlineIcon('share', { size: 14 })}</button>
-        <button type="button" class="sub-fn-btn primary-md" id="atlas-join-evt" style="flex:1;">Participar con UF / AD</button>
+        <button type="button" class="sub-fn-btn" id="atlas-view-evt-works" style="width:auto;padding:9px 14px;">${t('atlas.viewWorks')}</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="atlas-share-evt" style="width:auto;padding:9px 12px;" title="${t('atlas.shareEventTitle')}">${renderInlineIcon('share', { size: 14 })}</button>
+        <button type="button" class="sub-fn-btn primary-md" id="atlas-join-evt" style="flex:1;">${t('atlas.joinEventBtn')}</button>
       </div>
     `;
 

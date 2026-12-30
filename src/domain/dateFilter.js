@@ -3,6 +3,8 @@
  * seguimiento de evolución (Avance de obra / Clínico / Ambiental) y ordenación temporal.
  */
 
+import { t } from '../i18n/index.js';
+
 export const DEFAULT_DATE_FILTER = Object.freeze({
   mode: 'all', // 'all' | 'today' | '7d' | '30d' | '90d' | 'year' | 'range'
   from: '',
@@ -11,12 +13,12 @@ export const DEFAULT_DATE_FILTER = Object.freeze({
 });
 
 export const DATE_PRESET_OPTIONS = Object.freeze([
-  { id: 'all', label: 'Todo' },
-  { id: 'today', label: 'Hoy' },
-  { id: '7d', label: '7 días' },
-  { id: '30d', label: '30 días' },
-  { id: '90d', label: '90 días' },
-  { id: 'year', label: 'Este año' }
+  { id: 'all', get label() { return t('date.all'); } },
+  { id: 'today', get label() { return t('date.today'); } },
+  { id: '7d', get label() { return t('date.7d'); } },
+  { id: '30d', get label() { return t('date.30d'); } },
+  { id: '90d', get label() { return t('date.90d'); } },
+  { id: 'year', get label() { return t('date.year'); } }
 ]);
 
 const VALID_MODES = new Set(['all', 'today', '7d', '30d', '90d', 'year', 'range']);
@@ -189,16 +191,16 @@ export function sortItemsByDate(items = [], order = 'newest') {
  */
 export function formatDateFilterSummary(filter) {
   const norm = normalizeDateFilter(filter);
-  if (norm.mode === 'all') return 'Todo';
-  if (norm.mode === 'today') return 'Hoy';
-  if (norm.mode === '7d') return 'Últimos 7 días';
-  if (norm.mode === '30d') return 'Últimos 30 días';
-  if (norm.mode === '90d') return 'Últimos 90 días';
-  if (norm.mode === 'year') return 'Este año';
+  if (norm.mode === 'all') return t('date.all');
+  if (norm.mode === 'today') return t('date.today');
+  if (norm.mode === '7d') return t('date.last7d');
+  if (norm.mode === '30d') return t('date.last30d');
+  if (norm.mode === '90d') return t('date.last90d');
+  if (norm.mode === 'year') return t('date.year');
   if (norm.from && norm.to) {
     return norm.from === norm.to ? norm.from : `${norm.from} → ${norm.to}`;
   }
-  if (norm.from) return `Desde ${norm.from}`;
-  if (norm.to) return `Hasta ${norm.to}`;
-  return 'Todo';
+  if (norm.from) return t('date.from', { date: norm.from });
+  if (norm.to) return t('date.to', { date: norm.to });
+  return t('date.all');
 }

@@ -3,6 +3,7 @@
  * calidad de imagen (HD+ / HD / STD / REG), Marco Verde y valoración económica.
  */
 import { classifyImageQualityTier } from '../services/deviceVault.js';
+import { t } from '../i18n/index.js';
 
 const VALID_MEDIA_TYPES = new Set([
   'fotografia',
@@ -777,11 +778,15 @@ export function getNonPhotoWarningMeta(item = {}) {
   if (!item) return null;
   const origin = detectContentOrigin(item);
   if (!origin.isSyntheticOrNonPhoto) return null;
-  const spec = NON_PHOTO_WARNING_SPECS[origin.mediaType] || NON_PHOTO_WARNING_SPECS.ilustracion;
+  const mediaKey = NON_PHOTO_WARNING_SPECS[origin.mediaType] ? origin.mediaType : 'ilustracion';
+  const spec = NON_PHOTO_WARNING_SPECS[mediaKey];
   return {
     mediaType: origin.mediaType,
     detectionSource: origin.detectionSource,
     forensicSignals: origin.forensicSignals,
-    ...spec
+    ...spec,
+    shortPill: t(`integrity.${mediaKey}.shortPill`),
+    label: t(`integrity.${mediaKey}.label`),
+    message: t(`integrity.${mediaKey}.message`)
   };
 }

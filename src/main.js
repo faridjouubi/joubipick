@@ -2106,7 +2106,7 @@ const modals = new ModalManager({
       await syncCloudDriveNow({ silent: false, includeUfiBridge: true });
       return { ok: true };
     } catch (err) {
-      const msg = err?.message || 'Error conectando /JoubiPick/ en Google Drive';
+      const msg = err?.message || t('main.errDriveConnect');
       saveDriveConfig({ lastError: msg });
       setDriveBusyState(false);
       pushDriveStateToUi();
@@ -2419,9 +2419,9 @@ const modals = new ModalManager({
     modals.openShareModal({
       kind: 'idu',
       iduId: item.id,
-      title: `Compartir UF · ${label}`,
-      subtitle: `IDU: ${item.id} · Enlace corto directo al mosaico y ficha 6D`,
-      text: `Mira ${label} en JoubiPick:`,
+      title: t('share.iduTitle', { label }),
+      subtitle: t('share.iduSub', { id: item.id }),
+      text: t('share.iduText', { label }),
       shareUrl,
       buildShareUrl: buildUrl,
       returnToItem: item
@@ -2437,9 +2437,9 @@ const modals = new ModalManager({
     modals.openShareModal({
       kind: 'cp',
       cpList: list,
-      title: 'Compartir mi Colección Personal (CP)',
-      subtitle: `${savedCpIds.size} UF seleccionadas en tu GP / CP`,
-      text: `Explora mi colección fotográfica (${savedCpIds.size} UF) en JoubiPick:`,
+      title: t('share.cpTitle'),
+      subtitle: t('share.cpSub', { count: savedCpIds.size }),
+      text: t('share.cpText', { count: savedCpIds.size }),
       shareUrl,
       buildShareUrl: () => makeShareUrlForPayload({ cpList: list }),
       returnToItem: null
@@ -2462,16 +2462,16 @@ const modals = new ModalManager({
     const extra = [slide.subtitle, slide.region].filter(Boolean).join(' · ');
     const role = String(modals.userProfile || 'PI').toUpperCase();
     const subtitleMsg = (!isGlobal && role === 'PI')
-      ? 'Enlace corto al concurso · En perfil PE/PP se publica globalmente en el UFI'
-      : 'Enlace corto directo a las bases, catálogo y participación';
+      ? t('share.contestSubPi')
+      : t('share.contestSubGlobal');
     modals.openShareModal({
       kind: 'event',
       storyKind: kindLabel,
-      storyTitle: slide.title || 'Convocatoria JoubiPick',
-      storySubtitle: extra || 'Participa y consulta la evaluación 6D en JoubiPick',
-      title: `Compartir ${kindLabel} · ${slide.title || 'JoubiPick'}`,
+      storyTitle: slide.title || t('share.contestFallbackTitle'),
+      storySubtitle: extra || t('share.contestStorySub'),
+      title: t('share.contestTitle', { kind: kindLabel, title: slide.title || 'JoubiPick' }),
       subtitle: subtitleMsg,
-      text: `Participa en ${kindLabel} "${slide.title || 'JoubiPick'}" en JoubiPick${extra ? ` (${extra})` : ''} · Ver bases y catálogo:`,
+      text: t('share.contestText', { kind: kindLabel, title: slide.title || 'JoubiPick', extra: extra ? ` (${extra})` : '' }),
       shareUrl,
       buildShareUrl: buildUrl
     });
@@ -2922,12 +2922,12 @@ function openShareIntroSlidesModal() {
   const shareUrl = buildUrl();
   modals.openShareModal({
     kind: 'intro',
-    storyKind: 'PRESENTACIÓN · 6 DIAPOSITIVAS',
-    storyTitle: 'Conoce JoubiPick en 30 segundos',
-    storySubtitle: 'Observatorio Fotográfico Global · Soberanía HD · Privacidad geoExact: null',
-    title: 'Enviar presentación JoubiPick (6 diapositivas)',
-    subtitle: 'Quien abra este enlace verá de inmediato la presentación animada de 6 diapositivas',
-    text: 'Conoce JoubiPick en 30 segundos (6 diapositivas) · Observatorio Fotográfico Global descentralizado donde tu mirada vale y tus originales HD siempre son tuyos:',
+    storyKind: t('share.introKind'),
+    storyTitle: t('share.introStoryTitle'),
+    storySubtitle: t('share.introStorySub'),
+    title: t('share.introTitle'),
+    subtitle: t('share.introSub'),
+    text: t('share.introText'),
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2938,12 +2938,12 @@ function openShareEconomySlidesModal() {
   const shareUrl = buildUrl();
   modals.openShareModal({
     kind: 'economy',
-    storyKind: 'NÚCLEO ECONÓMICO · 7 DIAPOSITIVAS',
-    storyTitle: '¿Cómo se calcula el valor de una foto en JoubiPick?',
-    storySubtitle: '5 POND + OPOND · Calidad HD+/HD/STD/REG · Singularidad y Licencias (1 JPK = 1 USDT)',
-    title: 'Compartir Núcleo Económico JoubiPick (7 diapositivas)',
-    subtitle: 'Quien abra este enlace verá la explicación sencilla paso a paso del cálculo de valor UF',
-    text: 'Descubre en 7 diapositivas sencillas cómo JoubiPick calcula el valor de cada fotografía (6D, calidad, singularidad y licencias):',
+    storyKind: t('share.ecoKind'),
+    storyTitle: t('share.ecoStoryTitle'),
+    storySubtitle: t('share.ecoStorySub'),
+    title: t('share.ecoTitle'),
+    subtitle: t('share.ecoSub'),
+    text: t('share.ecoText'),
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2954,12 +2954,12 @@ function openSharePonderSlidesModal() {
   const shareUrl = buildUrl();
   modals.openShareModal({
     kind: 'ponder',
-    storyKind: 'PONDERACIONES 6D · 7 DIAPOSITIVAS',
-    storyTitle: '¿Cómo funcionan las 5 POND + OPOND en JoubiPick?',
-    storySubtitle: 'Social, Técnica, Artística, Comercial, Cultural y escudo ético OPOND explicados fácil',
-    title: 'Compartir Ponderaciones Dimensionales 6D (7 diapositivas)',
-    subtitle: 'Quien abra este enlace verá en 7 diapositivas cómo se calculan y usan las ponderaciones en el UFI',
-    text: 'Descubre en 7 diapositivas sencillas cómo se calculan y funcionan las Ponderaciones Dimensionales (5 POND + OPOND) en JoubiPick:',
+    storyKind: t('share.ponderKind'),
+    storyTitle: t('share.ponderStoryTitle'),
+    storySubtitle: t('share.ponderStorySub'),
+    title: t('share.ponderTitle'),
+    subtitle: t('share.ponderSub'),
+    text: t('share.ponderText'),
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2970,12 +2970,12 @@ function openShareEqualizerModal() {
   const shareUrl = buildUrl();
   modals.openShareModal({
     kind: 'equalizer',
-    storyKind: 'SIMULADOR INTERACTIVO · VALOR UF',
-    storyTitle: 'Ecualizador de Valor Fotográfico JoubiPick',
-    storySubtitle: 'Mezcla 6D, Megapíxeles y Singularidad (Kc, N, U) en vivo para ver el valor en JPK / USDT',
-    title: 'Compartir Ecualizador Interactivo de Valor UF',
-    subtitle: 'Quien abra este enlace podrá mover los faders y simular el valor de una UF en vivo',
-    text: 'Prueba el Ecualizador interactivo de Valor UF de JoubiPick y experimenta cómo la calidad 6D y la singularidad determinan el valor en JPK/USDT:',
+    storyKind: t('share.eqKind'),
+    storyTitle: t('share.eqStoryTitle'),
+    storySubtitle: t('share.eqStorySub'),
+    title: t('share.eqTitle'),
+    subtitle: t('share.eqSub'),
+    text: t('share.eqText'),
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -2987,11 +2987,11 @@ function openShareAppModal() {
   modals.openShareModal({
     kind: 'app',
     storyKind: 'JOUBIPICK · UFI',
-    storyTitle: 'Observatorio Fotográfico Global',
-    storySubtitle: 'Etapa pionera: valor único desde el primer día · originales HD siempre tuyos · ubicación exacta privada',
-    title: 'Compartir JoubiPick (App)',
-    subtitle: 'Invita por WhatsApp, Telegram, Instagram, Facebook, X o tarjeta 9:16',
-    text: 'Únete a JoubiPick en esta etapa pionera: tus fotografías originales conservan su valor único desde el primer día, siempre son tuyas y tu ubicación exacta queda privada:',
+    storyTitle: t('share.appStoryTitle'),
+    storySubtitle: t('share.appStorySub'),
+    title: t('share.appTitle'),
+    subtitle: t('share.appSub'),
+    text: t('share.appText'),
     shareUrl,
     buildShareUrl: buildUrl
   });
@@ -3139,21 +3139,21 @@ function syncAtlasFabVisibility() {
         : '';
       if (zeroSearchMatch) {
         if (contestActive) {
-          mvpLabelEl.textContent = `Sin fotos aún en "${shortContest}"`;
+          mvpLabelEl.textContent = t('main.mvpNoPhotosContest', { title: shortContest });
         } else {
           const rawLabel = String(textQuery || selectedTerms.join(' + ')).trim();
           const shortLabel = rawLabel.length > 24 ? `${rawLabel.slice(0, 23)}…` : rawLabel;
-          mvpLabelEl.textContent = `Sin coincidencias para "${shortLabel}"`;
+          mvpLabelEl.textContent = t('main.mvpNoMatches', { label: shortLabel });
         }
-        if (mvpResetBtnEl) mvpResetBtnEl.textContent = 'Limpiar';
+        if (mvpResetBtnEl) mvpResetBtnEl.textContent = t('main.mvpClear');
       } else {
         const parts = [];
         if (contestActive) parts.push(`"${shortContest}"`);
-        if (onlyMyGallery) parts.push('Mi GP');
-        else if (onlyCollectionsMode) parts.push('Solo CP/CC');
+        if (onlyMyGallery) parts.push(t('main.mvpMyGp'));
+        else if (onlyCollectionsMode) parts.push(t('main.mvpOnlyCols'));
         if (dateActive) parts.push(formatDateFilterSummary(dateFilter));
         mvpLabelEl.textContent = `${parts.join(' · ')} · ${matchedNow} UF`;
-        if (mvpResetBtnEl) mvpResetBtnEl.textContent = 'Ver UFI';
+        if (mvpResetBtnEl) mvpResetBtnEl.textContent = t('shell.viewUfi');
       }
     }
   }
@@ -3435,18 +3435,18 @@ function syncCollectionBuilderUi() {
       .map((id) => baseCatalog.find((x) => x.id === id))
       .filter(Boolean);
     if (selectedItems.length === 0) {
-      cbSummaryTextEl.textContent = 'Constructor PP · Toca al menos 2 UF vírgenes en el mosaico (ya vendidas expulsadas y bloqueadas)';
+      cbSummaryTextEl.textContent = t('main.cbEmptyPrompt');
     } else {
       const econ = computeCollectionEconomics(selectedItems, { licenseType: 'exclusiva', sponsorOwnerKey: 'self:local' });
-      const kindText = econ.kind === 'CC' ? 'CC Colectiva' : (econ.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero');
+      const kindText = econ.kind === 'CC' ? t('main.cbKindCc') : (econ.isOwnGalleryOnly ? t('main.cbKindCpOwn') : t('main.cbKindCpExt'));
       const floorText = econ.hasThirdPartyItems
-        ? `Piso ${Math.round(econ.floorPct * 100)}% ($${econ.protectedFloorUsd.toFixed(2)})`
-        : 'Sin piso (propia)';
+        ? t('main.cbFloorPct', { pct: Math.round(econ.floorPct * 100), usd: econ.protectedFloorUsd.toFixed(2) })
+        : t('main.cbNoFloor');
       cbSummaryTextEl.textContent = `${selectedItems.length} UF · ${kindText} · Ref $${econ.referenceTotalUsd.toFixed(2)} · S̄ ${econ.avgSingularity.toFixed(2)} · ${floorText}`;
     }
     if (cbPublishBtnEl) {
       cbPublishBtnEl.disabled = selectedItems.length < 2;
-      cbPublishBtnEl.textContent = selectedItems.length >= 2 ? `Crear (${selectedItems.length})` : 'Crear (mín. 2)';
+      cbPublishBtnEl.textContent = selectedItems.length >= 2 ? t('main.cbCreateCount', { count: selectedItems.length }) : t('main.cbCreateMin');
     }
   }
   syncAtlasFabVisibility();
@@ -3959,7 +3959,7 @@ async function ingestDeviceFiles(files, { fromCamera = false } = {}) {
     const sourceSignature = `${file.name}::${file.size}`;
     existingSigs.add(sourceSignature);
     const metaInfo = parseMediaFilenameMetadata(file.name);
-    const title = metaInfo.title || (effectiveFromCamera ? 'Captura Cámara' : 'UF Local');
+    const title = metaInfo.title || (effectiveFromCamera ? t('main.captureCameraTitle') : t('main.localUfTitle'));
     const [fileHash, thumbMeta, resolvedGeo, binaryForensics] = await Promise.all([
       computeFileHash(file).catch(() => null),
       createCompactThumbnailDataUrl(file, title),
@@ -4722,7 +4722,7 @@ async function bootstrap() {
     const targetTile = findTileNearCenter(sharedRoute.idu);
     if (targetTile) {
       canvas.setCameraImmediate({ x: -targetTile.x, y: -targetTile.y, zoom: 1.0 });
-      setTimeout(() => showToast(`UF centrada: ${buildCleanShareLabel(targetTile)} · tócala para ver su ficha 6D`), 850);
+      setTimeout(() => showToast(t('main.ufFocusedToast', { label: buildCleanShareLabel(targetTile) })), 850);
     } else {
       pendingSharedIduId = sharedRoute.idu;
       setTimeout(() => showToast(t('toast.searchingSharedUf')), 550);
@@ -5074,7 +5074,7 @@ async function backupOriginalToLocalContinuityInBackground(item, file) {
       pushLocalContinuityStateToUi();
     }
   } catch (err) {
-    saveLocalContinuityConfig({ lastError: err?.message || 'Error respaldando original en carpeta local' });
+    saveLocalContinuityConfig({ lastError: err?.message || t('main.errLocalOrigBackup') });
     pushLocalContinuityStateToUi();
   }
 }
@@ -5133,7 +5133,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     }
   }
 
-  setLocalContinuityBusy(true, 'Sincronizando carpeta /JoubiPick/…');
+  setLocalContinuityBusy(true, t('main.syncingFolder'));
   pushLocalContinuityStateToUi();
   try {
     const nodeIdentity = await getOrCreateLocalNodeIdentity();
@@ -5151,7 +5151,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     });
     if (!silent && payload.count === 0 && Number(cfg.lastIndexCount || 0) > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
       const proceedZero = window.confirm(
-        `Tu galería local tiene 0 UF y tu respaldo anterior en /JoubiPick/ conserva ${cfg.lastIndexCount} UF. ¿Deseas actualizar indice_ad_idu.json a 0 UF para iniciar un lote limpio?`
+        t('main.confirmZeroUf', { count: cfg.lastIndexCount })
       );
       if (!proceedZero) {
         setLocalContinuityBusy(false);
@@ -5196,7 +5196,7 @@ async function syncLocalContinuityNow({ silent = false, interactive = false, inc
     }
     return { ok: true, count: writeRes.count, ufiPublished };
   } catch (err) {
-    const msg = err?.message || 'Error al escribir en la carpeta /JoubiPick/';
+    const msg = err?.message || t('main.errLocalWrite');
     saveLocalContinuityConfig({ lastError: msg });
     setLocalContinuityBusy(false);
     pushLocalContinuityStateToUi();
@@ -5209,7 +5209,7 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
   const isNative = isNativeAndroidApp();
   const nativeFs = isNative ? window.Capacitor?.Plugins?.Filesystem : null;
 
-  setLocalContinuityBusy(true, 'Restaurando desde /JoubiPick/indice_ad_idu.json…');
+  setLocalContinuityBusy(true, t('main.restoringFolder'));
   pushLocalContinuityStateToUi();
   try {
     let readRes;
@@ -5253,7 +5253,7 @@ async function restoreFromLocalContinuity({ file = null } = {}) {
     showToast(t('toast.restoredFromFolder', { added: mergeStats.addedCount, updated: mergeStats.updatedCount }));
     return { ok: true, ...mergeStats };
   } catch (err) {
-    const msg = err?.message || 'Error al restaurar indice_ad_idu.json';
+    const msg = err?.message || t('main.errLocalRestore');
     saveLocalContinuityConfig({ lastError: msg });
     setLocalContinuityBusy(false);
     pushLocalContinuityStateToUi();
@@ -5355,7 +5355,7 @@ async function backupOriginalFileToDriveInBackground(item, file) {
       pushDriveStateToUi();
     }
   } catch (err) {
-    saveDriveConfig({ lastError: err?.message || 'Error respaldando original HD en Drive' });
+    saveDriveConfig({ lastError: err?.message || t('main.errDriveOrigBackup') });
     pushDriveStateToUi();
   }
 }
@@ -5372,7 +5372,7 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
     return { ok: false, error: 'not_connected' };
   }
 
-  setDriveBusyState(true, 'Sincronizando /JoubiPick/indice_ad_idu.json…');
+  setDriveBusyState(true, t('main.syncingDrive'));
   pushDriveStateToUi();
   try {
     const struct = await ensureDriveJoubiPickStructure({ accessToken, config: cfg });
@@ -5429,7 +5429,7 @@ async function syncCloudDriveNow({ silent = false, includeUfiBridge = true } = {
     }
     return { ok: true, count: idxRes.count, ufiPublished };
   } catch (err) {
-    const msg = err?.message || 'Error al sincronizar /JoubiPick/';
+    const msg = err?.message || t('main.errDriveSync');
     saveDriveConfig({ lastError: msg });
     setDriveBusyState(false);
     pushDriveStateToUi();
@@ -5456,7 +5456,7 @@ async function restoreFromGoogleDrive() {
     return { ok: false };
   }
 
-  setDriveBusyState(true, 'Descargando /JoubiPick/indice_ad_idu.json…');
+  setDriveBusyState(true, t('main.downloadingDrive'));
   pushDriveStateToUi();
   try {
     const cfg = getDriveConfig();
@@ -5494,7 +5494,7 @@ async function restoreFromGoogleDrive() {
     showToast(t('toast.restoredFromDrive', { added: mergeStats.addedCount, updated: mergeStats.updatedCount }));
     return { ok: true, ...mergeStats };
   } catch (err) {
-    const msg = err?.message || 'Error al restaurar desde Google Drive';
+    const msg = err?.message || t('main.errDriveRestore');
     saveDriveConfig({ lastError: msg });
     setDriveBusyState(false);
     pushDriveStateToUi();
@@ -5983,7 +5983,7 @@ if ('serviceWorker' in navigator) {
             latestVersion: 'nueva',
             versionKey: 'pwa:controllerchange',
             apkUrl: APK_PUBLIC_DOWNLOAD_URL,
-            notes: 'Recarga para activar las últimas mejoras de JoubiPick.'
+            notes: t('main.reloadUpdateNotes')
           });
         }
       });

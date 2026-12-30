@@ -5,6 +5,8 @@
  * - Foco único: a lo sumo 1 elemento resaltado por pantalla según estado real.
  */
 
+import { t } from '../i18n/index.js';
+
 export const VISUAL_GUIDE_STORAGE_KEY = 'joubipick_visual_guide_enabled_v1';
 
 export function isVisualGuideEnabled() {
@@ -42,19 +44,19 @@ export function computeActiveGuideCue(ctx = {}) {
   if (overlay === 'auth') {
     if (!consentAccepted) {
       if (ctx.legalChecked === false) {
-        return { targetSelector: '#chk-auth-legal', tone: 'next', label: 'Paso 1/2', flow: 'auth' };
+        return { targetSelector: '#chk-auth-legal', tone: 'next', label: t('sguide.step12'), flow: 'auth' };
       }
       if (ctx.authAiChecked === true && ctx.authAiKeyValid === false) {
         const keyStr = String(ctx.authAiKeyInput || '').trim();
         if (!keyStr) {
-          return { targetSelector: '#btn-auth-create-key', tone: 'next', label: 'Paso 1/3', flow: 'auth' };
+          return { targetSelector: '#btn-auth-create-key', tone: 'next', label: t('sguide.step13'), flow: 'auth' };
         }
-        return { targetSelector: '#inp-auth-ai-key', tone: 'next', label: 'Paso 2/3', flow: 'auth' };
+        return { targetSelector: '#inp-auth-ai-key', tone: 'next', label: t('sguide.step23'), flow: 'auth' };
       }
-      return { targetSelector: '#btn-auth-approve', tone: 'final', label: 'Finalizar', flow: 'auth' };
+      return { targetSelector: '#btn-auth-approve', tone: 'final', label: t('sguide.finish'), flow: 'auth' };
     }
     if (userUploadCount === 0) {
-      return { targetSelector: '#btn-auth-upload', tone: 'final', label: 'Subir foto', flow: 'auth' };
+      return { targetSelector: '#btn-auth-upload', tone: 'final', label: t('sguide.uploadPhoto'), flow: 'auth' };
     }
     return null;
   }
@@ -62,7 +64,7 @@ export function computeActiveGuideCue(ctx = {}) {
   // 2. Mi Galería JoubiPick, Cámara y Respaldo en nube / cambio de equipo
   if (overlay === 'vault') {
     if (ctx.vaultCameraOpen === true && ctx.vaultCameraDirty === true) {
-      return { targetSelector: '#btn-save-camcfg', tone: 'final', label: 'Guardar', flow: 'camera' };
+      return { targetSelector: '#btn-save-camcfg', tone: 'final', label: t('sguide.save'), flow: 'camera' };
     }
     const localSt = ctx.localContinuityStatus || {};
     const localSyncAt = localSt.lastSyncAt || null;
@@ -76,18 +78,18 @@ export function computeActiveGuideCue(ctx = {}) {
         const clientId = String(ctx.driveClientIdInput ?? driveCfg.clientId ?? driveSt.clientId ?? '').trim();
         if (!driveConnected) {
           if (!ctx.vaultCloudOpen && !clientId) {
-            return { targetSelector: '#vault-toggle-gdrive-cfg', tone: 'next', label: 'Paso 1/3', flow: 'gdrive' };
+            return { targetSelector: '#vault-toggle-gdrive-cfg', tone: 'next', label: t('sguide.step13'), flow: 'gdrive' };
           }
           if (!clientId) {
-            return { targetSelector: '#gdrive-client-id-input', tone: 'next', label: 'Paso 2/3', flow: 'gdrive' };
+            return { targetSelector: '#gdrive-client-id-input', tone: 'next', label: t('sguide.step23'), flow: 'gdrive' };
           }
           if (ctx.vaultCloudOpen && clientId !== String(driveCfg.clientId || '').trim()) {
-            return { targetSelector: '#btn-save-gdrive-cfg', tone: 'next', label: 'Paso 3/3', flow: 'gdrive' };
+            return { targetSelector: '#btn-save-gdrive-cfg', tone: 'next', label: t('sguide.step33'), flow: 'gdrive' };
           }
-          return { targetSelector: '#vault-gdrive-connect-btn', tone: 'final', label: 'Conectar', flow: 'gdrive' };
+          return { targetSelector: '#vault-gdrive-connect-btn', tone: 'final', label: t('sguide.connect'), flow: 'gdrive' };
         }
         if (!driveSyncAt) {
-          return { targetSelector: '#vault-gdrive-sync-btn', tone: 'final', label: 'Finalizar', flow: 'gdrive' };
+          return { targetSelector: '#vault-gdrive-sync-btn', tone: 'final', label: t('sguide.finish'), flow: 'gdrive' };
         }
         return null;
       }
@@ -97,20 +99,20 @@ export function computeActiveGuideCue(ctx = {}) {
 
       if (mode === 'capacitor-android') {
         if (!localSyncAt || (userUploadCount > 0 && lastIdxCount !== userUploadCount)) {
-          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: t('sguide.finish'), flow: 'continuity' };
         }
         return null;
       }
 
       if (mode === 'fsa-folder') {
         if (!localSt.ready) {
-          return { targetSelector: '#vault-local-link-btn', tone: 'next', label: 'Paso 1/2', flow: 'continuity' };
+          return { targetSelector: '#vault-local-link-btn', tone: 'next', label: t('sguide.step12'), flow: 'continuity' };
         }
         if (userUploadCount === 0 && lastIdxCount > 0) {
-          return { targetSelector: '#vault-local-restore-btn', tone: 'final', label: 'Restaurar', flow: 'continuity' };
+          return { targetSelector: '#vault-local-restore-btn', tone: 'final', label: t('sguide.restore'), flow: 'continuity' };
         }
         if (localSt.needsPermission || !localSyncAt || (userUploadCount > 0 && lastIdxCount !== userUploadCount)) {
-          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+          return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: t('sguide.finish'), flow: 'continuity' };
         }
         return null;
       }
@@ -118,21 +120,21 @@ export function computeActiveGuideCue(ctx = {}) {
       // Navegador móvil web / Brave (modo archivo portátil)
       if (userUploadCount === 0) {
         if (!localSt.lastRestoreAt) {
-          return { targetSelector: '#vault-local-mobile-restore-btn', tone: 'final', label: 'Restaurar', flow: 'continuity' };
+          return { targetSelector: '#vault-local-mobile-restore-btn', tone: 'final', label: t('sguide.restore'), flow: 'continuity' };
         }
         return null;
       }
       if (!localSyncAt || lastIdxCount !== userUploadCount) {
-        return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: 'Finalizar', flow: 'continuity' };
+        return { targetSelector: '#vault-local-sync-btn', tone: 'final', label: t('sguide.finish'), flow: 'continuity' };
       }
       return null;
     }
 
     if (userUploadCount === 0) {
-      return { targetSelector: '#vault-add-files-btn', tone: 'final', label: 'Subir foto', flow: 'vault' };
+      return { targetSelector: '#vault-add-files-btn', tone: 'final', label: t('sguide.uploadPhoto'), flow: 'vault' };
     }
     if (!localSyncAt && !driveSyncAt && !localSt.lastRestoreAt) {
-      return { targetSelector: '#vault-toggle-backup-panel', tone: 'next', label: 'Paso 1/2', flow: 'continuity' };
+      return { targetSelector: '#vault-toggle-backup-panel', tone: 'next', label: t('sguide.step12'), flow: 'continuity' };
     }
     return null;
   }
@@ -143,16 +145,16 @@ export function computeActiveGuideCue(ctx = {}) {
     const pendingAiCount = Number(ctx.pendingAiCount || 0);
     if (!isAiReady) {
       if (ctx.aiHubTab !== 'engine') {
-        return { targetSelector: '[data-aihub-tab="engine"]', tone: 'next', label: 'Paso 1/3', flow: 'ai' };
+        return { targetSelector: '[data-aihub-tab="engine"]', tone: 'next', label: t('sguide.step13'), flow: 'ai' };
       }
       const keyVal = String(ctx.aiKeyInput ?? ctx.aiConfig?.apiKey ?? '').trim();
       if (!keyVal.startsWith('AIza') || keyVal.length < 20) {
-        return { targetSelector: '#aihub-key-input', tone: 'next', label: 'Paso 2/3', flow: 'ai' };
+        return { targetSelector: '#aihub-key-input', tone: 'next', label: t('sguide.step23'), flow: 'ai' };
       }
-      return { targetSelector: '#aihub-key-save', tone: 'final', label: 'Finalizar', flow: 'ai' };
+      return { targetSelector: '#aihub-key-save', tone: 'final', label: t('sguide.finish'), flow: 'ai' };
     }
     if (pendingAiCount > 0 && !ctx.aiRunning) {
-      return { targetSelector: '#aihub-queue-action-btn', tone: 'final', label: 'Analizar', flow: 'ai' };
+      return { targetSelector: '#aihub-queue-action-btn', tone: 'final', label: t('sguide.analyze'), flow: 'ai' };
     }
     return null;
   }
@@ -161,25 +163,25 @@ export function computeActiveGuideCue(ctx = {}) {
   if (overlay === 'profileUpgrade') {
     if (ctx.upThresholdMet === false) {
       if (ctx.upUfMet === false) {
-        return { targetSelector: '#up-upload-more-btn', tone: 'next', label: 'Subir UF', flow: 'profile' };
+        return { targetSelector: '#up-upload-more-btn', tone: 'next', label: t('sguide.uploadUf'), flow: 'profile' };
       }
       if (ctx.upReferralsMet === false) {
-        return { targetSelector: '#up-invite-share-btn', tone: 'next', label: 'Invitar', flow: 'profile' };
+        return { targetSelector: '#up-invite-share-btn', tone: 'next', label: t('sguide.invite'), flow: 'profile' };
       }
-      return { targetSelector: '#up-upload-more-btn', tone: 'next', label: 'Subir UF', flow: 'profile' };
+      return { targetSelector: '#up-upload-more-btn', tone: 'next', label: t('sguide.uploadUf'), flow: 'profile' };
     }
     const nameLen = String(ctx.upDisplayName || '').trim().length;
     const contactLen = String(ctx.upContact || '').trim().length;
     if (nameLen < 2) {
-      return { targetSelector: '#up-display-name', tone: 'next', label: 'Paso 1/3', flow: 'profile' };
+      return { targetSelector: '#up-display-name', tone: 'next', label: t('sguide.step13'), flow: 'profile' };
     }
     if (contactLen < 4) {
-      return { targetSelector: '#up-contact', tone: 'next', label: 'Paso 2/3', flow: 'profile' };
+      return { targetSelector: '#up-contact', tone: 'next', label: t('sguide.step23'), flow: 'profile' };
     }
     if (ctx.upTermsChecked === false) {
-      return { targetSelector: '#up-terms-chk', tone: 'next', label: 'Paso 3/3', flow: 'profile' };
+      return { targetSelector: '#up-terms-chk', tone: 'next', label: t('sguide.step33'), flow: 'profile' };
     }
-    return { targetSelector: '#up-confirm-btn', tone: 'final', label: 'Finalizar', flow: 'profile' };
+    return { targetSelector: '#up-confirm-btn', tone: 'final', label: t('sguide.finish'), flow: 'profile' };
   }
 
   // 5. Conexión al Nodo Global UFI (Módulo Comercial · solo PP)
@@ -187,9 +189,9 @@ export function computeActiveGuideCue(ctx = {}) {
     if (ctx.hasUfiSection && !ctx.ufiConnected) {
       const urlVal = String(ctx.ufiNodeUrlInput || '').trim();
       if (!/^https?:\/\/.+/i.test(urlVal)) {
-        return { targetSelector: '#ufi-node-url-inp', tone: 'next', label: 'Paso 1/2', flow: 'ufi' };
+        return { targetSelector: '#ufi-node-url-inp', tone: 'next', label: t('sguide.step12'), flow: 'ufi' };
       }
-      return { targetSelector: '#ufi-sync-now-btn', tone: 'final', label: 'Finalizar', flow: 'ufi' };
+      return { targetSelector: '#ufi-sync-now-btn', tone: 'final', label: t('sguide.finish'), flow: 'ufi' };
     }
     return null;
   }
@@ -198,24 +200,24 @@ export function computeActiveGuideCue(ctx = {}) {
   if (overlay === 'collectionCreate') {
     const titleLen = String(ctx.ccTitleInput || '').trim().length;
     if (titleLen < 3) {
-      return { targetSelector: '#cc-title-input', tone: 'next', label: 'Paso 1/2', flow: 'collection' };
+      return { targetSelector: '#cc-title-input', tone: 'next', label: t('sguide.step12'), flow: 'collection' };
     }
-    return { targetSelector: '#cc-publish-submit', tone: 'final', label: 'Finalizar', flow: 'collection' };
+    return { targetSelector: '#cc-publish-submit', tone: 'final', label: t('sguide.finish'), flow: 'collection' };
   }
 
   // 7. Entrada (búsqueda por texto o voz)
   if (overlay === 'entrada') {
     if (ctx.expandedBoxId === 'texto') {
       if (!String(ctx.entryTextInput || '').trim()) {
-        return { targetSelector: '#entry-search-input', tone: 'next', label: 'Escribe', flow: 'search' };
+        return { targetSelector: '#entry-search-input', tone: 'next', label: t('sguide.type'), flow: 'search' };
       }
-      return { targetSelector: '#btn-entry-search', tone: 'final', label: 'Buscar', flow: 'search' };
+      return { targetSelector: '#btn-entry-search', tone: 'final', label: t('sguide.search'), flow: 'search' };
     }
     if (ctx.expandedBoxId === 'audio') {
       if (Number(ctx.voiceTermCount || 0) === 0) {
-        return { targetSelector: '#btn-voice-mic', tone: 'next', label: 'Hablar', flow: 'voice' };
+        return { targetSelector: '#btn-voice-mic', tone: 'next', label: t('sguide.speak'), flow: 'voice' };
       }
-      return { targetSelector: '#btn-voice-apply', tone: 'final', label: 'Buscar', flow: 'voice' };
+      return { targetSelector: '#btn-voice-apply', tone: 'final', label: t('sguide.search'), flow: 'voice' };
     }
     return null;
   }
@@ -223,23 +225,23 @@ export function computeActiveGuideCue(ctx = {}) {
   // 8. Filtro por rango de fechas
   if (overlay === 'dateRange') {
     if (!ctx.drFrom && !ctx.drTo) {
-      return { targetSelector: '#dr-from-input', tone: 'next', label: 'Desde', flow: 'date' };
+      return { targetSelector: '#dr-from-input', tone: 'next', label: t('sguide.from'), flow: 'date' };
     }
-    return { targetSelector: '#dr-apply-btn', tone: 'final', label: 'Aplicar', flow: 'date' };
+    return { targetSelector: '#dr-apply-btn', tone: 'final', label: t('sguide.apply'), flow: 'date' };
   }
 
   // 9. Crear concurso / evento / campaña en Valla
   if (overlay === 'eventsConfig') {
     if (String(ctx.evcfgTitleInput || '').trim().length < 3) {
-      return { targetSelector: '#evcfg-title', tone: 'next', label: 'Paso 1/2', flow: 'events' };
+      return { targetSelector: '#evcfg-title', tone: 'next', label: t('sguide.step12'), flow: 'events' };
     }
-    return { targetSelector: '#evcfg-save-btn', tone: 'final', label: 'Guardar', flow: 'events' };
+    return { targetSelector: '#evcfg-save-btn', tone: 'final', label: t('sguide.save'), flow: 'events' };
   }
 
   // 10. Mesa de oferta CP / CC (oferta activa para patrocinante PP)
   if (overlay === 'collectionDetail') {
     if (ctx.colHasPendingOffer === true && ctx.colIsSponsorPp === true) {
-      return { targetSelector: '#col-pp-accept', tone: 'final', label: 'Aceptar', flow: 'collectionOffer' };
+      return { targetSelector: '#col-pp-accept', tone: 'final', label: t('sguide.accept'), flow: 'collectionOffer' };
     }
     return null;
   }
@@ -248,12 +250,12 @@ export function computeActiveGuideCue(ctx = {}) {
   if (overlay === 'ownerGovernance') {
     if (!ctx.ogSessionActive) {
       if (!ctx.ogHasKeyFile) {
-        return { targetSelector: '#og-key-file', tone: 'next', label: 'Paso 1/2', flow: 'governance' };
+        return { targetSelector: '#og-key-file', tone: 'next', label: t('sguide.step12'), flow: 'governance' };
       }
-      return { targetSelector: '#og-unlock', tone: 'final', label: 'Entrar', flow: 'governance' };
+      return { targetSelector: '#og-unlock', tone: 'final', label: t('sguide.enter'), flow: 'governance' };
     }
     if (ctx.ogIsOwner) {
-      return { targetSelector: '#og-sign-apply', tone: 'final', label: 'Firmar', flow: 'governance' };
+      return { targetSelector: '#og-sign-apply', tone: 'final', label: t('sguide.sign'), flow: 'governance' };
     }
     return null;
   }
@@ -262,9 +264,9 @@ export function computeActiveGuideCue(ctx = {}) {
   if (overlay === 'certificate') {
     if (ctx.certVerifyOpen === true) {
       if (!String(ctx.certVerifyInput || '').trim()) {
-        return { targetSelector: '#cert-verify-input', tone: 'next', label: 'Pegar JSON', flow: 'certificate' };
+        return { targetSelector: '#cert-verify-input', tone: 'next', label: t('sguide.pasteJson'), flow: 'certificate' };
       }
-      return { targetSelector: '#cert-verify-btn', tone: 'final', label: 'Verificar', flow: 'certificate' };
+      return { targetSelector: '#cert-verify-btn', tone: 'final', label: t('sguide.verify'), flow: 'certificate' };
     }
     return null;
   }
@@ -272,32 +274,32 @@ export function computeActiveGuideCue(ctx = {}) {
   // 13. Mapa de búsqueda de ubicación
   if (overlay === 'mapSearch') {
     if (!ctx.mapHasLocation) {
-      return { targetSelector: '#jp-map-search', tone: 'next', label: 'Buscar sitio', flow: 'mapSearch' };
+      return { targetSelector: '#jp-map-search', tone: 'next', label: t('sguide.searchPlace'), flow: 'mapSearch' };
     }
-    return { targetSelector: '#jp-map-apply', tone: 'final', label: 'Aplicar', flow: 'mapSearch' };
+    return { targetSelector: '#jp-map-apply', tone: 'final', label: t('sguide.apply'), flow: 'mapSearch' };
   }
 
   // 14. Instalar evento / concurso desde el Atlas
   if (overlay === 'mapCreateEvent') {
     if (String(ctx.mapEvtTitleInput || '').trim().length < 3) {
-      return { targetSelector: '#evt-title-in', tone: 'next', label: 'Paso 1/2', flow: 'mapEvent' };
+      return { targetSelector: '#evt-title-in', tone: 'next', label: t('sguide.step12'), flow: 'mapEvent' };
     }
-    return { targetSelector: '#evt-submit', tone: 'final', label: 'Publicar', flow: 'mapEvent' };
+    return { targetSelector: '#evt-submit', tone: 'final', label: t('sguide.publish'), flow: 'mapEvent' };
   }
 
   // 15. Menú principal superior izquierdo
   if (overlay === 'menu') {
     if (!consentAccepted) {
       if (ctx.expandedBoxId !== 'principal') {
-        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: 'Paso 1/2', flow: 'auth' };
+        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: t('sguide.step12'), flow: 'auth' };
       }
-      return { targetSelector: '[data-menu-act="openAuth"]', tone: 'next', label: 'Paso 2/2', flow: 'auth' };
+      return { targetSelector: '[data-menu-act="openAuth"]', tone: 'next', label: t('sguide.step22'), flow: 'auth' };
     }
     if (userUploadCount === 0) {
       if (ctx.expandedBoxId !== 'principal') {
-        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: 'Paso 1/2', flow: 'vault' };
+        return { targetSelector: '[data-menu-group="principal"]', tone: 'next', label: t('sguide.step12'), flow: 'vault' };
       }
-      return { targetSelector: '[data-menu-act="openVault"]', tone: 'next', label: 'Paso 2/2', flow: 'vault' };
+      return { targetSelector: '[data-menu-act="openVault"]', tone: 'next', label: t('sguide.step22'), flow: 'vault' };
     }
     return null;
   }
@@ -306,15 +308,15 @@ export function computeActiveGuideCue(ctx = {}) {
   if (!overlay) {
     if (ctx.collectionBuilderActive) {
       if (Number(ctx.collectionSelectedCount || 0) >= 2) {
-        return { targetSelector: '#cb-publish-btn', tone: 'next', label: 'Siguiente', flow: 'collection' };
+        return { targetSelector: '#cb-publish-btn', tone: 'next', label: t('sguide.next'), flow: 'collection' };
       }
-      return { targetSelector: '#collection-builder-bar', tone: 'next', label: 'Elige 2+ fotos', flow: 'collection' };
+      return { targetSelector: '#collection-builder-bar', tone: 'next', label: t('sguide.pick2Photos'), flow: 'collection' };
     }
     if (!consentAccepted) {
-      return { targetSelector: '#btn-top-back', tone: 'next', label: 'Paso 1', flow: 'auth' };
+      return { targetSelector: '#btn-top-back', tone: 'next', label: t('sguide.step1'), flow: 'auth' };
     }
     if (userUploadCount === 0) {
-      return { targetSelector: '#camera-fab', tone: 'next', label: 'Subir', flow: 'vault' };
+      return { targetSelector: '#camera-fab', tone: 'next', label: t('sguide.upload'), flow: 'vault' };
     }
   }
 

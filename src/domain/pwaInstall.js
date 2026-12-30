@@ -3,6 +3,8 @@
  * Sin dependencias DOM para garantizar pruebas unitarias determinísticas.
  */
 
+import { t } from '../i18n/index.js';
+
 export function detectPwaPlatform({
   userAgent = '',
   maxTouchPoints = 0,
@@ -35,9 +37,9 @@ export function resolveInstallActionState({
       visible: false,
       isInstalled: true,
       mode: 'installed',
-      label: 'Acceso directo activo',
-      subtitle: 'JoubiPick ya está abierto en modo app',
-      badge: 'Instalada',
+      label: t('pwa.installedLabel'),
+      subtitle: t('pwa.installedSub'),
+      badge: t('pwa.installedBadge'),
       instructions: null,
       androidApkUrl: null
     };
@@ -48,9 +50,9 @@ export function resolveInstallActionState({
       visible: true,
       isInstalled: false,
       mode: 'native_prompt',
-      label: 'Crear acceso directo en pantalla',
-      subtitle: 'Abre JoubiPick en 1 toque y sin barra del navegador',
-      badge: '1 toque',
+      label: t('pwa.createLabel'),
+      subtitle: t('pwa.nativeSub'),
+      badge: t('pwa.nativeBadge'),
       instructions: null,
       androidApkUrl
     };
@@ -61,13 +63,13 @@ export function resolveInstallActionState({
       visible: true,
       isInstalled: false,
       mode: 'ios_guide',
-      label: 'Agregar acceso directo (iPhone / iPad)',
-      subtitle: 'En Safari: Compartir → Agregar a pantalla de inicio',
-      badge: '2 pasos',
+      label: t('pwa.iosLabel'),
+      subtitle: t('pwa.iosSub'),
+      badge: t('pwa.iosBadge'),
       instructions: [
-        'Toca el botón Compartir (cuadro con flecha hacia arriba) en la barra de Safari.',
-        'Desliza hacia abajo y toca «Agregar a pantalla de inicio».',
-        'Pulsa «Agregar» para fijar el ícono de JoubiPick en tu pantalla.'
+        t('pwa.iosStep1'),
+        t('pwa.iosStep2'),
+        t('pwa.iosStep3')
       ],
       androidApkUrl: null
     };
@@ -75,29 +77,25 @@ export function resolveInstallActionState({
 
   const instructions = isAndroid
     ? [
-        'Toca el menú del navegador (⋮ o ≡) en la esquina superior o inferior.',
-        'Elige «Instalar aplicación» o «Agregar a la pantalla principal».',
-        'Confirma para fijar el ícono de JoubiPick en tu pantalla.'
+        t('pwa.androidStep1'),
+        t('pwa.androidStep2'),
+        t('pwa.androidStep3')
       ]
     : [
-        'Haz clic en el ícono de instalar en la barra de direcciones o abre el menú del navegador (⋮).',
-        'Selecciona «Instalar JoubiPick» o «Guardar y compartir → Crear acceso directo».',
-        'Confirma para abrir JoubiPick directo en su propia ventana.'
+        t('pwa.desktopStep1'),
+        t('pwa.desktopStep2'),
+        t('pwa.desktopStep3')
       ];
 
   return {
     visible: true,
     isInstalled: false,
     mode: 'browser_menu_guide',
-    label: 'Crear acceso directo en pantalla',
-    subtitle: isAndroid
-      ? 'Descarga la App Android o agrégala desde tu navegador'
-      : 'Menú del navegador → Instalar JoubiPick',
-    badge: isAndroid ? 'App APK' : 'Guía rápida',
+    label: t('pwa.createLabel'),
+    subtitle: isAndroid ? t('pwa.androidSub') : t('pwa.desktopSub'),
+    badge: isAndroid ? t('pwa.androidBadge') : t('pwa.desktopBadge'),
     instructions,
-    androidTip: isAndroid
-      ? 'Si en Chrome no aparece la opción en ⋮, verifica Ajustes → App de inicio o prueba abrir el enlace en Brave.'
-      : null,
+    androidTip: isAndroid ? t('pwa.androidTip') : null,
     androidApkUrl
   };
 }
@@ -116,7 +114,7 @@ export function resolveInstallFabLayout({
   );
   const useTopSlot = !notifFabVisible;
   const title = installState?.mode === 'native_prompt'
-    ? 'Instalar acceso directo en pantalla (1 toque)'
-    : (installState?.label || 'Crear acceso directo en pantalla');
+    ? t('pwa.fabNativeTitle')
+    : (installState?.label || t('pwa.createLabel'));
   return { visible, useTopSlot, title };
 }

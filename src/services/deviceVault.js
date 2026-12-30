@@ -5,6 +5,7 @@
  */
 
 import { isNonContentWord, isHashOrGarbageToken } from './speechSearch.js';
+import { t } from '../i18n/index.js';
 
 export const VAULT_FOLDER_NAME = 'Galeria JoubiPick';
 export const CAPACITOR_NATIVE_DIRECTORY = 'DOCUMENTS';
@@ -1074,19 +1075,19 @@ export function classifyImageQualityTier(item = {}) {
   const capped = Boolean(tb.antiCheatCapped || item?.technicalCapApplied);
 
   if (!capped && mp >= 12.0 && tecnica >= 0.80 && nitidez >= 70) {
-    return { tier: 'HD+', label: 'Ultra / Profesional (HD+)', color: '#7C3AED', usage: 'Impresión gran formato, publicidad y exclusiva' };
+    return { tier: 'HD+', label: t('quality.hdPlusLabel'), color: '#7C3AED', usage: t('quality.hdPlusUsage') };
   }
   if (!capped && mp >= 4.0 && tecnica >= 0.72 && nitidez >= 65) {
-    return { tier: 'HD', label: 'Alta Definición (HD)', color: '#137333', usage: 'Impresión, editorial profesional y comercial' };
+    return { tier: 'HD', label: t('quality.hdLabel'), color: '#137333', usage: t('quality.hdUsage') };
   }
   if (!capped && mp >= 1.0 && tecnica >= 0.50) {
-    return { tier: 'STD', label: 'Calidad Estándar (STD)', color: '#0B57D0', usage: 'Web, redes sociales, prensa digital y recreativo' };
+    return { tier: 'STD', label: t('quality.stdLabel'), color: '#0B57D0', usage: t('quality.stdUsage') };
   }
-  return { tier: 'REG', label: 'Calidad Regular (REG)', color: '#5F6368', usage: 'Referencia visual, testimonio o archivo documental' };
+  return { tier: 'REG', label: t('quality.regLabel'), color: '#5F6368', usage: t('quality.regUsage') };
 }
 
 export function formatImageDimensionsLine(tb = null) {
-  if (!tb || typeof tb !== 'object') return 'Tamaño original no disponible';
+  if (!tb || typeof tb !== 'object') return t('quality.sizeUnavailable');
   const parts = [];
   if (Number(tb.width) > 0 && Number(tb.height) > 0) {
     parts.push(`${Math.round(tb.width)} × ${Math.round(tb.height)} px`);
@@ -1098,7 +1099,7 @@ export function formatImageDimensionsLine(tb = null) {
   if (bytes > 0) {
     parts.push(bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`);
   }
-  return parts.length > 0 ? parts.join(' · ') : 'Tamaño original no disponible';
+  return parts.length > 0 ? parts.join(' · ') : t('quality.sizeUnavailable');
 }
 
 const COMMERCIAL_HINT_RE = /^(producto|marca|industria|petroleo|maquinaria|vehiculo|camioneta|arquitectura|edificio|alimento|ropa|equipo|construccion|tecnologia|comercial)$/;

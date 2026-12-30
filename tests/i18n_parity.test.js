@@ -19,6 +19,11 @@ import { buildRemoveSinglePhotoConfirmation } from '../src/domain/photoRemovalPo
 import { validateTopUpRequest } from '../src/domain/paymentsPolicy.js';
 import { buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
 import { ACCOUNT_STATE_LABELS } from '../src/domain/accountLifecycle.js';
+import { resolveInstallActionState } from '../src/domain/pwaInstall.js';
+import { DATE_PRESET_OPTIONS, formatDateFilterSummary } from '../src/domain/dateFilter.js';
+import { getNonPhotoWarningMeta } from '../src/domain/mediaIntegrity.js';
+import { computeActiveGuideCue } from '../src/domain/setupGuide.js';
+import { classifyImageQualityTier } from '../src/services/deviceVault.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -142,6 +147,11 @@ test('i18n Paquete B, C y D: todas las claves estáticas t(...) de UI/políticas
     'src/domain/paymentsPolicy.js',
     'src/domain/ownerGovernance.js',
     'src/domain/accountLifecycle.js',
+    'src/domain/pwaInstall.js',
+    'src/domain/dateFilter.js',
+    'src/domain/mediaIntegrity.js',
+    'src/domain/setupGuide.js',
+    'src/services/deviceVault.js',
     'src/services/notificationsFeed.js'
   ];
   const keyRegex = /\bt\(\s*'([a-zA-Z0-9_.-]+)'/g;
@@ -213,4 +223,29 @@ test('i18n v73: ACCOUNT_STATE_LABELS cambia dinámicamente entre ES, EN y PT', (
     setLang('es');
   }
   assert.equal(ACCOUNT_STATE_LABELS.active, 'Activo');
+});
+
+test('i18n Paquete E: pwaInstall, dateFilter, mediaIntegrity, deviceVault y setupGuide cambian dinámicamente ES/EN/PT', () => {
+  try {
+    setLang('en');
+    assert.equal(resolveInstallActionState({ isAndroid: true }).badge, 'APK App');
+    assert.equal(formatDateFilterSummary({ mode: '7d' }), 'Last 7 days');
+    assert.equal(DATE_PRESET_OPTIONS[1].label, 'Today');
+    assert.equal(getNonPhotoWarningMeta({ sourceMetadata: { mediaType: 'render_3d' } }).label, '3D Render / Design');
+    assert.equal(classifyImageQualityTier({ megapixels: 16, nitidez: 85, tecnica: 0.9 }).label, 'Ultra / Professional (HD+)');
+    assert.equal(computeActiveGuideCue({ overlay: 'auth', consentAccepted: true, userUploadCount: 0 }).label, 'Upload photo');
+
+    setLang('pt');
+    assert.equal(resolveInstallActionState({ isAndroid: true }).badge, 'App APK');
+    assert.equal(formatDateFilterSummary({ mode: '7d' }), 'Últimos 7 dias');
+    assert.equal(DATE_PRESET_OPTIONS[1].label, 'Hoje');
+    assert.equal(getNonPhotoWarningMeta({ sourceMetadata: { mediaType: 'render_3d' } }).label, 'Render 3D / Design');
+    assert.equal(classifyImageQualityTier({ megapixels: 16, nitidez: 85, tecnica: 0.9 }).label, 'Ultra / Profissional (HD+)');
+    assert.equal(computeActiveGuideCue({ overlay: 'auth', consentAccepted: true, userUploadCount: 0 }).label, 'Enviar foto');
+  } finally {
+    setLang('es');
+  }
+  assert.equal(formatDateFilterSummary({ mode: '7d' }), 'Últimos 7 días');
+  assert.equal(DATE_PRESET_OPTIONS[1].label, 'Hoy');
+  assert.equal(computeActiveGuideCue({ overlay: 'auth', consentAccepted: true, userUploadCount: 0 }).label, 'Subir foto');
 });

@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v73",
-  "apkVersionCode": 38,
-  "apkVersionName": "1.37",
+  "pwaVersion": "v74",
+  "apkVersionCode": 39,
+  "apkVersionName": "1.38",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "i18n v73 (ES/EN/PT): traducción completa de bloques residuales de Configuración (Estado, Progreso, respaldo github.io, privacidad de personas, guía visual, opciones avanzadas) y ACCOUNT_STATE_LABELS.",
+  "notes": "i18n Paquete E (ES/EN/PT): traducción completa de Asistente IA, Mis fotos y cámara, Autorizaciones, Instalación/APK, Fechas, Notificaciones, Compartir, 6D, Guía, Atlas secundario y ayudantes.",
   "releasedAt": "2026-12-29"
 }
