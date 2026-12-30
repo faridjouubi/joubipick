@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v72",
-  "apkVersionCode": 37,
-  "apkVersionName": "1.36",
+  "pwaVersion": "v73",
+  "apkVersionCode": 38,
+  "apkVersionName": "1.37",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "i18n Paquete D (ES/EN/PT): cierre multilingüe completo en avisos emergentes (main.js), notificaciones/novedades, validaciones de pagos, gobernanza y ecualizador UF.",
+  "notes": "i18n v73 (ES/EN/PT): traducción completa de bloques residuales de Configuración (Estado, Progreso, respaldo github.io, privacidad de personas, guía visual, opciones avanzadas) y ACCOUNT_STATE_LABELS.",
   "releasedAt": "2026-12-29"
 }

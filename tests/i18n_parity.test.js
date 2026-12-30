@@ -18,6 +18,7 @@ import { evaluateUfiPublicationEligibility } from '../src/domain/ufiPrivacyPolic
 import { buildRemoveSinglePhotoConfirmation } from '../src/domain/photoRemovalPolicy.js';
 import { validateTopUpRequest } from '../src/domain/paymentsPolicy.js';
 import { buildNotificationsAndNewsFeed } from '../src/services/notificationsFeed.js';
+import { ACCOUNT_STATE_LABELS } from '../src/domain/accountLifecycle.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -140,6 +141,7 @@ test('i18n Paquete B, C y D: todas las claves estáticas t(...) de UI/políticas
     'src/domain/photoRemovalPolicy.js',
     'src/domain/paymentsPolicy.js',
     'src/domain/ownerGovernance.js',
+    'src/domain/accountLifecycle.js',
     'src/services/notificationsFeed.js'
   ];
   const keyRegex = /\bt\(\s*'([a-zA-Z0-9_.-]+)'/g;
@@ -199,4 +201,16 @@ test('i18n Paquete D: pagos y notificaciones/novedades cambian dinámicamente en
   assert.equal(validateTopUpRequest({ chain: 'solana', token: 'USDT', amountUsd: 10, txHash: '0x' + 'a'.repeat(64) }).error, 'Red no soportada. Usa Polygon o BEP-20.');
   const feedEs = buildNotificationsAndNewsFeed({ profile: 'PI' });
   assert.ok(feedEs.notifications.some((n) => n.title.includes('Fuentes de Agua y Humedales')));
+});
+
+test('i18n v73: ACCOUNT_STATE_LABELS cambia dinámicamente entre ES, EN y PT', () => {
+  try {
+    setLang('en');
+    assert.equal(ACCOUNT_STATE_LABELS.active, 'Active');
+    setLang('pt');
+    assert.equal(ACCOUNT_STATE_LABELS.active, 'Ativo');
+  } finally {
+    setLang('es');
+  }
+  assert.equal(ACCOUNT_STATE_LABELS.active, 'Activo');
 });

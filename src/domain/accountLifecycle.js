@@ -10,6 +10,7 @@
  *   por la política firmada del propietario (`ownerGovernance.js`).
  */
 
+import { t } from '../i18n/index.js';
 import { getPolicyParam } from './ownerGovernance.js';
 import { releaseCommercialCollectionsBySponsor } from '../services/collectionsEngine.js';
 import { pauseSponsoredEventsAndBillboards } from '../services/billboardEngine.js';
@@ -25,9 +26,9 @@ export const ACCOUNT_STATES = Object.freeze({
 });
 
 export const ACCOUNT_STATE_LABELS = Object.freeze({
-  active: 'Activo',
-  inactive: 'Inactivo',
-  repose: 'En reposo'
+  get active() { return t('cfg.state.active'); },
+  get inactive() { return t('cfg.state.inactive'); },
+  get repose() { return t('cfg.state.repose'); }
 });
 
 function readStorageJson(key, fallback) {

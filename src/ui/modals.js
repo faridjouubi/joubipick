@@ -3147,7 +3147,7 @@ export class ModalManager {
               : t('profile.upgradeToPp');
             upBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', 'Actualización de perfil desde Configuración');
+              this.openProfileUpgrade(this.userProfile === 'PI' ? 'PE' : 'PP', t('cfg.upgradeReasonFromCfg'));
             });
             body.appendChild(upBtn);
           }
@@ -3172,34 +3172,34 @@ export class ModalManager {
             ? '#E6F4EA'
             : (inactEval.status === 'inactive' ? '#FEF7E0' : '#FCE8E6');
           const lastActDate = actState.lastActivityAt
-            ? new Date(actState.lastActivityAt).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', year: 'numeric' })
-            : 'Hoy';
+            ? formatDate(actState.lastActivityAt)
+            : t('cfg.today');
 
           const lifecycleBox = document.createElement('div');
           lifecycleBox.style.cssText = 'margin-top:8px;padding:8px 10px;border-radius:10px;background:#F1F3F4;border:1px solid #DADCE0;display:flex;flex-direction:column;gap:6px;font-size:0.72rem;color:#202124;';
           lifecycleBox.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span style="font-weight:700;">Estado</span>
+              <span style="font-weight:700;">${this.escAttr(t('cfg.statusLabel'))}</span>
               <span style="padding:2px 8px;border-radius:999px;font-weight:700;font-size:0.68rem;background:${statusBg};color:${statusColor};">${this.escAttr(ACCOUNT_STATE_LABELS[inactEval.status] || inactEval.label)}</span>
             </div>
-            ${inactEval.status !== 'active' ? `<button type="button" class="sub-fn-btn" id="cfg-reactivate-account-btn" style="justify-content:center;background:#E6F4EA;color:#0D652D;border-color:#137333;">Reactivar cuenta ahora</button>` : ''}
+            ${inactEval.status !== 'active' ? `<button type="button" class="sub-fn-btn" id="cfg-reactivate-account-btn" style="justify-content:center;background:#E6F4EA;color:#0D652D;border-color:#137333;">${this.escAttr(t('cfg.reactivateNow'))}</button>` : ''}
             <div style="border-top:1px solid #DADCE0;padding-top:6px;display:flex;flex-direction:column;gap:4px;">
               <div style="display:flex;justify-content:space-between;font-size:0.69rem;">
-                <span style="font-weight:600;">${this.userProfile === 'PP' ? 'Fotos aprobadas' : `Progreso hacia ${nextTier}`}</span>
-                <span style="font-weight:700;color:#0B57D0;">${this.userProfile === 'PP' ? `${validCount} fotos · Nivel máximo` : `${validCount} / ${tierElig.requiredUfCount} fotos aprobadas`}</span>
+                <span style="font-weight:600;">${this.escAttr(this.userProfile === 'PP' ? t('cfg.approvedPhotos') : t('cfg.progressTo', { tier: nextTier }))}</span>
+                <span style="font-weight:700;color:#0B57D0;">${this.escAttr(this.userProfile === 'PP' ? t('cfg.photosMaxLevel', { count: validCount }) : t('cfg.photosApprovedCount', { current: validCount, required: tierElig.requiredUfCount }))}</span>
               </div>
               <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
                 <div style="height:100%;width:${this.userProfile === 'PP' ? 100 : tierElig.progressPct}%;background:${this.userProfile === 'PP' || tierElig.progressPct >= 100 ? '#137333' : '#0B57D0'};"></div>
               </div>
               ${this.userProfile !== 'PP' && tierElig.requiredReferralsCount > 0 ? `
                 <div style="display:flex;justify-content:space-between;font-size:0.69rem;margin-top:4px;">
-                  <span style="font-weight:600;">Invitados activos (≥ ${tierElig.referralMinValidUf} UF c/u)</span>
+                  <span style="font-weight:600;">${this.escAttr(t('cfg.activeInvitees', { minUf: tierElig.referralMinValidUf }))}</span>
                   <span style="font-weight:700;color:${tierElig.referralsMet ? '#137333' : '#0B57D0'};">${activeRefs} / ${tierElig.requiredReferralsCount}</span>
                 </div>
                 <div style="height:6px;border-radius:999px;background:#DADCE0;overflow:hidden;">
                   <div style="height:100%;width:${tierElig.referralsProgressPct}%;background:${tierElig.referralsMet ? '#137333' : '#0B57D0'};"></div>
                 </div>
-                <button type="button" class="sub-fn-btn" id="cfg-invite-share-btn" style="margin-top:4px;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>Invitar pioneros (enlace)</span></button>
+                <button type="button" class="sub-fn-btn" id="cfg-invite-share-btn" style="margin-top:4px;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>${this.escAttr(t('cfg.invitePioneersBtn'))}</span></button>
               ` : ''}
             </div>
           `;
@@ -3249,11 +3249,11 @@ export class ModalManager {
             legacyNotice.className = 'cfg-item-box';
             legacyNotice.style.cssText = 'border:1px solid #F59E0B;background:#FFFBEB;';
             legacyNotice.innerHTML = `
-              <div style="font-size:0.74rem;font-weight:700;color:#92400E;">Dirección de respaldo (github.io)</div>
+              <div style="font-size:0.74rem;font-weight:700;color:#92400E;">${this.escAttr(t('cfg.legacyTitle'))}</div>
               <div style="font-size:0.69rem;color:#78350F;line-height:1.4;margin:4px 0 8px;">
-                Esta copia mantiene tus datos guardados aquí. Para usar la dirección oficial más rápida, respalda primero tu llave/carpeta local y abre <strong>joubipick.pages.dev</strong>.
+                ${this.escAttr(t('cfg.legacyBody')).replace('joubipick.pages.dev', '<strong>joubipick.pages.dev</strong>')}
               </div>
-              <button type="button" class="sub-fn-btn" id="cfg-open-official-pages" style="width:100%;justify-content:center;">Abrir joubipick.pages.dev</button>
+              <button type="button" class="sub-fn-btn" id="cfg-open-official-pages" style="width:100%;justify-content:center;">${this.escAttr(t('cfg.legacyOpenOfficial'))}</button>
             `;
             body.appendChild(legacyNotice);
             legacyNotice.querySelector('#cfg-open-official-pages')?.addEventListener('click', (ev) => {
@@ -3269,7 +3269,7 @@ export class ModalManager {
               downBtn.className = 'sub-fn-btn';
               downBtn.id = 'cfg-downgrade-pi-btn';
               downBtn.style.cssText = 'margin-top:6px;justify-content:center;color:#8C1D18;border-color:#F2B8B5;background:#FFFFFF;';
-              downBtn.textContent = 'Cambiar a nivel Inicial (PI)';
+              downBtn.textContent = t('cfg.downgradePiBtn');
               downBtn.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 this.pendingDowngradeConfirm = true;
@@ -3280,10 +3280,10 @@ export class ModalManager {
               const confirmBox = document.createElement('div');
               confirmBox.style.cssText = 'margin-top:6px;padding:8px 10px;border-radius:10px;background:#FCE8E6;border:1px solid #D93025;display:flex;flex-direction:column;gap:6px;font-size:0.70rem;color:#8C1D18;';
               confirmBox.innerHTML = `
-                <div><strong>Confirmar regreso a PI:</strong> se liberarán tus colecciones CP/CC activas y se pausarán tus concursos/vallas activas. Tu saldo JPK y tus UF locales permanecen intactos.</div>
+                <div><strong>${this.escAttr(t('cfg.downgradeConfirmTitle'))}</strong> ${this.escAttr(t('cfg.downgradeConfirmBody'))}</div>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-cancel" style="flex:1;justify-content:center;background:#FFFFFF;color:#202124;">Cancelar</button>
-                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-confirm" style="flex:1;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;">Confirmar regreso a PI</button>
+                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-cancel" style="flex:1;justify-content:center;background:#FFFFFF;color:#202124;">${this.escAttr(t('cfg.downgradeCancel'))}</button>
+                  <button type="button" class="sub-fn-btn" id="cfg-downgrade-confirm" style="flex:1;justify-content:center;background:#B3261E;color:#FFFFFF;border-color:#B3261E;">${this.escAttr(t('cfg.downgradeConfirmBtn'))}</button>
                 </div>
               `;
               body.appendChild(confirmBox);
@@ -3310,13 +3310,13 @@ export class ModalManager {
               chip.type = 'button';
               chip.className = 'pick-chip' + (this.userProfile === p ? ' active' : '');
               chip.textContent =
-                p === 'PI' ? 'PI (inicial)' : p === 'PE' ? 'PE (especial)' : 'PP (profesional)';
+                p === 'PI' ? t('cfg.tierPi') : p === 'PE' ? t('cfg.tierPe') : t('cfg.tierPp');
               chip.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 this.userProfile = p;
                 this.syncBarStates();
                 this.onProfileChange?.(p);
-                this.onShowToast?.(`Modo prueba · Perfil cambiado a ${chip.textContent}`);
+                this.onShowToast?.(t('cfg.testModeToast', { label: chip.textContent }));
                 this.render();
               });
               row.appendChild(chip);
@@ -3328,9 +3328,9 @@ export class ModalManager {
             govRow.style.marginTop = '6px';
             const curGov = getGovernanceRole();
             [
-              { key: GOVERNANCE_ROLES.USER, label: 'Rol: Estándar' },
-              { key: GOVERNANCE_ROLES.AUDITOR, label: 'Rol: Auditor' },
-              { key: GOVERNANCE_ROLES.ADMIN, label: 'Rol: Administrador' }
+              { key: GOVERNANCE_ROLES.USER, label: t('cfg.roleUser') },
+              { key: GOVERNANCE_ROLES.AUDITOR, label: t('cfg.roleAuditor') },
+              { key: GOVERNANCE_ROLES.ADMIN, label: t('cfg.roleAdmin') }
             ].forEach((r) => {
               const gChip = document.createElement('button');
               gChip.type = 'button';
@@ -3339,7 +3339,7 @@ export class ModalManager {
               gChip.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 setGovernanceRole(r.key);
-                this.onShowToast?.(`Rol de gobernanza: ${r.label}`);
+                this.onShowToast?.(t('cfg.govRoleToast', { label: r.label }));
                 this.render();
               });
               govRow.appendChild(gChip);
@@ -3352,21 +3352,21 @@ export class ModalManager {
           const scopeWrap = document.createElement('div');
           scopeWrap.style.cssText = 'margin-top:6px;display:flex;flex-direction:column;gap:3px;';
           scopeWrap.innerHTML = `
-            <label for="cfg-diffusion-scope" style="font-size:0.67rem;font-weight:600;color:var(--md-text-secondary);">Quién ve mis fotos con personas</label>
+            <label for="cfg-diffusion-scope" style="font-size:0.67rem;font-weight:600;color:var(--md-text-secondary);">${this.escAttr(t('cfg.whoSeesPeople'))}</label>
             <select id="cfg-diffusion-scope" class="auth-key-input" style="font-size:0.70rem;padding:6px 8px;">
-              <option value="${DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY}" ${curScope === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY ? 'selected' : ''}>Ocultar en mi ciudad (recomendado)</option>
-              <option value="${DIFFUSION_SCOPES.LOCAL_COMMERCIAL}" ${curScope === DIFFUSION_SCOPES.LOCAL_COMMERCIAL ? 'selected' : ''}>Mostrar también en mi ciudad</option>
-              <option value="${DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY}" ${curScope === DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY ? 'selected' : ''}>Solo yo (no publicar)</option>
+              <option value="${DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY}" ${curScope === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY ? 'selected' : ''}>${this.escAttr(t('cfg.scopeHideCity'))}</option>
+              <option value="${DIFFUSION_SCOPES.LOCAL_COMMERCIAL}" ${curScope === DIFFUSION_SCOPES.LOCAL_COMMERCIAL ? 'selected' : ''}>${this.escAttr(t('cfg.scopeShowCity'))}</option>
+              <option value="${DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY}" ${curScope === DIFFUSION_SCOPES.PRIVATE_PEOPLE_ONLY ? 'selected' : ''}>${this.escAttr(t('cfg.scopeOnlyMe'))}</option>
             </select>
           `;
           scopeWrap.querySelector('#cfg-diffusion-scope')?.addEventListener('change', (ev) => {
             ev.stopPropagation();
             const saved = setUserDiffusionScope(ev.target.value);
             const msg = saved === DIFFUSION_SCOPES.GLOBAL_OUT_OF_LOCALITY
-              ? `Escudo local activo (${shieldKm} km): fotos con personas ocultas en tu ciudad`
+              ? t('cfg.scopeToastShield', { km: shieldKm })
               : (saved === DIFFUSION_SCOPES.LOCAL_COMMERCIAL
-                ? 'Difusión local habilitada para tus fotos con personas'
-                : 'Fotos con personas reservadas solo en tu galería local');
+                ? t('cfg.scopeToastLocal')
+                : t('cfg.scopeToastPrivate'));
             this.onShowToast?.(msg);
           });
           body.appendChild(scopeWrap);
@@ -3374,11 +3374,11 @@ export class ModalManager {
           const guideOn = isVisualGuideEnabled();
           const guideToggle = document.createElement('label');
           guideToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-primary);margin-top:6px;cursor:pointer;';
-          guideToggle.innerHTML = `<input type="checkbox" ${guideOn ? 'checked' : ''} /><span>Ayuda visual paso a paso (marcos rojo / verde)</span>`;
+          guideToggle.innerHTML = `<input type="checkbox" ${guideOn ? 'checked' : ''} /><span>${this.escAttr(t('cfg.visualGuideLabel'))}</span>`;
           guideToggle.querySelector('input')?.addEventListener('change', (ev) => {
             ev.stopPropagation();
             const next = setVisualGuideEnabled(Boolean(ev.target.checked));
-            this.onShowToast?.(next ? 'Guía visual paso a paso activada' : 'Guía visual paso a paso desactivada');
+            this.onShowToast?.(next ? t('cfg.visualGuideOn') : t('cfg.visualGuideOff'));
             this.applyVisualGuideCue();
           });
           body.appendChild(guideToggle);
@@ -3388,7 +3388,7 @@ export class ModalManager {
             clearBtn.type = 'button';
             clearBtn.className = 'sub-fn-btn';
             clearBtn.style.marginTop = '6px';
-            clearBtn.innerHTML = '<span>Limpiar mis fotos de prueba (volver a demo)</span><span style="color:var(--md-primary);font-weight:700;">›</span>';
+            clearBtn.innerHTML = `<span>${this.escAttr(t('cfg.clearTestPhotos'))}</span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
             clearBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               this.requestClearUserGallery();
@@ -3400,17 +3400,17 @@ export class ModalManager {
           advDetails.className = 'jp-tech-details';
           advDetails.style.marginTop = '8px';
           const serverLabel = this.state.serverConnected
-            ? 'Servidor: Conectado (v3.1)'
+            ? t('cfg.serverConnected')
             : (this.state.ufiGlobalStats?.connected
-              ? `Nodo UFI: Conectado (${this.state.ufiGlobalStats.uniqueNodes || 1} nodos)`
-              : 'Nodo UFI: Sin conexión');
+              ? t('cfg.ufiNodeConnected', { nodes: this.state.ufiGlobalStats.uniqueNodes || 1 })
+              : t('cfg.ufiNodeOffline'));
           const govSession = getGovernanceSession();
           advDetails.innerHTML = `
-            <summary>Opciones avanzadas y estado de cuenta</summary>
+            <summary>${this.escAttr(t('cfg.advSummary'))}</summary>
             <div class="jp-tech-details-body" id="cfg-adv-body">
-              <div>Última actividad: ${this.escAttr(lastActDate)} · Inactivo a los ${inactEval.inactivityDays} d · En reposo a los ${inactEval.reposeDays} d</div>
-              <div>Escudo de proximidad local: ${shieldKm} km.</div>
-              <div>${this.state.activeUniqueCount || this.state.activeItems.length} UF únicas en UFI · ${serverLabel}</div>
+              <div>${this.escAttr(t('cfg.advLastAct', { date: lastActDate, inact: inactEval.inactivityDays, repose: inactEval.reposeDays }))}</div>
+              <div>${this.escAttr(t('cfg.advLocalShield', { km: shieldKm }))}</div>
+              <div>${this.escAttr(t('cfg.advUniqueUf', { count: this.state.activeUniqueCount || this.state.activeItems.length, server: serverLabel }))}</div>
             </div>
           `;
           const advBody = advDetails.querySelector('#cfg-adv-body');
@@ -3419,7 +3419,7 @@ export class ModalManager {
           ownerGovBtn.className = 'sub-fn-btn';
           ownerGovBtn.id = 'cfg-open-owner-gov';
           ownerGovBtn.style.marginTop = '4px';
-          ownerGovBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza y acceso de propietario${govSession ? ` (${govSession.role})` : ''}</span></span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
+          ownerGovBtn.innerHTML = `<span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>${this.escAttr(t('cfg.ownerGovBtn'))}${govSession ? ` (${this.escAttr(govSession.role)})` : ''}</span></span><span style="color:var(--md-primary);font-weight:700;">›</span>`;
           ownerGovBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             this.open('ownerGovernance');
@@ -3429,7 +3429,7 @@ export class ModalManager {
           if (isProfileTestModeAllowed()) {
             const testToggle = document.createElement('label');
             testToggle.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:0.68rem;color:var(--md-text-secondary);margin-top:4px;cursor:pointer;';
-            testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>Modo prueba de perfiles (desarrollo)</span>`;
+            testToggle.innerHTML = `<input type="checkbox" ${testMode ? 'checked' : ''} /><span>${this.escAttr(t('cfg.profileTestToggle'))}</span>`;
             testToggle.querySelector('input')?.addEventListener('change', (ev) => {
               ev.stopPropagation();
               setProfileTestMode(Boolean(ev.target.checked));
@@ -3452,7 +3452,7 @@ export class ModalManager {
             if (fn.isActive) {
               btn.style.cssText = 'background:#E8F0FE;border:1px solid #0B57D0;color:#0B57D0;font-weight:700;';
             }
-            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? (fn.isActive ? '<span style="font-size:0.68rem;font-weight:800;color:#0B57D0;">Activo</span>' : '<span style="color:var(--md-primary);font-weight:700;">›</span>') : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>${fn.minProfile}</span></span>`}`;
+            btn.innerHTML = `<span>${fn.label}</span>${fnAllowed ? (fn.isActive ? `<span style="font-size:0.68rem;font-weight:800;color:#0B57D0;">${this.escAttr(t('cfg.state.active'))}</span>` : '<span style="color:var(--md-primary);font-weight:700;">›</span>') : `<span class="jp-btn-ic" style="font-size:0.72rem;color:#B06000;">${this.ic('lock', { size: 12 })}<span>${fn.minProfile}</span></span>`}`;
             btn.addEventListener('click', (ev) => {
               ev.stopPropagation();
               if (!fnAllowed) {
