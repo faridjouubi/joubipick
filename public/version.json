@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v75",
-  "apkVersionCode": 40,
-  "apkVersionName": "1.39",
+  "pwaVersion": "v76",
+  "apkVersionCode": 41,
+  "apkVersionName": "1.40",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "i18n Paquete F (ES/EN/PT): traducción completa de Comercio/Pagos (PE/PP), Gobernanza, Ecualizador, Certificados IDU, Colecciones CP/CC, Concursos/Vallas y Ascenso de perfil.",
+  "notes": "Fluidez y respuesta instantánea: elimina el retardo de ~1 s al tocar botones (caché de conteo, políticas y ordenamiento semántico 10× más rápido) y suaviza el arrastre/inercia del mosaico en móvil y escritorio.",
   "releasedAt": "2026-12-29"
 }

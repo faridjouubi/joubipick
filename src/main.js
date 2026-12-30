@@ -132,6 +132,7 @@ import { buildNotificationsAndNewsFeed, loadAllCatalogEvents } from './services/
 import {
   COLLECTIONS_STORAGE_KEY,
   loadCommercialCollections,
+  getActiveCollectionsCount,
   evaluateCollectionEligibility,
   sortPoolForCollectionBuilder,
   computeCollectionEconomics,
@@ -400,6 +401,7 @@ let currentContinuityDirHandle = null;
 let currentContinuityPermission = 'none';
 let vaultClearEpoch = 0;
 let lastMatchedPool = null;
+let lastFilterMatchedCount = 0;
 let lastSelectedMosaicItem = null;
 let uiComponentsReady = false;
 let collectionBuilderActive = false;
@@ -898,10 +900,17 @@ function isItemAllowedInUfiView(it) {
 }
 
 function getFullVisualUniverse({ includePrivateOwn = false } = {}) {
+  const blockMinorsInUfi = includePrivateOwn ? false : Boolean(getPolicyParam('blockMinorsInUfi'));
+  const shieldRadiusKm = includePrivateOwn ? 0 : Number(getPolicyParam('peopleLocalShieldRadiusKm') ?? 50);
+  const userDiffScope = includePrivateOwn ? undefined : getUserDiffusionScope();
   const visual = baseCatalog.filter((it) => {
     const u = String(it.thumbnailUrl || it.mediaUrl || '');
     if (!u || u.startsWith('blob:') || isSvgPlaceholderThumbnail(u)) return false;
-    if (!includePrivateOwn && !isItemAllowedInUfiView(it)) return false;
+    if (!includePrivateOwn && !isItemEligibleForUfiMosaic(it, {
+      blockMinorsInUfi,
+      shieldRadiusKm,
+      userDiffusionScope: it?.isUserUpload ? userDiffScope : undefined
+    })) return false;
     return true;
   });
   const sharedFirst = visual.filter((it) => Boolean(it.isSharedFocus));
@@ -1286,7 +1295,8 @@ function getFilterResult() {
       broadenedLabel: null
     };
   }
-  const activePool = getActiveBasePool({ includePrivateOwn });
+  const userVisual = fullUniverse.filter((it) => Boolean(it.isUserUpload));
+  const activePool = userVisual.length > 0 ? userVisual : fullUniverse;
   const activeColIndex = onlyCollectionsMode ? buildActiveCollectionIndex(loadCommercialCollections()) : null;
   const dateActive = isDateFilterActive(dateFilter);
   const strictCollection = Boolean(onlyMyGallery || onlyCollectionsMode || sharedCpSpec || dateActive);
@@ -3098,7 +3108,7 @@ function handleFocalItemChange(focalItem) {
 
 let atlasReturnState = null;
 
-function syncAtlasFabVisibility() {
+function syncAtlasFabVisibility(opts = {}) {
   if (uiComponentsReady) modals.syncTopBackButton({ mapOpen: mapExplorer.isOpen() });
   if (!atlasFabEl || !uiComponentsReady) return;
   const baseBlocked = mapExplorer.isOpen() || !splashEl?.classList.contains('is-done') || collectionBuilderActive;
@@ -3108,8 +3118,10 @@ function syncAtlasFabVisibility() {
   if (shareAppFabEl) shareAppFabEl.classList.toggle('is-hidden', hideTopFabs);
   if (collectionsFabEl) {
     collectionsFabEl.classList.toggle('is-hidden', baseBlocked);
-    if (collectionsFabBadgeEl) {
-      const activeColsCount = loadCommercialCollections().filter((c) => c && c.status === 'active').length;
+    if (collectionsFabBadgeEl && !baseBlocked) {
+      const activeColsCount = Number.isFinite(Number(opts?.activeColsCount))
+        ? Number(opts.activeColsCount)
+        : getActiveCollectionsCount();
       if (activeColsCount > 0) {
         collectionsFabBadgeEl.textContent = activeColsCount > 9 ? '9+' : String(activeColsCount);
         collectionsFabBadgeEl.style.display = 'inline-block';
@@ -3122,7 +3134,9 @@ function syncAtlasFabVisibility() {
     const dateActive = isDateFilterActive(dateFilter);
     const contestActive = Boolean(focusedContestFilter);
     const hasSearchFilter = Boolean(String(textQuery || '').trim() || selectedTerms.length > 0 || contestActive);
-    const matchedNow = getFilterResult().matchedCount;
+    const matchedNow = Number.isFinite(Number(opts?.matchedCount))
+      ? Number(opts.matchedCount)
+      : lastFilterMatchedCount;
     const zeroSearchMatch = hasSearchFilter && matchedNow === 0;
     const showScopePill = (onlyMyGallery || onlyCollectionsMode || dateActive || contestActive || zeroSearchMatch) && !baseBlocked && !focusedCollectionId;
     mosaicViewPillEl.classList.toggle('is-hidden', !showScopePill);
@@ -3376,9 +3390,9 @@ const canvas = new Canvas(
         modals.open('commercial');
       }
     } else {
-      playUiSound('focus');
       lastSelectedMosaicItem = clickedItem || null;
       modals.open('6d', null, clickedItem);
+      playUiSound('focus');
     }
   },
   {
@@ -3610,6 +3624,7 @@ function refreshCanvas() {
     }
   }
   const filterRes = getFilterResult();
+  lastFilterMatchedCount = Number(filterRes.matchedCount || 0);
   const filtered = filterRes.items;
   const activeUniqueCount = new Set(filtered.map((it) => it.id || it.iduId)).size;
   const matchedItems = filterRes.matchedCount > 0 && Array.isArray(filtered._matchedItems)
@@ -3668,7 +3683,10 @@ function refreshCanvas() {
     collectionBuilderActive,
     collectionSelectedCount: collectionSelectedIds.length
   });
-  syncAtlasFabVisibility();
+  syncAtlasFabVisibility({
+    matchedCount: lastFilterMatchedCount,
+    activeColsCount: activeCols.filter((c) => c && c.status === 'active').length
+  });
   syncCollectionSuggestionPill(matchedItems, activeCols);
 }
 
@@ -3876,12 +3894,11 @@ mvpResetBtnEl?.addEventListener('click', (e) => {
   showToast(t('toast.showingFullUfi'));
 });
 document.getElementById('btn-bottom-pick')?.addEventListener('click', () => {
-  playUiSound('pick');
   atlasReturnState = null;
   mapExplorer.close();
   modals.setState({ focalItem: canvas.getActiveFocalItem() || lastSelectedMosaicItem || null });
   modals.open('pick');
-  syncAtlasFabVisibility();
+  playUiSound('pick');
 });
 document.getElementById('btn-bottom-home')?.addEventListener('click', resetHomeView);
 
@@ -4585,6 +4602,9 @@ async function bootstrap() {
   applyDomI18n();
   subscribeLangChange(() => {
     applyDomI18n();
+    if (typeof canvas !== 'undefined' && canvas && typeof canvas.clearRenderCaches === 'function') {
+      canvas.clearRenderCaches();
+    }
     if (typeof mapExplorer !== 'undefined' && mapExplorer && typeof mapExplorer.applyI18n === 'function') {
       mapExplorer.applyI18n();
     }

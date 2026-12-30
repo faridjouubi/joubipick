@@ -350,20 +350,32 @@ export async function applySignedPolicy(doc, { ownerPublicKeyJwk = OWNER_PUBLIC_
   return { ok: true, version: doc.version };
 }
 
+let _cachedParamsRef = Symbol('uninitialized');
+let _cachedParamsVal = null;
+
+function getCachedSanitizedParams() {
+  if (_cachedParamsRef !== _activeSigned || !_cachedParamsVal) {
+    _cachedParamsRef = _activeSigned;
+    _cachedParamsVal = sanitizePolicyParams(_activeSigned ? _activeSigned.params : {});
+  }
+  return _cachedParamsVal;
+}
+
 export function getActivePolicy() {
+  const cached = getCachedSanitizedParams();
   if (_activeSigned) {
     return {
-      params: sanitizePolicyParams(_activeSigned.params),
+      params: { ...cached },
       version: Number(_activeSigned.version || 0),
       source: 'signed',
       issuedAt: _activeSigned.issuedAt || null
     };
   }
-  return { params: sanitizePolicyParams({}), version: 0, source: 'default', issuedAt: null };
+  return { params: { ...cached }, version: 0, source: 'default', issuedAt: null };
 }
 
 export function getPolicyParam(key) {
-  return getActivePolicy().params[key];
+  return getCachedSanitizedParams()[key];
 }
 
 export async function loadPlatformPolicy({ url = './policy.json', fetchImpl = globalThis.fetch, ownerPublicKeyJwk = OWNER_PUBLIC_KEY_JWK } = {}) {

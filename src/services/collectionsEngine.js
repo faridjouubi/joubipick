@@ -440,8 +440,19 @@ function registerCollectionBillboardSlide(collection, firstThumbUrl = '') {
   } catch {}
 }
 
+let _activeCountRaw = undefined;
+let _activeCountVal = 0;
+let _activeCountNextExpiryMs = Infinity;
+
+function invalidateActiveCollectionsCountCache() {
+  _activeCountRaw = undefined;
+  _activeCountVal = 0;
+  _activeCountNextExpiryMs = Infinity;
+}
+
 function saveAllCollections(list) {
   const safeList = Array.isArray(list) ? list : [];
+  invalidateActiveCollectionsCountCache();
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(safeList));
@@ -457,6 +468,36 @@ function saveAllCollections(list) {
       }));
       localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(compact));
     } catch {}
+  }
+}
+
+/**
+ * Devuelve el número de colecciones activas sin ejecutar JSON.parse cuando el
+ * contenido serializado en localStorage no cambió y ninguna colección venció.
+ */
+export function getActiveCollectionsCount(nowMs = Date.now()) {
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const raw = localStorage.getItem(COLLECTIONS_STORAGE_KEY);
+    if (raw === _activeCountRaw && nowMs < _activeCountNextExpiryMs) {
+      return _activeCountVal;
+    }
+    const list = loadCommercialCollections(nowMs);
+    let count = 0;
+    let nextExpiryMs = Infinity;
+    for (const c of list) {
+      if (c && c.status === 'active') {
+        count++;
+        const exp = Number(c.expiresAtMs || 0);
+        if (exp > nowMs && exp < nextExpiryMs) nextExpiryMs = exp;
+      }
+    }
+    _activeCountRaw = localStorage.getItem(COLLECTIONS_STORAGE_KEY);
+    _activeCountVal = count;
+    _activeCountNextExpiryMs = nextExpiryMs;
+    return count;
+  } catch {
+    return 0;
   }
 }
 

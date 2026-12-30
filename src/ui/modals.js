@@ -596,6 +596,8 @@ export class ModalManager {
 
   setState(patch) {
     this.state = { ...this.state, ...patch };
+    const keys = patch && typeof patch === 'object' ? Object.keys(patch) : [];
+    if (keys.length === 1 && keys[0] === 'focalItem') return;
     if (typeof document !== 'undefined' && !this.activeOverlay) {
       this.applyVisualGuideCue();
     }
@@ -917,6 +919,7 @@ export class ModalManager {
         return Boolean(c?.status === 'active' && c?.negotiation?.pendingOffer);
       })(),
       colIsSponsorPp: (() => {
+        if (this.activeOverlay !== 'collectionDetail') return false;
         const activeCol = this.activeCollectionId
           ? loadCommercialCollections().find((c) => c?.id === this.activeCollectionId)
           : null;

@@ -19,6 +19,13 @@ import {
   isBillboardLatticeSlot,
   selectVisibleBillboardAssignments
 } from '../domain/billboardPolicy.js';
+import {
+  MOSAIC_TAP_THRESHOLD_TOUCH_PX,
+  MOSAIC_TAP_THRESHOLD_MOUSE_PX,
+  computeSmoothedDragVelocity,
+  finalizeReleaseVelocity,
+  stepCameraPhysics
+} from '../domain/canvasPhysics.js';
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -52,6 +59,13 @@ export class Canvas {
 
     this.isDragging = false;
     this.dragStart = { x: 0, y: 0 };
+    this._dragOriginScreen = { x: 0, y: 0 };
+    this._dragIsTouch = false;
+    this._lastTouchMs = 0;
+    this._lastFrameMs = 0;
+    this._lastRenderCamKey = '';
+    this._lastVisible = [];
+    this._tileMetaCache = new Map();
     this.dragMoved = false;
 
     this.velocity = { x: 0, y: 0 };
@@ -143,7 +157,7 @@ export class Canvas {
   requestRender() {
     this.dirty = true;
     if (this.rafId === null) {
-      this.rafId = requestAnimationFrame(() => this.loop());
+      this.rafId = requestAnimationFrame((ts) => this.loop(ts));
     }
   }
 
@@ -158,8 +172,33 @@ export class Canvas {
     this.requestRender();
   }
 
+  clearRenderCaches() {
+    this._tileMetaCache.clear();
+    this._lastRenderCamKey = '';
+    this.requestRender();
+  }
+
+  getCachedTileMeta(item) {
+    const key = item?.id || item?.tileKey;
+    if (key && this._tileMetaCache.has(key)) return this._tileMetaCache.get(key);
+    const meta = {
+      frameStyle: this.resolveTileFrameStyle(item, false),
+      quality: classifyImageQualityTier(item),
+      warnMeta: getNonPhotoWarningMeta(item),
+      displayTitle: formatDisplayTitle(item, { fallback: t('canvas.photoFallback'), maxLen: 38 }),
+      noSignalTitle: formatDisplayTitle(item, { fallback: t('canvas.noSignalFallback'), maxLen: 34 })
+    };
+    if (key) {
+      if (this._tileMetaCache.size > 1500) this._tileMetaCache.clear();
+      this._tileMetaCache.set(key, meta);
+    }
+    return meta;
+  }
+
   setItems(items) {
     this.items = items || [];
+    this._tileMetaCache.clear();
+    this._lastRenderCamKey = '';
     const isSearchActive = Boolean(this.searchMatchContext?.active);
     const rawSeedCount = Number(items?._seedCount) || 1;
     if (Array.isArray(items?._sourcePool) && items._sourcePool.length > 0) {
@@ -222,6 +261,7 @@ export class Canvas {
       seen.add(url);
       this.loadImageUrl(url, idx < 10);
       idx++;
+      if (idx >= 42) break;
     }
   }
 
@@ -384,11 +424,13 @@ export class Canvas {
   attachEvents() {
     const blocked = () => (typeof this.isInteractionBlocked === 'function' ? this.isInteractionBlocked() : false);
 
-    const onStart = (clientX, clientY) => {
+    const onStart = (clientX, clientY, isTouch = false) => {
       if (blocked()) return;
       this.onMosaicActivity?.('touch');
       this.isDragging = true;
       this.dragMoved = false;
+      this._dragOriginScreen = { x: clientX, y: clientY };
+      this._dragIsTouch = isTouch;
       const z = Math.max(MIN_ZOOM, this.targetCamera.zoom || 1.0);
       this.dragStart = { x: clientX / z - this.targetCamera.x, y: clientY / z - this.targetCamera.y };
       this.velocity = { x: 0, y: 0 };
@@ -399,7 +441,7 @@ export class Canvas {
     const onMove = (clientX, clientY) => {
       if (!this.isDragging || blocked()) return;
       const now = performance.now();
-      const dt = Math.max(1, now - this.lastMoveTime);
+      const dt = now - this.lastMoveTime;
       const z = Math.max(MIN_ZOOM, this.targetCamera.zoom || 1.0);
       const prevX = this.targetCamera.x;
       const prevY = this.targetCamera.y;
@@ -409,36 +451,63 @@ export class Canvas {
 
       const dx = this.targetCamera.x - prevX;
       const dy = this.targetCamera.y - prevY;
-      if (Math.hypot(dx * z, dy * z) > 4) this.dragMoved = true;
+      const threshold = this._dragIsTouch ? MOSAIC_TAP_THRESHOLD_TOUCH_PX : MOSAIC_TAP_THRESHOLD_MOUSE_PX;
+      if (!this.dragMoved && Math.hypot(clientX - this._dragOriginScreen.x, clientY - this._dragOriginScreen.y) > threshold) {
+        this.dragMoved = true;
+      }
 
-      this.velocity = { x: (dx / dt) * 16, y: (dy / dt) * 16 };
+      this.velocity = computeSmoothedDragVelocity({
+        prevVel: this.velocity,
+        dxWorld: dx,
+        dyWorld: dy,
+        dtMs: dt,
+        zoom: z
+      });
       this.lastMoveTime = now;
-      this.onMosaicActivity?.('move');
       this.requestRender();
     };
 
     const onEnd = (clientX, clientY) => {
       if (!this.isDragging) return;
-      if (!this.dragMoved && this.onItemClick && !blocked()) {
-        this.handleTap(clientX, clientY);
-      }
       this.isDragging = false;
+      if (!this.dragMoved && this.onItemClick && !blocked()) {
+        this.velocity = { x: 0, y: 0 };
+        this.handleTap(clientX, clientY);
+      } else {
+        this.velocity = finalizeReleaseVelocity({
+          vel: this.velocity,
+          nowMs: performance.now(),
+          lastMoveMs: this.lastMoveTime,
+          zoom: this.targetCamera.zoom
+        });
+      }
       this.onMosaicActivity?.('end');
       this.onCameraChange?.(this.targetCamera);
       this.requestRender();
     };
 
-    this.canvas.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY));
-    window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
-    window.addEventListener('mouseup', (e) => onEnd(e.clientX, e.clientY));
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (performance.now() - this._lastTouchMs < 450) return;
+      onStart(e.clientX, e.clientY, false);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (performance.now() - this._lastTouchMs < 450) return;
+      onMove(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (performance.now() - this._lastTouchMs < 450) return;
+      onEnd(e.clientX, e.clientY);
+    });
 
     this.canvas.addEventListener('touchstart', (e) => {
+      this._lastTouchMs = performance.now();
       if (blocked()) return;
       if (e.touches.length === 1) {
-        onStart(e.touches[0].clientX, e.touches[0].clientY);
+        onStart(e.touches[0].clientX, e.touches[0].clientY, true);
       } else if (e.touches.length === 2) {
         this.onMosaicActivity?.('touch');
         this.isDragging = false;
+        this.velocity = { x: 0, y: 0 };
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         this.initialPinchDistance = Math.hypot(dx, dy);
@@ -447,6 +516,7 @@ export class Canvas {
     }, { passive: true });
 
     window.addEventListener('touchmove', (e) => {
+      this._lastTouchMs = performance.now();
       if (blocked()) return;
       if (e.touches.length === 1 && this.isDragging) {
         onMove(e.touches[0].clientX, e.touches[0].clientY);
@@ -455,12 +525,12 @@ export class Canvas {
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const scale = Math.hypot(dx, dy) / this.initialPinchDistance;
         this.targetCamera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.initialZoom * scale));
-        this.onMosaicActivity?.('move');
         this.requestRender();
       }
     }, { passive: true });
 
     window.addEventListener('touchend', (e) => {
+      this._lastTouchMs = performance.now();
       if (e.touches.length === 0) {
         this.initialPinchDistance = null;
         if (this.isDragging) {
@@ -469,12 +539,17 @@ export class Canvas {
       }
     });
 
+    window.addEventListener('touchcancel', () => {
+      this.initialPinchDistance = null;
+      this.isDragging = false;
+      this.velocity = { x: 0, y: 0 };
+    }, { passive: true });
+
     this.canvas.addEventListener('wheel', (e) => {
       if (blocked()) return;
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.08 : 0.92;
       this.targetCamera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.targetCamera.zoom * factor));
-      this.onMosaicActivity?.('move');
       this.onCameraChange?.(this.targetCamera);
       this.requestRender();
     }, { passive: false });
@@ -510,7 +585,10 @@ export class Canvas {
     const tapX = clientX - rect.left;
     const tapY = clientY - rect.top;
 
-    const { visible } = this.resolveVisibleEntries(this.camera, this.width, this.height);
+    const camKey = `${this.camera.x.toFixed(2)}|${this.camera.y.toFixed(2)}|${this.camera.zoom.toFixed(4)}|${this.width}|${this.height}|${this.billboardIndex}`;
+    const visible = (camKey === this._lastRenderCamKey && this._lastVisible.length > 0)
+      ? this._lastVisible
+      : this.resolveVisibleEntries(this.camera, this.width, this.height).visible;
     const sorted = [...visible].sort((a, b) => a.dist - b.dist);
 
     for (const { item, sx, sy, w, h } of sorted) {
@@ -521,40 +599,26 @@ export class Canvas {
     }
   }
 
-  loop() {
+  loop(frameNow = performance.now()) {
     this.rafId = null;
 
-    if (!this.isDragging) {
-      this.targetCamera.x += this.velocity.x;
-      this.targetCamera.y += this.velocity.y;
-      this.velocity.x *= 0.91;
-      this.velocity.y *= 0.91;
-      if (Math.abs(this.velocity.x) < 0.05) this.velocity.x = 0;
-      if (Math.abs(this.velocity.y) < 0.05) this.velocity.y = 0;
-    }
+    const dtMs = this._lastFrameMs > 0 ? Math.min(64, Math.max(4, frameNow - this._lastFrameMs)) : 16.67;
+    this._lastFrameMs = frameNow;
 
-    const follow = this.isDragging ? 0.85 : 0.22;
-    this.camera.x += (this.targetCamera.x - this.camera.x) * follow;
-    this.camera.y += (this.targetCamera.y - this.camera.y) * follow;
-    this.camera.zoom += (this.targetCamera.zoom - this.camera.zoom) * follow;
-
-    const deltaX = Math.abs(this.targetCamera.x - this.camera.x);
-    const deltaY = Math.abs(this.targetCamera.y - this.camera.y);
-    const deltaZoom = Math.abs(this.targetCamera.zoom - this.camera.zoom);
-    const moving =
-      this.isDragging ||
-      this.velocity.x !== 0 ||
-      this.velocity.y !== 0 ||
-      deltaX > 0.2 ||
-      deltaY > 0.2 ||
-      deltaZoom > 0.001;
+    const next = stepCameraPhysics({
+      camera: this.camera,
+      targetCamera: this.targetCamera,
+      velocity: this.velocity,
+      isDragging: this.isDragging,
+      dtMs
+    });
+    this.camera = next.camera;
+    this.targetCamera = next.targetCamera;
+    this.velocity = next.velocity;
+    const moving = next.moving;
 
     if (moving) {
       this._wasMoving = true;
-    } else {
-      this.camera.x = this.targetCamera.x;
-      this.camera.y = this.targetCamera.y;
-      this.camera.zoom = this.targetCamera.zoom;
     }
 
     if (this.dirty || moving) {
@@ -568,7 +632,9 @@ export class Canvas {
     }
 
     if (moving) {
-      this.rafId = requestAnimationFrame(() => this.loop());
+      this.rafId = requestAnimationFrame((ts) => this.loop(ts));
+    } else {
+      this._lastFrameMs = 0;
     }
   }
 
@@ -655,6 +721,8 @@ export class Canvas {
     this.drawDotGrid(ctx, width, height, camera);
 
     const { visible, billboardWinners } = this.resolveVisibleEntries(camera, width, height);
+    this._lastVisible = visible;
+    this._lastRenderCamKey = `${camera.x.toFixed(2)}|${camera.y.toFixed(2)}|${camera.zoom.toFixed(4)}|${width}|${height}|${this.billboardIndex}`;
 
     if (this._lastImpressionIndex !== this.billboardIndex) {
       this._lastImpressionIndex = this.billboardIndex;
@@ -801,7 +869,8 @@ export class Canvas {
       ctx.roundRect(-halfW, -halfH + (isFocal ? 5 : 3) * Math.min(1, camera.zoom), w, h, cardRadius);
       ctx.fill();
 
-      const frameStyle = this.resolveTileFrameStyle(item, isFocal);
+      const tileMeta = this.getCachedTileMeta(item);
+      const frameStyle = isFocal ? { stroke: '#3B82F6', width: 2.6, isColored: true } : tileMeta.frameStyle;
       const borderThick = isFocal
         ? Math.max(2.0, 2.6 * Math.min(1, camera.zoom))
         : (frameStyle.isColored
@@ -841,13 +910,16 @@ export class Canvas {
         }
         ctx.drawImage(img, sx, sy, sw, sh, dstX, dstY, dstW, dstH);
       } else {
+        if (url && !this.pendingUrls.has(url) && !this.failedUrls.has(url)) {
+          this.loadImageUrl(url, false);
+        }
         ctx.fillStyle = '#E8EAED';
         ctx.fillRect(-halfW + borderThick, -halfH + borderThick, w - borderThick * 2, h - borderThick * 2);
         if (w > 95) {
           ctx.fillStyle = '#5F6368';
           ctx.font = '500 10px "Plus Jakarta Sans", -apple-system, sans-serif';
           const statusLabel = this.failedUrls.has(url)
-            ? formatDisplayTitle(item, { fallback: t('canvas.noSignalFallback'), maxLen: 34 })
+            ? tileMeta.noSignalTitle
             : t('canvas.loadingUf');
           this.drawFittedText(statusLabel, -halfW + 10, 4, w - 20);
         }
@@ -900,7 +972,7 @@ export class Canvas {
       let focalLeftRow2Used = false;
       if (isFocal && w > 115) {
         // Insignia de calidad confiable (HD+ / HD / STD / REG) en esquina superior izquierda del Foco Central
-        const qInfo = classifyImageQualityTier(item);
+        const qInfo = tileMeta.quality;
         ctx.font = '700 9px "Plus Jakarta Sans", -apple-system, sans-serif';
         const qText = qInfo.tier;
         const qW = ctx.measureText(qText).width + 14;
@@ -923,7 +995,7 @@ export class Canvas {
         ctx.fillText(badgeText, halfW - badgeW - 2, -halfH + 21);
 
         // Pastilla de advertencia para contenido no fotográfico (IA, ilustración, captura, gráfico, documento)
-        const warnMeta = getNonPhotoWarningMeta(item);
+        const warnMeta = tileMeta.warnMeta;
         if (warnMeta) {
           ctx.font = '700 8.5px "Plus Jakarta Sans", -apple-system, sans-serif';
           const warnW = ctx.measureText(warnMeta.shortPill).width + 12;
@@ -946,7 +1018,7 @@ export class Canvas {
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 11px "Plus Jakarta Sans", -apple-system, sans-serif';
-        this.drawFittedText(formatDisplayTitle(item, { fallback: t('canvas.photoFallback'), maxLen: 38 }), -halfW + 12, halfH - 12, w - 24);
+        this.drawFittedText(tileMeta.displayTitle, -halfW + 12, halfH - 12, w - 24);
       }
 
       const colBadge = !cbActive ? this.activeCollectionByItemId.get(item.id) : null;

@@ -82,10 +82,11 @@ function getTagWeightsMap(idu) {
 
 function computeTagAffinity(mapA, mapB) {
   if (!mapA || !mapB || mapA.size === 0 || mapB.size === 0) return 0;
+  const [small, big] = mapA.size <= mapB.size ? [mapA, mapB] : [mapB, mapA];
   let shared = 0;
-  for (const [term, wA] of mapA.entries()) {
-    const wB = mapB.get(term);
-    if (wB !== undefined) shared += Math.min(wA, wB);
+  for (const [term, wSmall] of small.entries()) {
+    const wBig = big.get(term);
+    if (wBig !== undefined) shared += Math.min(wSmall, wBig);
   }
   if (shared <= 0) return 0;
   return shared / Math.sqrt(mapA.size * mapB.size);
@@ -145,40 +146,166 @@ export function buildSemanticAssociativeSequence(seeds = [], universe = []) {
     }
   }
 
-  while (remaining.length > 0) {
-    const tail1 = chain.length > 0 ? getMap(chain[chain.length - 1]) : null;
-    const tail2 = chain.length > 1 ? getMap(chain[chain.length - 2]) : null;
+  const R = remaining.length;
+  const remMaps = remaining.map(getMap);
+  const omegaScores = new Float64Array(R);
+  const invSqrtSizes = new Float64Array(R);
+  const anchorScores = seedAnchorMap.size > 0 ? new Float64Array(R) : null;
+  let activeAnchorCount = 0;
 
-    let maxAnchorSim = 0;
-    const anchorSims = seedAnchorMap.size > 0 ? new Float64Array(remaining.length) : null;
-    if (anchorSims) {
-      for (let i = 0; i < remaining.length; i++) {
-        const s = computeTagAffinity(seedAnchorMap, getMap(remaining[i]));
-        anchorSims[i] = s;
-        if (s > maxAnchorSim) maxAnchorSim = s;
+  const flatCache = new Map();
+  const getFlatTagList = (it) => {
+    const key = it.id || it.iduId || it;
+    let entry = flatCache.get(key);
+    if (entry) return entry;
+    const m = getMap(it);
+    const sz = m.size;
+    const terms = new Array(sz);
+    const ws = new Float64Array(sz);
+    let k = 0;
+    for (const [term, w] of m.entries()) {
+      terms[k] = term;
+      ws[k] = w;
+      k++;
+    }
+    entry = { terms, ws, invSqrt: sz > 0 ? 1 / Math.sqrt(sz) : 0 };
+    flatCache.set(key, entry);
+    return entry;
+  };
+
+  const rawPostings = new Map();
+  for (let i = 0; i < R; i++) {
+    omegaScores[i] = 0.02 * (Number(remaining[i].omega) || 0);
+    const m = remMaps[i];
+    invSqrtSizes[i] = m.size > 0 ? 1 / Math.sqrt(m.size) : 0;
+    if (anchorScores) {
+      const s = computeTagAffinity(seedAnchorMap, m);
+      anchorScores[i] = s;
+      if (s >= 0.06) activeAnchorCount++;
+    }
+    for (const [term, w] of m.entries()) {
+      let bucket = rawPostings.get(term);
+      if (!bucket) {
+        bucket = { idxs: [], ws: [] };
+        rawPostings.set(term, bucket);
+      }
+      bucket.idxs.push(i);
+      bucket.ws.push(w);
+    }
+  }
+
+  const postingsByTerm = new Map();
+  for (const [term, bucket] of rawPostings.entries()) {
+    postingsByTerm.set(term, {
+      idxs: Int32Array.from(bucket.idxs),
+      ws: Float64Array.from(bucket.ws)
+    });
+  }
+
+  const byOmegaOrder = new Int32Array(R);
+  for (let i = 0; i < R; i++) byOmegaOrder[i] = i;
+  byOmegaOrder.sort((a, b) => (omegaScores[b] - omegaScores[a]) || (a - b));
+
+  let byAnchorOrder = null;
+  if (anchorScores) {
+    byAnchorOrder = new Int32Array(R);
+    for (let i = 0; i < R; i++) byAnchorOrder[i] = i;
+    byAnchorOrder.sort((a, b) => {
+      const sa = 1.8 * anchorScores[a] + omegaScores[a];
+      const sb = 1.8 * anchorScores[b] + omegaScores[b];
+      return (sb - sa) || (a - b);
+    });
+  }
+
+  const used = new Uint8Array(R);
+  const shared1 = new Float64Array(R);
+  const shared2 = new Float64Array(R);
+  const touchedMark = new Int32Array(R);
+  const touchedList = new Int32Array(R);
+  let anchorPtr = 0;
+  let omegaPtr = 0;
+
+  for (let step = 1; step <= R; step++) {
+    const useAnchorMode = Boolean(anchorScores && activeAnchorCount > 0);
+    let bestIdx;
+    let bestScore;
+    if (useAnchorMode) {
+      while (used[byAnchorOrder[anchorPtr]]) anchorPtr++;
+      bestIdx = byAnchorOrder[anchorPtr];
+      bestScore = 1.8 * anchorScores[bestIdx] + omegaScores[bestIdx];
+    } else {
+      while (used[byOmegaOrder[omegaPtr]]) omegaPtr++;
+      bestIdx = byOmegaOrder[omegaPtr];
+      bestScore = omegaScores[bestIdx];
+    }
+
+    let touchedCount = 0;
+    const tail1 = chain.length > 0 ? getFlatTagList(chain[chain.length - 1]) : null;
+    if (tail1 && tail1.invSqrt > 0) {
+      const terms1 = tail1.terms;
+      const ws1 = tail1.ws;
+      for (let tIdx = 0; tIdx < terms1.length; tIdx++) {
+        const post = postingsByTerm.get(terms1[tIdx]);
+        if (!post) continue;
+        const wTail = ws1[tIdx];
+        const pIdxs = post.idxs;
+        const pWs = post.ws;
+        for (let p = 0; p < pIdxs.length; p++) {
+          const idx = pIdxs[p];
+          if (used[idx]) continue;
+          if (touchedMark[idx] !== step) {
+            touchedMark[idx] = step;
+            shared1[idx] = 0;
+            shared2[idx] = 0;
+            touchedList[touchedCount++] = idx;
+          }
+          const wItem = pWs[p];
+          shared1[idx] += wTail < wItem ? wTail : wItem;
+        }
       }
     }
-    const useAnchorMode = Boolean(anchorSims && maxAnchorSim >= 0.06);
 
-    let bestIdx = 0;
-    let bestScore = -1;
+    const tail2 = !useAnchorMode && chain.length > 1 ? getFlatTagList(chain[chain.length - 2]) : null;
+    if (tail2 && tail2.invSqrt > 0) {
+      const terms2 = tail2.terms;
+      const ws2 = tail2.ws;
+      for (let tIdx = 0; tIdx < terms2.length; tIdx++) {
+        const post = postingsByTerm.get(terms2[tIdx]);
+        if (!post) continue;
+        const wTail = ws2[tIdx];
+        const pIdxs = post.idxs;
+        const pWs = post.ws;
+        for (let p = 0; p < pIdxs.length; p++) {
+          const idx = pIdxs[p];
+          if (used[idx]) continue;
+          if (touchedMark[idx] !== step) {
+            touchedMark[idx] = step;
+            shared1[idx] = 0;
+            shared2[idx] = 0;
+            touchedList[touchedCount++] = idx;
+          }
+          const wItem = pWs[p];
+          shared2[idx] += wTail < wItem ? wTail : wItem;
+        }
+      }
+    }
 
-    for (let i = 0; i < remaining.length; i++) {
-      const cand = remaining[i];
-      const cMap = getMap(cand);
-      const a1 = tail1 ? computeTagAffinity(tail1, cMap) : 0;
-      const a2 = tail2 ? computeTagAffinity(tail2, cMap) : 0;
+    for (let k = 0; k < touchedCount; k++) {
+      const idx = touchedList[k];
+      const a1 = shared1[idx] > 0 && tail1 ? shared1[idx] * tail1.invSqrt * invSqrtSizes[idx] : 0;
+      const a2 = tail2 && shared2[idx] > 0 ? shared2[idx] * tail2.invSqrt * invSqrtSizes[idx] : 0;
       const score = useAnchorMode
-        ? (1.8 * anchorSims[i] + 0.35 * a1 + 0.02 * (Number(cand.omega) || 0))
-        : (a1 + 0.45 * a2 + 0.02 * (Number(cand.omega) || 0));
-      if (score > bestScore) {
+        ? (1.8 * anchorScores[idx] + 0.35 * a1 + omegaScores[idx])
+        : (a1 + 0.45 * a2 + omegaScores[idx]);
+      if (score > bestScore || (score === bestScore && idx < bestIdx)) {
         bestScore = score;
-        bestIdx = i;
+        bestIdx = idx;
       }
     }
 
-    const [picked] = remaining.splice(bestIdx, 1);
-    chain.push(picked);
+    used[bestIdx] = 1;
+    if (anchorScores && anchorScores[bestIdx] >= 0.06) activeAnchorCount--;
+    chain.push(remaining[bestIdx]);
   }
 
   return chain;
