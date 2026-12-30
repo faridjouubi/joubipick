@@ -10,13 +10,14 @@
 
 import { getGovernanceSession, isGovernanceDevOverrideAllowed } from './ownerGovernance.js';
 import { evaluateProfileUpgradeEligibility } from './accountLifecycle.js';
+import { t } from '../i18n/index.js';
 
 export const PROFILE_RANK = Object.freeze({ PI: 1, PE: 2, PP: 3 });
 
 export const PROFILE_LABELS = Object.freeze({
-  PI: 'JoubiPick Inicial (PI)',
-  PE: 'JoubiPick Especial (PE)',
-  PP: 'JoubiPick Plus (PP)'
+  get PI() { return t('profile.labelPi'); },
+  get PE() { return t('profile.labelPe'); },
+  get PP() { return t('profile.labelPp'); }
 });
 
 export const PROFILE_VERIFY_KEY = 'joubipick_profile_verification_v1';
@@ -82,7 +83,7 @@ export function hasAuditorPrivateKeyConfigured() {
 export async function setupAuditorPrivateKey(passphrase) {
   const clean = String(passphrase || '').trim();
   if (clean.length < 6) {
-    return { ok: false, error: 'La clave privada del Auditor debe tener al menos 6 caracteres.' };
+    return { ok: false, error: t('profile.errAuditorMin') };
   }
   const hash = await sha256HexText(`joubipick:auditor:${clean}`);
   try {
@@ -96,7 +97,7 @@ export async function setupAuditorPrivateKey(passphrase) {
 
 export async function unlockAuditorEditMode(passphrase) {
   const clean = String(passphrase || '').trim();
-  if (!clean) return { ok: false, error: 'Ingresa tu clave privada de Auditor.' };
+  if (!clean) return { ok: false, error: t('profile.errAuditorEmpty') };
   let stored = '';
   try {
     if (typeof localStorage !== 'undefined') stored = String(localStorage.getItem(AUDITOR_KEY_HASH_KEY) || '');
@@ -107,7 +108,7 @@ export async function unlockAuditorEditMode(passphrase) {
   const candidate = await sha256HexText(`joubipick:auditor:${clean}`);
   if (candidate !== stored) {
     _auditorEditSessionUnlocked = false;
-    return { ok: false, error: 'Clave privada de Auditor incorrecta.' };
+    return { ok: false, error: t('profile.errAuditorWrong') };
   }
   _auditorEditSessionUnlocked = true;
   return { ok: true };
@@ -153,19 +154,19 @@ export const FEATURE_POLICY = Object.freeze({
   exploreUfi: { minProfile: 'PI', restrictedMode: 'lock' },
   buyJpkLicenses: { minProfile: 'PI', restrictedMode: 'lock' },
   ownAdDetail: { minProfile: 'PI', restrictedMode: 'lock' },
-  exportVault: { minProfile: 'PE', restrictedMode: 'lock', label: 'Exportar respaldo offline (.json)' },
-  shareCp: { minProfile: 'PE', restrictedMode: 'lock', label: 'Compartir enlace de GP / CP' },
-  anyAdDetail: { minProfile: 'PE', restrictedMode: 'lock', label: 'Análisis completo AD de terceros' },
-  withdrawEarnings: { minProfile: 'PE', restrictedMode: 'lock', label: 'Retirar ganancias a USDT/USDC' },
-  manageContests: { minProfile: 'PE', restrictedMode: 'lock', label: 'Crear / patrocinar Concursos, Eventos y Misiones' },
-  createCollections: { minProfile: 'PP', restrictedMode: 'lock', label: 'Crear / patrocinar CP o CC' },
-  iduCertificates: { minProfile: 'PP', restrictedMode: 'lock', label: 'Certificados criptográficos de autenticidad IDU' },
-  billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', label: 'Gestión de Valla Comercial (PATROCINADO)' },
-  ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', label: 'Nodo Índice Global UFI (Federación)' },
-  scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', label: 'Monitor de Escalas Fase 4' },
-  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Descargar diapositivas PNG (9:16)' },
-  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Contador Maestro y Control de Solicitudes AD' },
-  adminPresentationsHub: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', label: 'Centro de Presentaciones y Ecualizador Económico' }
+  exportVault: { minProfile: 'PE', restrictedMode: 'lock', get label() { return t('profile.featExportVault'); } },
+  shareCp: { minProfile: 'PE', restrictedMode: 'lock', get label() { return t('profile.featShareCp'); } },
+  anyAdDetail: { minProfile: 'PE', restrictedMode: 'lock', get label() { return t('profile.featAnyAd'); } },
+  withdrawEarnings: { minProfile: 'PE', restrictedMode: 'lock', get label() { return t('profile.featWithdraw'); } },
+  manageContests: { minProfile: 'PE', restrictedMode: 'lock', get label() { return t('profile.featContests'); } },
+  createCollections: { minProfile: 'PP', restrictedMode: 'lock', get label() { return t('profile.featCollections'); } },
+  iduCertificates: { minProfile: 'PP', restrictedMode: 'lock', get label() { return t('profile.featCerts'); } },
+  billboardAdmin: { minProfile: 'PP', restrictedMode: 'hide', get label() { return t('profile.featBillboard'); } },
+  ufiNodeFederation: { minProfile: 'PP', restrictedMode: 'hide', get label() { return t('profile.featUfiFed'); } },
+  scaleMonitor: { minProfile: 'PP', restrictedMode: 'hide', get label() { return t('profile.featScale'); } },
+  downloadIntroSlides: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', get label() { return t('profile.featDlIntro'); } },
+  masterDataControl: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', get label() { return t('profile.featMasterData'); } },
+  adminPresentationsHub: { minProfile: 'PP', requiredGovernanceRoles: ['OWNER', 'ADMIN', 'AUDITOR'], restrictedMode: 'hide', get label() { return t('profile.featAdminHub'); } }
 });
 
 export function hasProfileRank(currentProfile, minProfile = 'PI') {
@@ -256,10 +257,10 @@ export function saveProfileVerification({
   const cleanName = String(displayName || '').trim().slice(0, 48);
   const cleanContact = String(contact || '').trim().slice(0, 96);
   if (!cleanName || cleanName.length < 2) {
-    return { ok: false, error: 'Ingresa un nombre o alias válido (mínimo 2 caracteres).' };
+    return { ok: false, error: t('profile.errNameMin') };
   }
   if (!cleanContact || cleanContact.length < 5) {
-    return { ok: false, error: 'Ingresa un correo o dirección de billetera USDT/USDC válida.' };
+    return { ok: false, error: t('profile.errContactMin') };
   }
   if (validUfCount !== undefined && level !== 'PI') {
     const elig = evaluateProfileUpgradeEligibility({
@@ -272,11 +273,27 @@ export function saveProfileVerification({
     if (!elig.allowed) {
       let error = '';
       if (!elig.ufMet && !elig.referralsMet) {
-        error = `Para subir a ${elig.targetProfile} necesitas al menos ${elig.requiredUfCount} UF válidas (${elig.validUfCount}/${elig.requiredUfCount}) y ${elig.requiredReferralsCount} invitados activos con ≥ ${elig.referralMinValidUf} UF válidas cada uno (${elig.activeReferralsCount}/${elig.requiredReferralsCount}).`;
+        error = t('profile.errNeedBoth', {
+          tier: elig.targetProfile,
+          reqUf: elig.requiredUfCount,
+          curUf: elig.validUfCount,
+          reqRef: elig.requiredReferralsCount,
+          minRefUf: elig.referralMinValidUf,
+          curRef: elig.activeReferralsCount
+        });
       } else if (!elig.referralsMet) {
-        error = `Necesitas al menos ${elig.requiredReferralsCount} invitados activos con ≥ ${elig.referralMinValidUf} UF válidas cada uno para subir a ${elig.targetProfile} (tienes ${elig.activeReferralsCount}/${elig.requiredReferralsCount}).`;
+        error = t('profile.errNeedRefs', {
+          tier: elig.targetProfile,
+          reqRef: elig.requiredReferralsCount,
+          minRefUf: elig.referralMinValidUf,
+          curRef: elig.activeReferralsCount
+        });
       } else {
-        error = `Necesitas al menos ${elig.requiredUfCount} UF válidas en tu galería para subir a ${elig.targetProfile} (tienes ${elig.validUfCount}/${elig.requiredUfCount}).`;
+        error = t('profile.errNeedUfs', {
+          tier: elig.targetProfile,
+          reqUf: elig.requiredUfCount,
+          curUf: elig.validUfCount
+        });
       }
       return {
         ok: false,

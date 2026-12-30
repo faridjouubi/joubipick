@@ -9,6 +9,7 @@
  */
 
 import { EVENTS_CONFIG_KEY } from './billboardEngine.js';
+import { t } from '../i18n/index.js';
 
 export const COLLECTIONS_STORAGE_KEY = 'joubipick_commercial_collections_v1';
 export const COLLECTION_NOTIFS_KEY = 'joubipick_collection_notifications_v1';
@@ -20,9 +21,9 @@ export const COLLECTION_LICENSE_FACTORS = Object.freeze({
 });
 
 export const COLLECTION_LICENSE_LABELS = Object.freeze({
-  recreativa: 'Recreativa (0.5%)',
-  compartida: 'Comercial Compartida (9%)',
-  exclusiva: 'Exclusiva Total (100%)'
+  get recreativa() { return t('cols.licRec'); },
+  get compartida() { return t('cols.licShared'); },
+  get exclusiva() { return t('cols.licExcl'); }
 });
 
 export const MAX_THIRD_PARTY_COLLECTION_DAYS = 30;
@@ -167,13 +168,13 @@ export function buildActiveCollectionIndex(collections = null, nowMs = Date.now(
  */
 export function evaluateCollectionEligibility(item, activeCollections = [], nowMs = Date.now()) {
   if (!item || !item.id) {
-    return { eligible: false, code: 'invalid', reason: 'UF inválida' };
+    return { eligible: false, code: 'invalid', reason: t('cols.eligInvalid') };
   }
   if (!isItemVirgin(item)) {
     return {
       eligible: false,
       code: 'already_sold',
-      reason: 'No elegible: ya tiene actividad de venta de licencia previa'
+      reason: t('cols.eligSold')
     };
   }
   const activeCol = findActiveCollectionForItem(item.id, activeCollections, nowMs);
@@ -182,7 +183,7 @@ export function evaluateCollectionEligibility(item, activeCollections = [], nowM
       eligible: false,
       code: 'in_collection',
       collectionId: activeCol.id,
-      reason: `No elegible: ya pertenece a la colección ${activeCol.id}`
+      reason: t('cols.eligInCol', { id: activeCol.id })
     };
   }
   const dims = item.dimensions || item.publicData?.scores || {};
@@ -197,7 +198,7 @@ export function evaluateCollectionEligibility(item, activeCollections = [], nowM
     return {
       eligible: false,
       code: 'opond_blocked',
-      reason: 'No elegible: bloqueada por control OPOND o protección de privacidad'
+      reason: t('cols.eligOpond')
     };
   }
   return { eligible: true, code: 'eligible', reason: '' };
@@ -364,7 +365,7 @@ export function computeNextNegotiationAmount(currentAmountUsd, direction = 'down
       amountUsd: prev,
       attemptedUsd: rawNext,
       protectedFloorUsd: round2(floor),
-      reason: `Bloqueado por piso protegido ($${round2(floor).toFixed(2)} USD según singularidad)`
+      reason: t('cols.floorBlocked', { usd: round2(floor).toFixed(2) })
     };
   }
 
@@ -398,8 +399,8 @@ export function clearCollectionNotifications() {
 
 function buildActorListText(authorKeys = [], sponsorOwnerKey = 'self:local') {
   const thirdParties = authorKeys.filter((k) => k !== sponsorOwnerKey);
-  if (thirdParties.length === 0) return 'Galería propia del PP';
-  return `${thirdParties.length} autor(es) tercero(s)`;
+  if (thirdParties.length === 0) return t('cols.ownGalleryPp');
+  return t('cols.thirdPartyAuthors', { count: thirdParties.length });
 }
 
 export function removeCollectionBillboardSlide(collectionId) {
@@ -421,16 +422,16 @@ function registerCollectionBillboardSlide(collection, firstThumbUrl = '') {
     if (typeof localStorage === 'undefined') return;
     const raw = JSON.parse(localStorage.getItem(EVENTS_CONFIG_KEY) || '[]');
     const list = Array.isArray(raw) ? raw.filter((c) => c && c.collectionId !== collection.id) : [];
-    const kindLabel = collection.kind === 'CC' ? 'Colección Colectiva' : 'Colección Personal';
+    const kindLabel = collection.kind === 'CC' ? t('cols.kindCcLabel') : t('cols.kindCpLabel');
     list.unshift({
       id: `valla_${collection.id}`,
       collectionId: collection.id,
       kind: 'Patrocinado',
       title: collection.title,
       reward: `${collection.iduIds.length} UF · $${Number(collection.currentPriceUsd).toFixed(2)} USD`,
-      region: collection.kind === 'CC' ? 'Global · Multiautor' : 'Galería destacada',
+      region: collection.kind === 'CC' ? t('cols.regionCc') : t('cols.regionCp'),
       keywords: (collection.topKeywords || []).join(', '),
-      rules: `${kindLabel} patrocinada por ${collection.sponsorName}. Oferta y demanda con +/-10% sobre el total vigente.`,
+      rules: t('cols.slideRules', { kind: kindLabel, sponsor: collection.sponsorName }),
       sponsorName: collection.sponsorName,
       imageUrl: firstThumbUrl || '',
       active: true

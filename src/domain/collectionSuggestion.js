@@ -5,6 +5,8 @@
  * - No modifica el catálogo ni abre nada automáticamente; el usuario decide ignorar o editar.
  */
 
+import { t } from '../i18n/index.js';
+
 export const DEFAULT_SUGGESTION_MIN_UFS = 3;
 export const DEFAULT_SUGGESTION_MAX_PRESELECT = 12;
 
@@ -23,7 +25,7 @@ export function formatSuggestedCollectionTitle(rawQuery = '', selectedTerms = []
     ? selectedTerms.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 2).join(' ')
     : '';
   const base = (fromQuery || fromTerms).replace(/\s+/g, ' ').trim();
-  if (!base) return 'Colección temática';
+  if (!base) return t('suggest.defaultTitle');
   const clipped = base.slice(0, 42).trim();
   return clipped.charAt(0).toUpperCase() + clipped.slice(1);
 }
@@ -79,7 +81,7 @@ export function evaluateSearchCollectionSuggestion({
     suggestedTitle: formatSuggestedCollectionTitle(query, selectedTerms),
     totalEligibleCount: eligible.length,
     preselectedIds: preselected.map((it) => it.id),
-    labelText: `${eligible.length} fotos de «${shortQuery}»`,
-    actionText: mode === 'builder' ? 'Armar colección' : 'Crear en PP'
+    labelText: t('suggest.labelText', { count: eligible.length, query: shortQuery }),
+    actionText: mode === 'builder' ? t('suggest.actionBuilder') : t('suggest.actionUpgrade')
   };
 }

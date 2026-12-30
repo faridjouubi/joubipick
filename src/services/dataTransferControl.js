@@ -10,6 +10,7 @@
  * - Preparado para Nivel 2: sincroniza con `/api/ufi/data-requests` cuando hay un nodo UFI activo.
  */
 import { getUfiNodeConfig } from './ufiIndex.js';
+import { t } from '../i18n/index.js';
 
 const POLICY_KEY = 'joubipick_data_transfer_policy_v1';
 const LOG_KEY = 'joubipick_data_transfer_master_log_v1';
@@ -24,10 +25,10 @@ export const TRANSFER_POLICIES = Object.freeze({
 });
 
 export const POLICY_LABELS = Object.freeze({
-  authorized: 'Autorizado (inmediato)',
-  deferred_24h: 'Diferido (24 horas)',
-  suspended: 'Suspendido (paralizado)',
-  denied: 'Denegada'
+  get authorized() { return t('gov.dtPolAuth'); },
+  get deferred_24h() { return t('gov.dtPolDefer'); },
+  get suspended() { return t('gov.dtPolSusp'); },
+  get denied() { return t('gov.dtPolDenied'); }
 });
 
 const DEFAULT_POLICY = Object.freeze({

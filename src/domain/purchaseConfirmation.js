@@ -3,20 +3,22 @@
  * antes de ejecutar compras, licencias individuales, ofertas vinculantes o cierres PP.
  */
 
-export const LICENSE_RIGHTS_PLAIN = {
-  exclusiva: 'Uso comercial exclusivo (100 %): retira la(s) foto(s) del mercado para otros compradores.',
-  total: 'Uso comercial exclusivo (100 %): retira la(s) foto(s) del mercado para otros compradores.',
-  compartida: 'Uso comercial compartido (9 %): permite uso comercial no exclusivo.',
-  parcial: 'Uso comercial compartido (9 %): permite uso comercial no exclusivo.',
-  recreativa: 'Uso recreativo/personal (0.5 %): visualización y colección personal sin uso comercial.',
-  contemplativa: 'Uso recreativo/personal (0.5 %): visualización y colección personal sin uso comercial.'
-};
+import { t } from '../i18n/index.js';
 
-const INDIVIDUAL_LICENSE_LABELS = {
-  total: 'Licencia comercial exclusiva',
-  parcial: 'Licencia comercial compartida',
-  contemplativa: 'Licencia recreativa'
-};
+export const LICENSE_RIGHTS_PLAIN = Object.freeze({
+  get exclusiva() { return t('confirm.rightsExcl'); },
+  get total() { return t('confirm.rightsExcl'); },
+  get compartida() { return t('confirm.rightsShared'); },
+  get parcial() { return t('confirm.rightsShared'); },
+  get recreativa() { return t('confirm.rightsRec'); },
+  get contemplativa() { return t('confirm.rightsRec'); }
+});
+
+const INDIVIDUAL_LICENSE_LABELS = Object.freeze({
+  get total() { return t('confirm.licExcl'); },
+  get parcial() { return t('confirm.licShared'); },
+  get contemplativa() { return t('confirm.licRec'); }
+});
 
 export function buildCollectionActionConfirmation({ action, collection, amountUsd, buyerName = '' } = {}) {
   if (!collection?.id) return null;
@@ -30,30 +32,30 @@ export function buildCollectionActionConfirmation({ action, collection, amountUs
       kind: 'collection',
       collectionId: collection.id,
       action: 'buy',
-      title: '¿Confirmar compra de esta colección?',
+      title: t('confirm.colBuyTitle'),
       summaryLine: `${titleText} · ${ufCount} UF · $${usdText} USD`,
       rightsLine: LICENSE_RIGHTS_PLAIN[collection.licenseType] || LICENSE_RIGHTS_PLAIN.compartida,
       amountUsd: usd,
-      billingNote: 'Acción irreversible. En Fase 4 se debita desde tu saldo PP (recarga USDT/USDC BEP-20 o Polygon) y acredita ganancias al autor.',
-      confirmLabel: `Confirmar compra ($${usdText} USD)`,
-      cancelLabel: 'Cancelar',
+      billingNote: t('confirm.colBuyBilling'),
+      confirmLabel: t('confirm.colBuyConfirm', { usd: usdText }),
+      cancelLabel: t('confirm.cancel'),
       tone: 'purchase'
     };
   }
 
   if (action === 'accept') {
-    const buyer = String(buyerName || 'Comprador UFI').trim();
+    const buyer = String(buyerName || t('cols.buyerFallback')).trim();
     return {
       kind: 'collection',
       collectionId: collection.id,
       action: 'accept',
-      title: '¿Aceptar oferta y cerrar venta?',
-      summaryLine: `Oferta de ${buyer} por «${titleText}» (${ufCount} UF) · $${usdText} USD`,
-      rightsLine: 'Al aceptar, la colección queda vendida definitivamente y se calcula el reparto proporcional de autores.',
+      title: t('confirm.colAcceptTitle'),
+      summaryLine: t('confirm.colAcceptSummary', { buyer, title: titleText, count: ufCount, usd: usdText }),
+      rightsLine: t('confirm.colAcceptRights'),
       amountUsd: usd,
-      billingNote: 'Acción irreversible. Se notificará al comprador y a los autores relacionados.',
-      confirmLabel: `Confirmar venta ($${usdText} USD)`,
-      cancelLabel: 'Cancelar',
+      billingNote: t('confirm.colAcceptBilling'),
+      confirmLabel: t('confirm.colAcceptConfirm', { usd: usdText }),
+      cancelLabel: t('confirm.cancel'),
       tone: 'accept'
     };
   }
@@ -64,13 +66,13 @@ export function buildCollectionActionConfirmation({ action, collection, amountUs
       kind: 'collection',
       collectionId: collection.id,
       action,
-      title: '¿Enviar oferta vinculante?',
-      summaryLine: `Oferta de $${usdText} USD por «${titleText}» (${dirLabel})`,
-      rightsLine: 'Si el patrocinante PP acepta esta oferta, la compra quedará cerrada a este precio.',
+      title: t('confirm.colOfferTitle'),
+      summaryLine: t('confirm.colOfferSummary', { usd: usdText, title: titleText, dir: dirLabel }),
+      rightsLine: t('confirm.colOfferRights'),
       amountUsd: usd,
-      billingNote: 'Puedes cancelar ahora sin enviar nada.',
-      confirmLabel: `Enviar oferta ($${usdText} USD)`,
-      cancelLabel: 'Cancelar',
+      billingNote: t('confirm.colOfferBilling'),
+      confirmLabel: t('confirm.colOfferConfirm', { usd: usdText }),
+      cancelLabel: t('confirm.cancel'),
       tone: 'offer'
     };
   }
@@ -87,13 +89,13 @@ export function buildIndividualLicenseConfirmation({ item, licenseType, priceUsd
     kind: 'license',
     itemId: item.id,
     licenseType,
-    title: '¿Confirmar compra de licencia?',
+    title: t('confirm.licTitle'),
     summaryLine: `${item.title || item.id} · ${label} · $${priceStr} USD`,
     rightsLine: LICENSE_RIGHTS_PLAIN[licenseType] || '',
     amountUsd: usd,
-    billingNote: 'Acción irreversible. En Fase 4 se debita desde tu saldo PP (recarga USDT/USDC BEP-20 o Polygon) y emite recibo.',
-    confirmLabel: `Confirmar licencia ($${priceStr} USD)`,
-    cancelLabel: 'Cancelar',
+    billingNote: t('confirm.licBilling'),
+    confirmLabel: t('confirm.licConfirm', { usd: priceStr }),
+    cancelLabel: t('confirm.cancel'),
     tone: 'purchase'
   };
 }
@@ -101,15 +103,14 @@ export function buildIndividualLicenseConfirmation({ item, licenseType, priceUsd
 export function buildClearGalleryConfirmation({ photoCount = 0 } = {}) {
   const n = Math.floor(Number(photoCount) || 0);
   if (n <= 0) return null;
-  const plural = n === 1 ? '' : 's';
   return {
     kind: 'clear_gallery',
     photoCount: n,
-    title: '¿Borrar toda tu galería local?',
-    summaryLine: `Se eliminarán definitivamente tus ${n} foto${plural} propia${plural} guardada${plural} en este dispositivo y volverás a las fotos de ejemplo.`,
-    warningLine: 'Esta acción es irreversible. Tu saldo PP y tus ganancias no se pierden, pero te recomendamos exportar una copia de seguridad antes.',
-    checkboxLabel: `Confirmo que deseo borrar definitivamente mis ${n} foto${plural} local${n === 1 ? '' : 'es'}.`,
-    confirmLabel: `Sí, borrar galería (${n})`,
-    cancelLabel: 'Cancelar'
+    title: t('confirm.clearTitle'),
+    summaryLine: n === 1 ? t('confirm.clearSummaryOne') : t('confirm.clearSummaryMany', { count: n }),
+    warningLine: t('confirm.clearWarning'),
+    checkboxLabel: n === 1 ? t('confirm.clearCheckOne') : t('confirm.clearCheckMany', { count: n }),
+    confirmLabel: t('confirm.clearConfirm', { count: n }),
+    cancelLabel: t('confirm.cancel')
   };
 }

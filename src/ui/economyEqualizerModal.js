@@ -128,29 +128,29 @@ export class EconomyEqualizerModal {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid #E8EAED;">
           <div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="eq-pill">Ecualizador de Valor UF</span>
-              <span style="font-size:0.70rem;color:#5F6368;font-weight:600;">Núcleo económico v3.1</span>
+              <span class="eq-pill">${t('eq.pill')}</span>
+              <span style="font-size:0.70rem;color:#5F6368;font-weight:600;">${t('eq.coreVersion')}</span>
             </div>
-            <div style="font-family:'Outfit',sans-serif;font-weight:800;font-size:1.08rem;margin-top:3px;">Simulador interactivo 6D + Calidad + Singularidad</div>
+            <div style="font-family:'Outfit',sans-serif;font-weight:800;font-size:1.08rem;margin-top:3px;">${t('eq.title')}</div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${this.onOpenEconomySlides ? `<button type="button" id="jpeq-slides-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('chart', { size: 13 })}<span>Diapositivas</span></button>` : ''}
-            ${this.onShareEqualizer ? `<button type="button" id="jpeq-share-btn" class="eq-btn primary" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('share', { size: 13 })}<span>Compartir</span></button>` : ''}
-            <button type="button" id="jpeq-close-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:4px;"><span>Cerrar</span>${renderInlineIcon('close', { size: 12 })}</button>
+            ${this.onOpenEconomySlides ? `<button type="button" id="jpeq-slides-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('chart', { size: 13 })}<span>${t('eq.slidesBtn')}</span></button>` : ''}
+            ${this.onShareEqualizer ? `<button type="button" id="jpeq-share-btn" class="eq-btn primary" style="display:inline-flex;align-items:center;gap:5px;">${renderInlineIcon('share', { size: 13 })}<span>${t('eq.shareBtn')}</span></button>` : ''}
+            <button type="button" id="jpeq-close-btn" class="eq-btn" style="display:inline-flex;align-items:center;gap:4px;"><span>${t('eq.closeBtn')}</span>${renderInlineIcon('close', { size: 12 })}</button>
           </div>
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;">
           <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;">
-            <button type="button" data-p="whatsapp_reg" class="eq-btn jpeq-preset">WhatsApp REG</button>
-            <button type="button" data-p="std_daily" class="eq-btn jpeq-preset">Cotidiana STD</button>
-            <button type="button" data-p="editorial_hd" class="eq-btn jpeq-preset">Editorial HD</button>
-            <button type="button" data-p="unique_hdplus" class="eq-btn jpeq-preset">Obra Única HD+</button>
-            <button type="button" data-p="anticheat" class="eq-btn jpeq-preset">Tope Anti-Engaño</button>
+            <button type="button" data-p="whatsapp_reg" class="eq-btn jpeq-preset">${t('eq.pWaReg')}</button>
+            <button type="button" data-p="std_daily" class="eq-btn jpeq-preset">${t('eq.pStdDaily')}</button>
+            <button type="button" data-p="editorial_hd" class="eq-btn jpeq-preset">${t('eq.pEdHd')}</button>
+            <button type="button" data-p="unique_hdplus" class="eq-btn jpeq-preset">${t('eq.pUniqueHdPlus')}</button>
+            <button type="button" data-p="anticheat" class="eq-btn jpeq-preset">${t('eq.pAntiCheat')}</button>
           </div>
           <div style="display:inline-flex;gap:4px;background:#F1F3F4;padding:3px;border-radius:999px;">
-            <button type="button" id="jpeq-mode-cur" class="eq-btn primary" style="padding:4px 10px;">Actual v3.1</button>
-            <button type="button" id="jpeq-mode-ali" class="eq-btn" style="padding:4px 10px;border:none;background:transparent;">Simular Nivel B</button>
+            <button type="button" id="jpeq-mode-cur" class="eq-btn primary" style="padding:4px 10px;">${t('eq.modeCurrent')}</button>
+            <button type="button" id="jpeq-mode-ali" class="eq-btn" style="padding:4px 10px;border:none;background:transparent;">${t('eq.modeAligned')}</button>
           </div>
         </div>
 
@@ -158,7 +158,7 @@ export class EconomyEqualizerModal {
         <div class="eq-box" style="margin-top:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div>
-              <div style="font-size:0.68rem;font-weight:700;color:#5F6368;text-transform:uppercase;">Valor Final UF</div>
+              <div style="font-size:0.68rem;font-weight:700;color:#5F6368;text-transform:uppercase;">${t('eq.finalValue')}</div>
               <div style="display:flex;align-items:baseline;gap:8px;">
                 <span id="jpeq-vf" style="font-family:'Outfit','Plus Jakarta Sans',sans-serif;font-variant-numeric:tabular-nums;font-size:1.75rem;font-weight:800;">$0.00</span>
                 <span id="jpeq-jpk" style="font-variant-numeric:tabular-nums;font-size:0.78rem;color:#5F6368;font-weight:700;">0.00 JPK</span>
@@ -177,40 +177,40 @@ export class EconomyEqualizerModal {
               <div id="jpeq-gate" style="font-size:0.65rem;font-weight:700;"></div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
-              <div style="font-size:0.66rem;color:#5F6368;">JPK Base</div>
+              <div style="font-size:0.66rem;color:#5F6368;">${t('eq.jpkBase')}</div>
               <div id="jpeq-base" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;">0.00</div>
               <div style="font-size:0.65rem;color:#5F6368;">25·Ω^1.5</div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
-              <div style="font-size:0.66rem;color:#5F6368;">Singularidad</div>
+              <div style="font-size:0.66rem;color:#5F6368;">${t('eq.singularity')}</div>
               <div id="jpeq-growth" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;color:#137333;">×1.00</div>
               <div id="jpeq-e" style="font-size:0.65rem;color:#5F6368;">E=0.0</div>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:10px;padding:6px;text-align:center;">
-              <div style="font-size:0.66rem;color:#5F6368;">Dilución / Neto</div>
+              <div style="font-size:0.66rem;color:#5F6368;">${t('eq.dilutionNet')}</div>
               <div id="jpeq-dil" style="font-variant-numeric:tabular-nums;font-weight:800;font-size:0.9rem;color:#E37400;">×1.00</div>
-              <div id="jpeq-net" style="font-size:0.65rem;color:#5F6368;">Neto ×1.00</div>
+              <div id="jpeq-net" style="font-size:0.65rem;color:#5F6368;">${t('eq.netPrefix', { val: '1.00' })}</div>
             </div>
           </div>
 
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;font-size:0.70rem;text-align:center;">
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
-              <div style="color:#5F6368;">Recreativa 0.5%</div>
+              <div style="color:#5F6368;">${t('eq.licRec')}</div>
               <strong id="jpeq-lrec" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
-              <div style="color:#5F6368;">Compartida 9%</div>
+              <div style="color:#5F6368;">${t('eq.licShared')}</div>
               <strong id="jpeq-lpar" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
             <div style="background:#FFFFFF;border:1px solid #DADCE0;border-radius:9px;padding:5px;">
-              <div style="color:#5F6368;">Exclusiva 100%</div>
+              <div style="color:#5F6368;">${t('eq.licExcl')}</div>
               <strong id="jpeq-ltot" style="font-variant-numeric:tabular-nums;">$0.00</strong>
             </div>
           </div>
 
           <div style="position:relative;height:11px;border-radius:999px;background:#FFFFFF;border:1px solid #DADCE0;overflow:hidden;margin-top:8px;">
             <div id="jpeq-vu" style="height:100%;width:50%;background:#0B57D0;border-radius:999px;transition:width 80ms;"></div>
-            <div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:#1F1F1F;opacity:0.7;" title="Puerta Ω = 0.50"></div>
+            <div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:#1F1F1F;opacity:0.7;" title="${t('eq.gateTitle')}"></div>
           </div>
           <div id="jpeq-diag" style="font-size:0.71rem;color:#1F1F1F;margin-top:7px;line-height:1.4;"></div>
         </div>
@@ -218,17 +218,17 @@ export class EconomyEqualizerModal {
         <!-- Banco 1: 6 faders verticales -->
         <div class="eq-box" style="margin-top:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;font-weight:700;">
-            <span>Banco 1 · Mezcla 6D (5 POND + OPOND)</span>
+            <span>${t('eq.bank1')}</span>
             <span id="jpeq-pond" style="font-variant-numeric:tabular-nums;color:#5F6368;">POND 0.000</span>
           </div>
           <div class="eq-faders">
             ${[
-              ['social', DIMENSION_META.social.shortLabel, DIMENSION_META.social.weight, DIMENSION_META.social.color, '0', '1', '0.68'],
-              ['tecnica', DIMENSION_META.tecnica.shortLabel, DIMENSION_META.tecnica.weight, DIMENSION_META.tecnica.color, '0', '1', '0.78'],
-              ['artistica', DIMENSION_META.artistica.shortLabel, DIMENSION_META.artistica.weight, DIMENSION_META.artistica.color, '0', '1', '0.76'],
-              ['comercial', DIMENSION_META.comercial.shortLabel, DIMENSION_META.comercial.weight, DIMENSION_META.comercial.color, '0', '1', '0.72'],
-              ['cultural', DIMENSION_META.cultural.shortLabel, DIMENSION_META.cultural.weight, DIMENSION_META.cultural.color, '0', '1', '0.65'],
-              ['opond', DIMENSION_META.opond.shortLabel, DIMENSION_META.opond.weight, DIMENSION_META.opond.color, '0', '0.6', '0']
+              ['social', t('dim.social'), DIMENSION_META.social.weight, DIMENSION_META.social.color, '0', '1', '0.68'],
+              ['tecnica', t('dim.tecnica'), DIMENSION_META.tecnica.weight, DIMENSION_META.tecnica.color, '0', '1', '0.78'],
+              ['artistica', t('dim.artistica'), DIMENSION_META.artistica.weight, DIMENSION_META.artistica.color, '0', '1', '0.76'],
+              ['comercial', t('dim.comercial'), DIMENSION_META.comercial.weight, DIMENSION_META.comercial.color, '0', '1', '0.72'],
+              ['cultural', t('dim.cultural'), DIMENSION_META.cultural.weight, DIMENSION_META.cultural.color, '0', '1', '0.65'],
+              ['opond', t('dim.opond'), DIMENSION_META.opond.weight, DIMENSION_META.opond.color, '0', '0.6', '0']
             ].map(([k, lbl, w, col, mn, mx, val]) => `
               <div class="eq-ch">
                 <span id="jpeq-v-${k}" style="font-variant-numeric:tabular-nums;font-size:0.70rem;font-weight:800;color:${k === 'opond' ? '#D93025' : '#1F1F1F'};">${Number(val).toFixed(2)}</span>
@@ -246,7 +246,7 @@ export class EconomyEqualizerModal {
         <!-- Banco 2 y 3 -->
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;">
           <div class="eq-box" style="font-size:0.72rem;">
-            <div style="font-weight:700;margin-bottom:6px;">Banco 2 · Doble Candado de Calidad</div>
+            <div style="font-weight:700;margin-bottom:6px;">${t('eq.bank2')}</div>
             <div style="display:flex;justify-content:space-between;"><span>${t('eq.realMp')}</span><strong id="jpeq-v-mp" style="font-variant-numeric:tabular-nums;">6.5 MP</strong></div>
             <input id="jpeq-s-mp" type="range" min="0.2" max="24" step="0.1" value="6.5" style="width:100%;accent-color:#0B57D0;" />
             <div style="display:flex;justify-content:space-between;margin-top:6px;"><span>${t('eq.opticalSharpness')}</span><strong id="jpeq-v-sharp" style="font-variant-numeric:tabular-nums;">76%</strong></div>
@@ -254,12 +254,12 @@ export class EconomyEqualizerModal {
           </div>
 
           <div class="eq-box" style="font-size:0.72rem;">
-            <div style="font-weight:700;margin-bottom:6px;">Banco 3 · Singularidad y Universo UFI</div>
-            <div style="display:flex;justify-content:space-between;"><span>Similares (Kc)</span><strong id="jpeq-v-kc" style="font-variant-numeric:tabular-nums;">12</strong></div>
+            <div style="font-weight:700;margin-bottom:6px;">${t('eq.bank3')}</div>
+            <div style="display:flex;justify-content:space-between;"><span>${t('eq.similarsKc')}</span><strong id="jpeq-v-kc" style="font-variant-numeric:tabular-nums;">12</strong></div>
             <input id="jpeq-s-kc" type="range" min="1" max="500" step="1" value="12" style="width:100%;accent-color:#7C3AED;" />
-            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Universo (N)</span><strong id="jpeq-v-n" style="font-variant-numeric:tabular-nums;">500,000 UF</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>${t('eq.universeN')}</span><strong id="jpeq-v-n" style="font-variant-numeric:tabular-nums;">500,000 UF</strong></div>
             <input id="jpeq-s-n" type="range" min="1000" max="2000000" step="5000" value="500000" style="width:100%;accent-color:#007B83;" />
-            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Usuarios activos (U)</span><strong id="jpeq-v-u" style="font-variant-numeric:tabular-nums;">25,000</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>${t('eq.activeUsersU')}</span><strong id="jpeq-v-u" style="font-variant-numeric:tabular-nums;">25,000</strong></div>
             <input id="jpeq-s-u" type="range" min="0" max="250000" step="1000" value="25000" style="width:100%;accent-color:#E37400;" />
           </div>
         </div>
@@ -409,7 +409,7 @@ export class EconomyEqualizerModal {
     setTxt('#jpeq-growth', `×${(1 + growthFactor).toFixed(2)}`);
     setTxt('#jpeq-e', `E=${scarcityRatio.toFixed(1)}`);
     setTxt('#jpeq-dil', `×${dilutionFactor.toFixed(2)}`);
-    setTxt('#jpeq-net', `Neto ×${netMultiplier.toFixed(2)}`);
+    setTxt('#jpeq-net', t('eq.netPrefix', { val: netMultiplier.toFixed(2) }));
     setTxt('#jpeq-lrec', fmtUsd(vf * 0.005));
     setTxt('#jpeq-lpar', fmtUsd(vf * 0.09));
     setTxt('#jpeq-ltot', fmtUsd(vf));
@@ -420,9 +420,9 @@ export class EconomyEqualizerModal {
 
     const gateEl = this.root.querySelector('#jpeq-gate');
     if (gateEl) {
-      if (technicalCapApplied) { gateEl.textContent = 'Topado ≤0.50'; gateEl.style.color = '#D93025'; }
-      else if (omega > 0.50) { gateEl.textContent = 'Puerta abierta'; gateEl.style.color = '#137333'; }
-      else { gateEl.textContent = 'Bajo puerta'; gateEl.style.color = '#5F6368'; }
+      if (technicalCapApplied) { gateEl.textContent = t('eq.gateCapped'); gateEl.style.color = '#D93025'; }
+      else if (omega > 0.50) { gateEl.textContent = t('eq.gateOpen'); gateEl.style.color = '#137333'; }
+      else { gateEl.textContent = t('eq.gateBelow'); gateEl.style.color = '#5F6368'; }
     }
 
     const vu = this.root.querySelector('#jpeq-vu');
@@ -434,17 +434,17 @@ export class EconomyEqualizerModal {
     const diag = this.root.querySelector('#jpeq-diag');
     if (diag) {
       if (opond >= 0.5) {
-        diag.innerHTML = `<strong style="color:#D93025;">Bloqueo por OPOND (≥ 0.50):</strong> la penalización anula el valor comercial.`;
+        diag.innerHTML = t('eq.diagOpond');
       } else if (technicalCapApplied) {
-        diag.innerHTML = `<strong style="color:#D93025;">Tope anti-engaño (Técnica &lt; ${minTechCap.toFixed(2)}):</strong> Ω se frena en <strong>0.500</strong> y el crecimiento por singularidad es ×1.00.`;
+        diag.innerHTML = t('eq.diagAntiCheat', { min: minTechCap.toFixed(2) });
       } else if (this.mode === 'current' && tierObj.tier === 'REG' && omega > 0.50 && growthFactor > 0.2) {
-        diag.innerHTML = `<strong style="color:#E37400;">Zona gris REG:</strong> es REG (${mp.toFixed(1)} MP) pero al superar Técnica 0.35 activa singularidad <strong>×${(1 + growthFactor).toFixed(2)}</strong>.`;
+        diag.innerHTML = t('eq.diagGreyReg', { mp: mp.toFixed(1), mult: (1 + growthFactor).toFixed(2) });
       } else if (scarcityRatio <= 1) {
-        diag.innerHTML = `<strong style="color:#E37400;">Ordinaria (E=${scarcityRatio.toFixed(2)} ≤ 1):</strong> sin singularidad; la dilución baja la base en <strong>×${dilutionFactor.toFixed(2)}</strong>.`;
+        diag.innerHTML = t('eq.diagOrdinary', { e: scarcityRatio.toFixed(2), dil: dilutionFactor.toFixed(2) });
       } else if (omega <= 0.50) {
-        diag.innerHTML = `<strong>Puerta cerrada (Ω ≤ 0.50):</strong> aunque es escasa (E=${scarcityRatio.toFixed(1)}), necesita superar 0.50 para multiplicar.`;
+        diag.innerHTML = t('eq.diagGateClosed', { e: scarcityRatio.toFixed(1) });
       } else {
-        diag.innerHTML = `<strong style="color:#137333;">Sinergia activa (${tierObj.tier}):</strong> Ω=${omega.toFixed(3)} + escasez E=${scarcityRatio.toFixed(1)} multiplican el valor base por <strong>×${netMultiplier.toFixed(2)}</strong>.`;
+        diag.innerHTML = t('eq.diagSynergy', { tier: tierObj.tier, omega: omega.toFixed(3), e: scarcityRatio.toFixed(1), mult: netMultiplier.toFixed(2) });
       }
     }
   }

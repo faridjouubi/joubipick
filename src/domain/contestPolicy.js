@@ -6,6 +6,8 @@
  * - Carrusel de tarjeta única (1/N) y reglas de cierre con liberación o reembolso de escrow.
  */
 
+import { t } from '../i18n/index.js';
+
 export const CONTEST_COVER_MAX_BYTES = 45 * 1024;
 export const NODE_ID_REGEX = /^NODE-[a-f0-9]{14}$/;
 
@@ -194,22 +196,22 @@ export function formatContestPrizeSummary(contest = {}) {
   const status = String(contest?.status || 'active').toLowerCase();
   if (status === 'closed') {
     const shortWinner = formatShortNodeId(contest?.winnerNodeId || '');
-    if (contest?.escrowStatus === 'refunded') return 'Cerrado · Escrow reembolsado';
-    if (shortWinner) return `Cerrado · Ganador ${shortWinner}`;
-    return 'Cerrado';
+    if (contest?.escrowStatus === 'refunded') return t('cr.prizeClosedRefunded');
+    if (shortWinner) return t('cr.prizeClosedWinner', { winner: shortWinner });
+    return t('cr.prizeClosed');
   }
   if (contest?.isExample || contest?.isGuideExample) {
-    return 'Ejemplo guía · Reconocimiento comunitario';
+    return t('cr.prizeGuideExample');
   }
   const prizeType = String(contest?.prizeType || 'non_money').toLowerCase();
   const amountUsd = Number(contest?.prizeAmountUsd || 0);
   if (prizeType === 'money' && amountUsd > 0) {
-    if (contest?.escrowStatus === 'released') return `$${amountUsd.toFixed(2)} USD · Escrow liberado`;
-    if (contest?.escrowStatus === 'refunded') return `$${amountUsd.toFixed(2)} USD · Escrow reembolsado`;
-    return `$${amountUsd.toFixed(2)} USD · Escrow PP`;
+    if (contest?.escrowStatus === 'released') return t('cr.prizeEscrowReleased', { usd: amountUsd.toFixed(2) });
+    if (contest?.escrowStatus === 'refunded') return t('cr.prizeEscrowRefunded', { usd: amountUsd.toFixed(2) });
+    return t('cr.prizeEscrowHeld', { usd: amountUsd.toFixed(2) });
   }
   const rawReward = String(contest?.reward || contest?.subtitle || '').trim();
-  return rawReward || 'Premio no monetario · Sin escrow';
+  return rawReward || t('cr.prizeNonMoney');
 }
 
 export function isContestOrganizer(contest = {}, actorNodeId = '') {

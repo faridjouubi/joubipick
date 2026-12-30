@@ -24,6 +24,13 @@ import { DATE_PRESET_OPTIONS, formatDateFilterSummary } from '../src/domain/date
 import { getNonPhotoWarningMeta } from '../src/domain/mediaIntegrity.js';
 import { computeActiveGuideCue } from '../src/domain/setupGuide.js';
 import { classifyImageQualityTier } from '../src/services/deviceVault.js';
+import { buildCollectionActionConfirmation } from '../src/domain/purchaseConfirmation.js';
+import { PROFILE_LABELS } from '../src/domain/profileAccess.js';
+import { formatContestPrizeSummary } from '../src/domain/contestPolicy.js';
+import { evaluateSearchCollectionSuggestion } from '../src/domain/collectionSuggestion.js';
+import { COLLECTION_LICENSE_LABELS } from '../src/services/collectionsEngine.js';
+import { evaluateDestinationTrust } from '../src/services/billboardEngine.js';
+import { POLICY_LABELS } from '../src/services/dataTransferControl.js';
 
 function extractPlaceholders(str) {
   const matches = String(str || '').match(/\{[a-zA-Z0-9_]+\}/g) || [];
@@ -152,7 +159,16 @@ test('i18n Paquete B, C y D: todas las claves estáticas t(...) de UI/políticas
     'src/domain/mediaIntegrity.js',
     'src/domain/setupGuide.js',
     'src/services/deviceVault.js',
-    'src/services/notificationsFeed.js'
+    'src/services/notificationsFeed.js',
+    'src/domain/purchaseConfirmation.js',
+    'src/domain/profileAccess.js',
+    'src/domain/contestPolicy.js',
+    'src/domain/collectionSuggestion.js',
+    'src/services/collectionsEngine.js',
+    'src/services/billboardEngine.js',
+    'src/services/iduCertificate.js',
+    'src/services/payments.js',
+    'src/services/dataTransferControl.js'
   ];
   const keyRegex = /\bt\(\s*'([a-zA-Z0-9_.-]+)'/g;
   const usedKeys = new Set();
@@ -248,4 +264,40 @@ test('i18n Paquete E: pwaInstall, dateFilter, mediaIntegrity, deviceVault y setu
   assert.equal(formatDateFilterSummary({ mode: '7d' }), 'Últimos 7 días');
   assert.equal(DATE_PRESET_OPTIONS[1].label, 'Hoy');
   assert.equal(computeActiveGuideCue({ overlay: 'auth', consentAccepted: true, userUploadCount: 0 }).label, 'Subir foto');
+});
+
+test('i18n Paquete F: comercio, gobernanza, colecciones, concursos y certificados cambian dinámicamente ES/EN/PT', () => {
+  const sampleCol = { id: 'COL-1', title: 'Set', iduIds: ['A', 'B'], licenseType: 'exclusiva', currentPriceUsd: 10 };
+  const sampleContest = { status: 'closed', escrowStatus: 'refunded' };
+  const sampleItems = [
+    { id: '1', thumbnailUrl: 'https://example.com/1.jpg' },
+    { id: '2', thumbnailUrl: 'https://example.com/2.jpg' },
+    { id: '3', thumbnailUrl: 'https://example.com/3.jpg' }
+  ];
+  try {
+    setLang('en');
+    assert.equal(buildCollectionActionConfirmation({ action: 'buy', collection: sampleCol }).title, 'Confirm purchase of this collection?');
+    assert.equal(formatContestPrizeSummary(sampleContest), 'Closed · Escrow refunded');
+    assert.equal(evaluateSearchCollectionSuggestion({ query: 'beach', matchedItems: sampleItems, userProfile: 'PP' }).actionText, 'Build collection');
+    assert.equal(COLLECTION_LICENSE_LABELS.exclusiva, 'Full Exclusive (100%)');
+    assert.equal(PROFILE_LABELS.PP, 'JoubiPick Plus (PP)');
+    assert.equal(POLICY_LABELS.authorized, 'Authorized (immediate)');
+    assert.equal(evaluateDestinationTrust('').warnings[0], 'No external link configured');
+
+    setLang('pt');
+    assert.equal(buildCollectionActionConfirmation({ action: 'buy', collection: sampleCol }).title, 'Confirmar compra desta coleção?');
+    assert.equal(formatContestPrizeSummary(sampleContest), 'Fechado · Escrow reembolsado');
+    assert.equal(evaluateSearchCollectionSuggestion({ query: 'praia', matchedItems: sampleItems, userProfile: 'PP' }).actionText, 'Montar coleção');
+    assert.equal(COLLECTION_LICENSE_LABELS.exclusiva, 'Exclusiva Total (100%)');
+    assert.equal(PROFILE_LABELS.PP, 'JoubiPick Plus (PP)');
+    assert.equal(POLICY_LABELS.authorized, 'Autorizado (imediato)');
+    assert.equal(evaluateDestinationTrust('').warnings[0], 'Sem link externo configurado');
+  } finally {
+    setLang('es');
+  }
+  assert.equal(buildCollectionActionConfirmation({ action: 'buy', collection: sampleCol }).title, '¿Confirmar compra de esta colección?');
+  assert.equal(formatContestPrizeSummary(sampleContest), 'Cerrado · Escrow reembolsado');
+  assert.equal(evaluateSearchCollectionSuggestion({ query: 'playa', matchedItems: sampleItems, userProfile: 'PP' }).actionText, 'Armar colección');
+  assert.equal(POLICY_LABELS.authorized, 'Autorizado (inmediato)');
+  assert.equal(evaluateDestinationTrust('').warnings[0], 'Sin enlace externo configurado');
 });

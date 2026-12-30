@@ -10,6 +10,7 @@ import {
 } from './signedFicha.js';
 import { classifyImageQualityTier, formatImageDimensionsLine } from './deviceVault.js';
 import { detectContentOrigin, getNonPhotoWarningMeta } from '../domain/mediaIntegrity.js';
+import { t } from '../i18n/index.js';
 
 export const CIP_DEVELOPED_BY = 'Centro Integrado de Pensamiento · C.I.P.';
 
@@ -24,7 +25,7 @@ export async function issueSignedIduCertificate(item, {
   nodeIdentity = null
 } = {}) {
   if (!item || (!item.id && !item.iduId)) {
-    throw new Error('Se requiere una UF / IDU válida para emitir el certificado');
+    throw new Error(t('cert.errValidUfRequired'));
   }
   const identity = nodeIdentity || await getOrCreateLocalNodeIdentity();
   const ficha = buildPortableFicha(item, { nodeId: identity.nodeId });
@@ -200,7 +201,7 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
 
   const stampBg = certBundle.verified ? '#E6F4EA' : '#FCE8E6';
   const stampFg = certBundle.verified ? '#137333' : '#C5221F';
-  const stampTxt = certBundle.verified ? 'FIRMA ECDSA P-256 VÁLIDA' : 'FIRMA NO VERIFICADA';
+  const stampTxt = certBundle.verified ? t('cert.pngStampValid') : t('cert.pngStampUnverified');
   ctx.font = '800 22px "Plus Jakarta Sans", "Segoe UI", sans-serif';
   const stW = ctx.measureText(stampTxt).width + 36;
   ctx.fillStyle = stampBg;
@@ -216,10 +217,10 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
   // Título oficial
   ctx.fillStyle = '#5F6368';
   ctx.font = '700 21px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('CERTIFICADO CRIPTOGRÁFICO DE AUTENTICIDAD UF / IDU', 76, 174);
+  ctx.fillText(t('cert.pngTitle'), 76, 174);
   ctx.fillStyle = '#1F1F1F';
   ctx.font = '800 34px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  wrapCanvasText(ctx, String(sf.title || sf.idu || 'Unidad Fotográfica'), 76, 224, W - 152, 42, 2);
+  wrapCanvasText(ctx, String(sf.title || sf.idu || t('cert.pngDefaultUf')), 76, 224, W - 152, 42, 2);
 
   ctx.fillStyle = '#DADCE0';
   ctx.fillRect(76, 286, W - 152, 2);
@@ -261,10 +262,10 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
     ctx.fillText(String(val || 'n/d').slice(0, 34), rx, ry + 26);
     ry += 56;
   };
-  drawMetaRow('CERTIFICADO ID', certBundle.certificateId, '#0B57D0');
-  drawMetaRow('IDENTIFICADOR ÚNICO (IDU)', sf.idu, '#1F1F1F');
-  drawMetaRow('EMITIDO (ISO UTC)', sf.issuedAt, '#3C4043');
-  drawMetaRow('PERFIL EMISOR', `${certBundle.issuerProfile}${certBundle.issuerName ? ` · ${certBundle.issuerName}` : ''}`, '#137333');
+  drawMetaRow(t('cert.pngCertId'), certBundle.certificateId, '#0B57D0');
+  drawMetaRow(t('cert.pngIdu'), sf.idu, '#1F1F1F');
+  drawMetaRow(t('cert.pngIssued'), sf.issuedAt, '#3C4043');
+  drawMetaRow(t('cert.pngIssuer'), `${certBundle.issuerProfile}${certBundle.issuerName ? ` · ${certBundle.issuerName}` : ''}`, '#137333');
 
   // Insignias de calidad y origen del medio
   let cy = 626;
@@ -290,7 +291,7 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
     ctx.fillText(wTxt, chipX + 16, cy + 28);
     chipX += wW + 14;
   } else {
-    const phTxt = 'Fotografía real';
+    const phTxt = t('cert.realPhoto');
     const phW = ctx.measureText(phTxt).width + 32;
     ctx.fillStyle = '#E6F4EA';
     ctx.beginPath();
@@ -317,16 +318,16 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
 
   ctx.fillStyle = '#0B57D0';
   ctx.font = '800 22px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('VALORACIÓN DIMENSIONAL 6D Y PARIDAD ECONÓMICA', 102, cy + 40);
+  ctx.fillText(t('cert.png6dTitle'), 102, cy + 40);
 
   const dims = sf.dimensions || {};
   const dimItems = [
-    ['Social', dims.social],
-    ['Técnica', dims.tecnica],
-    ['Artística', dims.artistica],
-    ['Comercial', dims.comercial],
-    ['Cultural', dims.cultural],
-    ['OPOND', dims.control]
+    [t('dim.social'), dims.social],
+    [t('dim.tecnica'), dims.tecnica],
+    [t('dim.artistica'), dims.artistica],
+    [t('dim.comercial'), dims.comercial],
+    [t('dim.cultural'), dims.cultural],
+    [t('dim.opond'), dims.control]
   ];
   dimItems.forEach(([label, val], idx) => {
     const col = idx % 3;
@@ -358,15 +359,15 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
 
   ctx.fillStyle = '#D3E3FD';
   ctx.font = '800 22px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('PRUEBA CRIPTOGRÁFICA ECDSA P-256 + SHA-256', 104, cy + 44);
+  ctx.fillText(t('cert.pngCryptoTitle'), 104, cy + 44);
 
   const cryptoRows = [
-    ['Nodo Emisor:', sf.nodeId || 'n/d'],
-    ['Huella Original (H_orig):', sf.fileHash || 'local / n/d'],
-    ['Hash Canónico de Ficha:', sf.fichaHash || 'n/d'],
-    ['Firma ECDSA (Base64):', String(sf.signature || '').slice(0, 56) + '…'],
-    ['Privacidad Territorial:', 'geoExact: null (coordenadas exactas aisladas por diseño)'],
-    ['Ubicación Macro:', [sf.geografia?.macro?.ciudad, sf.geografia?.macro?.region, sf.geografia?.macro?.pais].filter(Boolean).join(', ') || 'Sin ubicación macro']
+    [t('cert.pngNodeLbl'), sf.nodeId || 'n/d'],
+    [t('cert.pngOrigHashLbl'), sf.fileHash || 'local / n/d'],
+    [t('cert.pngFichaHashLbl'), sf.fichaHash || 'n/d'],
+    [t('cert.pngSigLbl'), String(sf.signature || '').slice(0, 56) + '…'],
+    [t('cert.pngPrivacyLbl'), t('cert.pngPrivacyVal')],
+    [t('cert.pngMacroLbl'), [sf.geografia?.macro?.ciudad, sf.geografia?.macro?.region, sf.geografia?.macro?.pais].filter(Boolean).join(', ') || t('cert.pngNoMacro')]
   ];
   let ky = cy + 90;
   for (const [kLbl, kVal] of cryptoRows) {
@@ -385,10 +386,10 @@ export async function downloadSignedCertificatePng(certBundle, thumbnailUrl = ''
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5F6368';
   ctx.font = '600 18px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText('Verificable offline/online mediante JSON firmado ECDSA P-256', W / 2, 1420);
+  ctx.fillText(t('cert.pngFooterVerify'), W / 2, 1420);
   ctx.fillStyle = '#3C4043';
   ctx.font = '700 19px "Plus Jakarta Sans", "Segoe UI", sans-serif';
-  ctx.fillText(`Un desarrollo del ${CIP_DEVELOPED_BY}`, W / 2, 1454);
+  ctx.fillText(t('cert.developedBy', { org: CIP_DEVELOPED_BY }), W / 2, 1454);
   ctx.textAlign = 'left';
 
   return new Promise((resolve) => {

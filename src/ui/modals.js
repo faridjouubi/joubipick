@@ -4115,7 +4115,7 @@ export class ModalManager {
 
   async compressImageToCoverDataUrl(sourceOrFile, maxBytes = CONTEST_COVER_MAX_BYTES) {
     if (!sourceOrFile || typeof document === 'undefined') {
-      return { ok: false, error: 'Imagen no disponible para comprimir.' };
+      return { ok: false, error: t('evcfg.imgNotAvail') };
     }
     let objectUrl = '';
     const img = new Image();
@@ -4130,13 +4130,13 @@ export class ModalManager {
       }
       await new Promise((resolve, reject) => {
         img.onload = () => resolve();
-        img.onerror = () => reject(new Error('No se pudo cargar la imagen seleccionada.'));
+        img.onerror = () => reject(new Error(t('evcfg.imgLoadFail')));
         img.src = src;
       });
       const nw = img.naturalWidth || img.width || 0;
       const nh = img.naturalHeight || img.height || 0;
       if (nw <= 0 || nh <= 0) {
-        return { ok: false, error: 'Dimensiones de imagen inválidas.' };
+        return { ok: false, error: t('evcfg.imgBadDims') };
       }
       const attempts = [
         { w: 480, h: 270, qualities: [0.78, 0.65, 0.52, 0.40] },
@@ -4174,9 +4174,9 @@ export class ModalManager {
           }
         }
       }
-      return { ok: false, error: 'No se pudo reducir la imagen a 45 KB. Prueba con otra foto.' };
+      return { ok: false, error: t('evcfg.imgTooBig') };
     } catch (err) {
-      return { ok: false, error: err?.message || 'No se pudo procesar la imagen.' };
+      return { ok: false, error: err?.message || t('evcfg.imgProcessFail') };
     } finally {
       if (objectUrl) {
         try { URL.revokeObjectURL(objectUrl); } catch {}
@@ -4245,7 +4245,7 @@ export class ModalManager {
           <div class="jp-contest-card" id="cat-swipe-card">
             <div class="jp-contest-top-meta">
               <span style="display:inline-flex;align-items:center;gap:4px;background:${getContestKindAccent(currentEv.kind)};color:#FFFFFF;font-size:0.64rem;font-weight:700;padding:2px 8px;border-radius:999px;">
-                ${this.escAttr(currentEv.kind)}${isClosed ? ` · ${this.escAttr(t('contests.closed'))}` : ''}
+                ${this.escAttr(t(kindLabelMap[currentEv.kind] || 'contests.kind.all'))}${isClosed ? ` · ${this.escAttr(t('contests.closed'))}` : ''}
               </span>
               <span class="jp-contest-counter">${safeIdx + 1} / ${visibleEvents.length}</span>
             </div>
@@ -4298,11 +4298,11 @@ export class ModalManager {
 
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--md-outline-subtle);">
         <button type="button" class="sub-fn-btn primary-md" id="cat-create-event" style="justify-content:center;">
-          <span class="jp-btn-ic">${this.ic(canManageContests ? 'target' : 'lock', { size: 13 })}<span>${canManageContests ? '+ Crear convocatoria' : '+ Crear convocatoria (Requiere PE)'}</span></span>
+          <span class="jp-btn-ic">${this.ic(canManageContests ? 'target' : 'lock', { size: 13 })}<span>${this.escAttr(canManageContests ? t('contests.createBtn') : t('contests.createBtnPe'))}</span></span>
         </button>
         <div style="display:flex;gap:6px;">
-          <button type="button" class="sub-fn-btn tonal-md" id="cat-open-atlas" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver en Atlas</span></span></button>
-          <button type="button" class="sub-fn-btn" id="cat-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="cat-open-atlas" style="flex:1;justify-content:center;"><span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>${this.escAttr(t('contests.viewAtlas'))}</span></span></button>
+          <button type="button" class="sub-fn-btn" id="cat-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -4376,7 +4376,7 @@ export class ModalManager {
       if (!currentEv || isClosed) return;
       const slide = normalizeContestSlideForModal(currentEv);
       if (isExample) {
-        this.onShowToast?.('Este es un ejemplo guía. Crea o elige una convocatoria activa para participar.');
+        this.onShowToast?.(t('contests.exampleToast'));
         this.openContestRules(slide);
         return;
       }
@@ -4397,7 +4397,7 @@ export class ModalManager {
     document.getElementById('cat-create-event')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canManageContests) {
-        this.openProfileUpgrade('PE', 'Crear y configurar Eventos, Concursos, Misiones e Investigaciones');
+        this.openProfileUpgrade('PE', t('contests.createUpgradeReason'));
         return;
       }
       this.open('eventsConfig');
@@ -5140,14 +5140,14 @@ export class ModalManager {
     document.getElementById('bm-open-events')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canManageContests) {
-        this.openProfileUpgrade('PE', 'Crear o patrocinar Concursos, Eventos y Misiones');
+        this.openProfileUpgrade('PE', t('upgrade.bmEventsReason'));
         return;
       }
       this.open('eventsConfig');
     });
     document.getElementById('bm-upgrade-pe')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade('PE', 'Verifica tu perfil para retirar ganancias, exportar respaldo y patrocinar concursos');
+      this.openProfileUpgrade('PE', t('upgrade.bmPeReason'));
     });
     document.getElementById('bm-open-guide')?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5652,10 +5652,10 @@ export class ModalManager {
         withdrawals: bal?.success && Array.isArray(bal.withdrawals) ? bal.withdrawals : [],
         history: bal?.success && Array.isArray(bal.history) ? bal.history : [],
         adminQueue,
-        error: (!cfg?.success && !bal?.success) ? (bal?.error || cfg?.error || 'Sin conexión con nodo de pagos') : ''
+        error: (!cfg?.success && !bal?.success) ? (bal?.error || cfg?.error || t('pay.noNodeConn')) : ''
       };
     } catch (err) {
-      this.payState = { ...this.payState, loaded: true, loading: false, error: err?.message || 'Error al consultar saldo' };
+      this.payState = { ...this.payState, loaded: true, loading: false, error: err?.message || t('pay.balanceError') };
     }
     if (this.activeOverlay === 'commercial') this.render();
   }
@@ -5719,7 +5719,7 @@ export class ModalManager {
             <div>${this.escAttr(t('pay.withdrawableLabel'))}: <strong>$${withdrawable.toFixed(2)}</strong></div>
             <div>${this.escAttr(t('pay.networksLabel'))}: <strong>Polygon · BEP-20</strong></div>
           </div>
-          ${this.payState.error ? `<div style="font-size:0.69rem;color:#B91C1C;margin-top:5px;">Aviso: ${this.escAttr(this.payState.error)}</div>` : ''}
+          ${this.payState.error ? `<div style="font-size:0.69rem;color:#B91C1C;margin-top:5px;">${this.escAttr(t('pay.noticePrefix'))} ${this.escAttr(this.payState.error)}</div>` : ''}
         </div>
 
         <div style="display:flex;gap:6px;margin-bottom:8px;">
@@ -5768,7 +5768,7 @@ export class ModalManager {
 
         ${activeTab === 'escrow' ? `
           <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
-            <div class="jp-section-title">Escrow activo (solo premios en dinero)</div>
+            <div class="jp-section-title">${this.escAttr(t('pay.escrowTitle'))}</div>
             ${escrows.length > 0 ? escrows.slice(0, 8).map((esc) => `
               <div style="font-size:0.70rem;border:1px solid #DADCE0;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:4px;">
                 <div style="display:flex;justify-content:space-between;gap:6px;">
@@ -5777,39 +5777,39 @@ export class ModalManager {
                 </div>
                 ${esc.status === 'held' ? `
                   <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
-                    <input type="text" class="auth-key-input" data-esc-recipient="${this.escAttr(esc.id)}" placeholder="NODE-xxxxxxxxxxxxxx ganador" style="flex:1;min-width:140px;font-size:0.67rem;padding:4px 6px;" />
-                    <button type="button" class="vault-mini-btn primary" data-esc-release="${this.escAttr(esc.id)}" style="font-size:0.67rem;">Liberar</button>
-                    <button type="button" class="vault-mini-btn secondary" data-esc-refund="${this.escAttr(esc.id)}" style="font-size:0.67rem;">Reembolsar</button>
+                    <input type="text" class="auth-key-input" data-esc-recipient="${this.escAttr(esc.id)}" placeholder="${this.escAttr(t('pay.escrowWinnerPh'))}" style="flex:1;min-width:140px;font-size:0.67rem;padding:4px 6px;" />
+                    <button type="button" class="vault-mini-btn primary" data-esc-release="${this.escAttr(esc.id)}" style="font-size:0.67rem;">${this.escAttr(t('pay.escrowRelease'))}</button>
+                    <button type="button" class="vault-mini-btn secondary" data-esc-refund="${this.escAttr(esc.id)}" style="font-size:0.67rem;">${this.escAttr(t('pay.escrowRefund'))}</button>
                   </div>
                 ` : ''}
               </div>
-            `).join('') : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">No tienes fondos retenidos en escrow. Los premios no monetarios no bloquean saldo.</div>`}
+            `).join('') : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">${this.escAttr(t('pay.escrowEmpty'))}</div>`}
 
-            <div class="jp-section-title" style="margin-top:4px;">Movimientos recientes</div>
+            <div class="jp-section-title" style="margin-top:4px;">${this.escAttr(t('pay.recentHistory'))}</div>
             ${historyRows.length > 0 ? `
               <div style="font-size:0.69rem;display:flex;flex-direction:column;gap:3px;max-height:110px;overflow-y:auto;">
                 ${historyRows.slice(0, 15).map((h) => `<div>• ${this.escAttr(h.date)} · <strong>${this.escAttr(h.type)}</strong> · $${Number(h.amount || 0).toFixed(2)} (${this.escAttr(h.status)})</div>`).join('')}
               </div>
-            ` : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">Aún no registras movimientos.</div>`}
+            ` : `<div style="font-size:0.71rem;color:var(--md-text-secondary);">${this.escAttr(t('pay.noHistory'))}</div>`}
 
             ${isOwner ? `
               <details class="jp-tech-details" style="margin-top:6px;">
-                <summary>Revisión Propietario (cola manual: ${this.payState.adminQueue.length})</summary>
+                <summary>${this.escAttr(t('pay.ownerQueueSummary', { count: this.payState.adminQueue.length }))}</summary>
                 <div class="jp-tech-details-body" style="display:flex;flex-direction:column;gap:5px;">
-                  <button type="button" class="vault-mini-btn secondary" id="pay-admin-refresh-q" style="font-size:0.67rem;align-self:flex-start;">Cargar cola</button>
+                  <button type="button" class="vault-mini-btn secondary" id="pay-admin-refresh-q" style="font-size:0.67rem;align-self:flex-start;">${this.escAttr(t('pay.loadQueue'))}</button>
                   ${this.payState.adminQueue.map((q) => `
                     <div style="font-size:0.67rem;border:1px solid #DADCE0;border-radius:6px;padding:5px 7px;display:flex;flex-direction:column;gap:4px;">
-                      <div><strong>${q.kind === 'withdraw' ? 'RETIRO' : 'DEPÓSITO'}</strong> · ${this.escAttr(q.nodeId)} · $${Number(q.amountUsd || 0).toFixed(2)} (${this.escAttr(q.token)} ${this.escAttr(q.chain)})</div>
+                      <div><strong>${this.escAttr(q.kind === 'withdraw' ? t('pay.kindWithdraw') : t('pay.kindDeposit'))}</strong> · ${this.escAttr(q.nodeId)} · $${Number(q.amountUsd || 0).toFixed(2)} (${this.escAttr(q.token)} ${this.escAttr(q.chain)})</div>
                       ${q.kind === 'deposit' ? `
                         <div style="display:flex;gap:4px;">
-                          <button type="button" class="vault-mini-btn primary" data-admin-approve-dep="${this.escAttr(q.txSubKey)}" data-admin-amt="${Number(q.amountUsd || 0)}" style="font-size:0.65rem;">Aprobar</button>
-                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-dep="${this.escAttr(q.txSubKey)}" style="font-size:0.65rem;">Rechazar</button>
+                          <button type="button" class="vault-mini-btn primary" data-admin-approve-dep="${this.escAttr(q.txSubKey)}" data-admin-amt="${Number(q.amountUsd || 0)}" style="font-size:0.65rem;">${this.escAttr(t('pay.approve'))}</button>
+                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-dep="${this.escAttr(q.txSubKey)}" style="font-size:0.65rem;">${this.escAttr(t('pay.reject'))}</button>
                         </div>
                       ` : `
                         <div style="display:flex;gap:4px;align-items:center;">
-                          <input type="text" class="auth-key-input" data-admin-wd-hash="${this.escAttr(q.withdrawId)}" placeholder="txHash pago 0x..." style="flex:1;font-size:0.65rem;padding:3px 6px;" />
-                          <button type="button" class="vault-mini-btn primary" data-admin-pay-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">Marcar pagado</button>
-                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">Rechazar</button>
+                          <input type="text" class="auth-key-input" data-admin-wd-hash="${this.escAttr(q.withdrawId)}" placeholder="${this.escAttr(t('pay.payoutHashPh'))}" style="flex:1;font-size:0.65rem;padding:3px 6px;" />
+                          <button type="button" class="vault-mini-btn primary" data-admin-pay-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">${this.escAttr(t('pay.markPaid'))}</button>
+                          <button type="button" class="vault-mini-btn secondary" data-admin-reject-wd="${this.escAttr(q.withdrawId)}" style="font-size:0.65rem;">${this.escAttr(t('pay.reject'))}</button>
                         </div>
                       `}
                     </div>
@@ -5822,9 +5822,9 @@ export class ModalManager {
 
         ${activeTab === 'withdraw' ? `
           <div class="jp-section" style="display:flex;flex-direction:column;gap:6px;">
-            <div class="jp-section-title">Retirar ganancias (mínimo ${minWithdraw} USDT/USDC · perfil PE/PP)</div>
+            <div class="jp-section-title">${this.escAttr(t('pay.withdrawTitle', { min: minWithdraw }))}</div>
             ${withdrawAccess.allowed ? `
-              <div style="font-size:0.70rem;">Disponible para retiro: <strong>$${withdrawable.toFixed(2)} USD</strong></div>
+              <div style="font-size:0.70rem;">${this.escAttr(t('pay.availToWithdraw'))} <strong>$${withdrawable.toFixed(2)} USD</strong></div>
               <div style="display:flex;gap:6px;">
                 <select id="pay-wd-chain" class="auth-key-input" style="flex:1;">
                   <option value="polygon" ${this.payForm.wdChain === 'polygon' ? 'selected' : ''}>Polygon (PoS)</option>
@@ -5835,73 +5835,73 @@ export class ModalManager {
                   <option value="USDC" ${this.payForm.wdToken === 'USDC' ? 'selected' : ''}>USDC</option>
                 </select>
               </div>
-              <input id="pay-wd-amount" type="number" min="${minWithdraw}" step="0.01" class="auth-key-input" placeholder="Monto a retirar (mín. ${minWithdraw})" value="${this.escAttr(this.payForm.wdAmountUsd)}" />
-              <input id="pay-wd-address" type="text" class="auth-key-input" placeholder="Tu wallet destino EVM (0x...)" value="${this.escAttr(this.payForm.wdAddress)}" />
-              <button type="button" class="sub-fn-btn primary-md" id="pay-wd-submit-btn" style="justify-content:center;">Solicitar retiro</button>
+              <input id="pay-wd-amount" type="number" min="${minWithdraw}" step="0.01" class="auth-key-input" placeholder="${this.escAttr(t('pay.withdrawAmtPh', { min: minWithdraw }))}" value="${this.escAttr(this.payForm.wdAmountUsd)}" />
+              <input id="pay-wd-address" type="text" class="auth-key-input" placeholder="${this.escAttr(t('pay.withdrawAddrPh'))}" value="${this.escAttr(this.payForm.wdAddress)}" />
+              <button type="button" class="sub-fn-btn primary-md" id="pay-wd-submit-btn" style="justify-content:center;">${this.escAttr(t('pay.submitWithdraw'))}</button>
               ${withdrawals.length > 0 ? `
                 <div style="font-size:0.68rem;border-top:1px solid #DADCE0;padding-top:5px;display:flex;flex-direction:column;gap:3px;">
-                  <strong>Retiros recientes:</strong>
+                  <strong>${this.escAttr(t('pay.recentWithdraws'))}</strong>
                   ${withdrawals.slice(0, 5).map((w) => `<div>• ${this.escAttr(w.token)} ${this.escAttr(String(w.chain || '').toUpperCase())} · $${Number(w.amountUsd || 0).toFixed(2)} · <em>${this.escAttr(w.status)}</em></div>`).join('')}
                 </div>
               ` : ''}
             ` : `
-              <div style="font-size:0.72rem;color:var(--md-text-secondary);">Verifica tu perfil a PE o PP para retirar ganancias acumuladas desde ${minWithdraw} USDT/USDC.</div>
-              <button type="button" class="sub-fn-btn tonal-md" id="comm-upgrade-pe-btn" style="justify-content:center;"><span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>Subir a PE para retirar</span></span></button>
+              <div style="font-size:0.72rem;color:var(--md-text-secondary);">${this.escAttr(t('pay.needPeWithdraw', { min: minWithdraw }))}</div>
+              <button type="button" class="sub-fn-btn tonal-md" id="comm-upgrade-pe-btn" style="justify-content:center;"><span class="jp-btn-ic">${this.ic('lock', { size: 13 })}<span>${this.escAttr(t('pay.upgradePeWithdraw'))}</span></span></button>
             `}
           </div>
         ` : ''}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
           <button type="button" class="vault-mini-btn secondary" id="comm-open-eco-slides" style="flex:1;justify-content:center;font-size:0.68rem;">
-            <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Cómo funciona (7 diap.)</span></span>
+            <span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>${this.escAttr(t('pay.howItWorks7'))}</span></span>
           </button>
           <button type="button" class="vault-mini-btn secondary" id="comm-open-equalizer" style="flex:1;justify-content:center;font-size:0.68rem;">
-            <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Simulador de precios</span></span>
+            <span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>${this.escAttr(t('pay.priceSim'))}</span></span>
           </button>
         </div>
 
         <details class="jp-tech-details" ${needsUfiSetup ? 'open' : ''}>
-          <summary>Información de red y opciones de operador</summary>
+          <summary>${this.escAttr(t('pay.netDetailsSummary'))}</summary>
           <div class="jp-tech-details-body">
             <div class="jp-kv-grid">
-              <div>Usuarios estimados: <strong>${estimatedUsers.toLocaleString('es')}</strong></div>
-              <div>Aprox. AD en UFI: <strong>${totalUfiEstimate.toLocaleString('es')}</strong></div>
-              <div>Tus AD locales: <strong>${userUploads.length} UF</strong></div>
-              <div>Red activa: <strong>${ufiStats.connected ? 'Índice UFI conectado' : (this.state.serverConnected ? 'Nodo local' : 'Solo bóveda local')}</strong></div>
+              <div>${this.escAttr(t('pay.estUsers'))} <strong>${formatNumber(estimatedUsers)}</strong></div>
+              <div>${this.escAttr(t('pay.approxAdUfi'))} <strong>${formatNumber(totalUfiEstimate)}</strong></div>
+              <div>${this.escAttr(t('pay.localAd'))} <strong>${userUploads.length} UF</strong></div>
+              <div>${this.escAttr(t('pay.activeNet'))} <strong>${this.escAttr(ufiStats.connected ? t('pay.netUfiConnected') : (this.state.serverConnected ? t('pay.netLocalNode') : t('pay.netLocalOnly')))}</strong></div>
             </div>
             ${(() => {
               if (!evaluateFeatureAccess(this.userProfile, 'scaleMonitor').allowed) return '';
               const nodes = Number(ufiStats.uniqueNodes || 0);
               if (totalUfiEstimate >= 4000 || nodes >= 50) {
                 return `<div style="margin-top:5px;font-size:0.71rem;background:#FCE8E6;color:#A50E0E;border:1px solid #EA4335;border-radius:8px;padding:6px 8px;">
-                  ${this.ic('alert', { size: 13 })} <strong>Escala Fase 4 requerida:</strong> se alcanzó ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Activa <strong>Ajuste #1 (índice invertido D1)</strong> y <strong>Ajuste #3 (miniaturas R2)</strong>.
+                  ${this.ic('alert', { size: 13 })} <strong>${this.escAttr(t('pay.scaleCritTitle'))}</strong> ${t('pay.scaleCritBody', { total: formatNumber(totalUfiEstimate), nodes })}
                 </div>`;
               }
               if (totalUfiEstimate >= 2000 || nodes >= 15) {
                 return `<div style="margin-top:5px;font-size:0.71rem;background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;border-radius:8px;padding:6px 8px;">
-                  ${this.ic('alert', { size: 13 })} <strong>Aviso temprano de escala:</strong> ${totalUfiEstimate.toLocaleString('es')} AD / ${nodes} nodos. Prepara <strong>Ajustes #1 y #3 (D1 + R2)</strong> antes de superar 4.000 AD.
+                  ${this.ic('alert', { size: 13 })} <strong>${this.escAttr(t('pay.scaleWarnTitle'))}</strong> ${t('pay.scaleWarnBody', { total: formatNumber(totalUfiEstimate), nodes })}
                 </div>`;
               }
               return `<div style="margin-top:5px;font-size:0.70rem;background:#E6F4EA;color:#0D652D;border-radius:8px;padding:5px 8px;">
-                ✓ <strong>Monitor de escala Fase 4:</strong> capacidad piloto saludable. Alerta automática al superar <strong>2.000 AD / 15 nodos</strong> o <strong>4.000 AD / 50 nodos</strong>.
+                ✓ <strong>${this.escAttr(t('pay.scaleOkTitle'))}</strong> ${t('pay.scaleOkBody')}
               </div>`;
             })()}
             ${canFederate ? `
               <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;padding-top:6px;border-top:1px solid #DADCE0;">
-                <div style="font-weight:700;color:var(--md-text-primary);">Nodo Índice Global UFI (Federación · Solo PP)</div>
-                <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="URL del nodo UFI (ej. https://ufi.tudominio.workers.dev)" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
+                <div style="font-weight:700;color:var(--md-text-primary);">${this.escAttr(t('pay.ufiFedTitle'))}</div>
+                <input id="ufi-node-url-inp" type="url" class="auth-key-input" placeholder="${this.escAttr(t('pay.ufiNodeUrlPh'))}" value="${this.escAttr(ufiCfg.nodeUrl || '')}" />
                 <label style="display:flex;align-items:center;gap:7px;font-size:0.72rem;cursor:pointer;">
                   <input type="checkbox" id="ufi-autopublish-chk" ${ufiCfg.autoPublish ? 'checked' : ''} />
-                  <span>Publicar mis fichas firmadas al UFI global (solo JSON + miniatura, sin original HD)</span>
+                  <span>${this.escAttr(t('pay.ufiAutoPublish'))}</span>
                 </label>
-                <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">Guardar y sincronizar UFI</button>
+                <button type="button" class="sub-fn-btn tonal-md" id="ufi-sync-now-btn" style="justify-content:center;">${this.escAttr(t('pay.ufiSaveSync'))}</button>
               </div>
             ` : ''}
           </div>
         </details>
 
         <div style="display:flex;gap:6px;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="comm-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -5940,9 +5940,9 @@ export class ModalManager {
       e.stopPropagation();
       try {
         await navigator.clipboard?.writeText(treasuryAddr);
-        this.onShowToast?.('Dirección de tesorería copiada');
+        this.onShowToast?.(t('pay.toastAddrCopied'));
       } catch {
-        this.onShowToast?.('No se pudo copiar automáticamente');
+        this.onShowToast?.(t('pay.toastCopyFail'));
       }
     });
     document.getElementById('pay-verify-deposit-btn')?.addEventListener('click', async (e) => {
@@ -5957,7 +5957,7 @@ export class ModalManager {
       if (!check.ok) { this.onShowToast?.(check.error); return; }
       const btn = e.currentTarget;
       btn.disabled = true;
-      btn.textContent = 'Verificando...';
+      btn.textContent = t('pay.verifying');
       const res = await paymentService.verifyDeposit({
         chain: check.chain,
         token: check.token,
@@ -5967,12 +5967,12 @@ export class ModalManager {
       });
       if (res?.success && res.status === 'verified') {
         this.payForm.txHash = '';
-        this.onShowToast?.(`Recarga verificada: +$${Number(res.deposit?.amountUsd || check.amountUsd).toFixed(2)} PP`);
+        this.onShowToast?.(t('pay.toastTopupOk', { usd: Number(res.deposit?.amountUsd || check.amountUsd).toFixed(2) }));
       } else if (res?.success && res.status === 'pending_manual') {
         this.payForm.txHash = '';
-        this.onShowToast?.('Pago registrado en revisión manual del propietario');
+        this.onShowToast?.(t('pay.toastTopupManual'));
       } else {
-        this.onShowToast?.(res?.error || 'No se pudo verificar el pago');
+        this.onShowToast?.(res?.error || t('pay.toastTopupFail'));
       }
       await this.refreshPayState({ includeAdminQueue: isOwner });
     });
@@ -5984,12 +5984,12 @@ export class ModalManager {
         const recInp = stack.querySelector(`[data-esc-recipient="${escId}"]`);
         const recipientNodeId = String(recInp?.value || '').trim();
         if (!/^NODE-[a-f0-9]{14}$/.test(recipientNodeId)) {
-          this.onShowToast?.('Ingresa un NodeID válido del ganador (NODE-...)');
+          this.onShowToast?.(t('pay.toastInvalidWinnerNode'));
           return;
         }
         const res = await paymentService.releaseEscrow({ escrowId: escId, recipientNodeId });
-        if (res?.success) this.onShowToast?.(`Escrow liberado a ${recipientNodeId}`);
-        else this.onShowToast?.(res?.error || 'No se pudo liberar el escrow');
+        if (res?.success) this.onShowToast?.(t('pay.toastEscrowReleased', { node: recipientNodeId }));
+        else this.onShowToast?.(res?.error || t('pay.toastEscrowReleaseFail'));
         await this.refreshPayState({ includeAdminQueue: isOwner });
       });
     });
@@ -5998,8 +5998,8 @@ export class ModalManager {
         e.stopPropagation();
         const escId = btn.dataset.escRefund;
         const res = await paymentService.refundEscrow({ escrowId: escId });
-        if (res?.success) this.onShowToast?.('Escrow reembolsado a tu saldo PP');
-        else this.onShowToast?.(res?.error || 'No se pudo reembolsar');
+        if (res?.success) this.onShowToast?.(t('pay.toastEscrowRefunded'));
+        else this.onShowToast?.(res?.error || t('pay.toastEscrowRefundFail'));
         await this.refreshPayState({ includeAdminQueue: isOwner });
       });
     });
@@ -6016,7 +6016,7 @@ export class ModalManager {
           txSubKey: btn.dataset.adminApproveDep,
           amountUsd: Number(btn.dataset.adminAmt || 0)
         });
-        this.onShowToast?.(res?.success ? 'Depósito aprobado y acreditado' : (res?.error || 'Error al aprobar'));
+        this.onShowToast?.(res?.success ? t('pay.toastDepApproved') : (res?.error || t('pay.toastApproveErr')));
         await this.refreshPayState({ includeAdminQueue: true });
       });
     });
@@ -6027,7 +6027,7 @@ export class ModalManager {
           action: 'reject_deposit',
           txSubKey: btn.dataset.adminRejectDep
         });
-        this.onShowToast?.(res?.success ? 'Depósito rechazado' : (res?.error || 'Error al rechazar'));
+        this.onShowToast?.(res?.success ? t('pay.toastDepRejected') : (res?.error || t('pay.toastRejectErr')));
         await this.refreshPayState({ includeAdminQueue: true });
       });
     });
@@ -6041,7 +6041,7 @@ export class ModalManager {
           withdrawId: wdId,
           payoutTxHash: String(hashInp?.value || '').trim()
         });
-        this.onShowToast?.(res?.success ? 'Retiro marcado como pagado' : (res?.error || 'Pega el txHash de pago'));
+        this.onShowToast?.(res?.success ? t('pay.toastWdPaid') : (res?.error || t('pay.toastPasteWdHash')));
         await this.refreshPayState({ includeAdminQueue: true });
       });
     });
@@ -6052,7 +6052,7 @@ export class ModalManager {
           action: 'reject_withdraw',
           withdrawId: btn.dataset.adminRejectWd
         });
-        this.onShowToast?.(res?.success ? 'Retiro rechazado y devuelto al saldo' : (res?.error || 'Error al rechazar'));
+        this.onShowToast?.(res?.success ? t('pay.toastWdRejected') : (res?.error || t('pay.toastRejectErr')));
         await this.refreshPayState({ includeAdminQueue: true });
       });
     });
@@ -6087,16 +6087,16 @@ export class ModalManager {
         destinationAddress: check.destinationAddress
       });
       if (res?.success) {
-        this.onShowToast?.(`Solicitud de retiro creada: $${check.amountUsd.toFixed(2)} ${check.token}`);
+        this.onShowToast?.(t('pay.toastWdCreated', { usd: check.amountUsd.toFixed(2), token: check.token }));
       } else {
-        this.onShowToast?.(res?.error || 'No se pudo solicitar el retiro');
+        this.onShowToast?.(res?.error || t('pay.toastWdFail'));
       }
       await this.refreshPayState({ includeAdminQueue: isOwner });
     });
 
     document.getElementById('comm-upgrade-pe-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade('PE', `Verifica tu perfil a PE para retirar tus ganancias acumuladas (mínimo ${minWithdraw} USDT/USDC)`);
+      this.openProfileUpgrade('PE', t('pay.upgradePeWithdrawReason', { min: minWithdraw }));
     });
 
     document.getElementById('ufi-node-url-inp')?.addEventListener('input', () => this.applyVisualGuideCue());
@@ -6159,12 +6159,12 @@ export class ModalManager {
           <div class="jp-section-title">${this.escAttr(t('contests.cfgDataTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="evcfg-kind" class="auth-key-input">
-              <option value="Concurso">Concurso fotográfico</option>
-              <option value="Evento">Evento programado</option>
-              <option value="Misión">Misión fotográfica</option>
-              <option value="Investigación">Investigación / Ciencia ciudadana</option>
-              ${canAdminBillboard ? '<option value="Patrocinado">Publicidad externa (PATROCINADO)</option>' : ''}
-              ${canAdminBillboard ? '<option value="Promoción">Promoción especial (PATROCINADO)</option>' : ''}
+              <option value="Concurso">${this.escAttr(t('evcfg.kindContest'))}</option>
+              <option value="Evento">${this.escAttr(t('evcfg.kindEvent'))}</option>
+              <option value="Misión">${this.escAttr(t('evcfg.kindMission'))}</option>
+              <option value="Investigación">${this.escAttr(t('evcfg.kindResearch'))}</option>
+              ${canAdminBillboard ? `<option value="Patrocinado">${this.escAttr(t('evcfg.kindSponsored'))}</option>` : ''}
+              ${canAdminBillboard ? `<option value="Promoción">${this.escAttr(t('evcfg.kindPromo'))}</option>` : ''}
             </select>
             <input id="evcfg-title" type="text" class="auth-key-input" placeholder="${this.escAttr(t('contests.cfgTitlePh'))}" />
             <div style="display:flex;gap:6px;" id="evcfg-contest-meta-row">
@@ -6190,69 +6190,67 @@ export class ModalManager {
 
             <div id="evcfg-billboard-meta-wrap" style="display:none;flex-direction:column;gap:5px;">
               <div style="display:flex;gap:6px;align-items:center;">
-                <label for="evcfg-duration-days" style="font-size:0.70rem;color:var(--md-text-secondary);white-space:nowrap;">Vigencia:</label>
+                <label for="evcfg-duration-days" style="font-size:0.70rem;color:var(--md-text-secondary);white-space:nowrap;">${this.escAttr(t('evcfg.durationLabel'))}</label>
                 <select id="evcfg-duration-days" class="auth-key-input" style="flex:1;">
-                  <option value="7">7 días</option>
-                  <option value="15" selected>15 días</option>
-                  <option value="30">30 días</option>
-                  <option value="60">60 días</option>
+                  <option value="7">${this.escAttr(t('evcfg.days', { n: 7 }))}</option>
+                  <option value="15" selected>${this.escAttr(t('evcfg.days', { n: 15 }))}</option>
+                  <option value="30">${this.escAttr(t('evcfg.days', { n: 30 }))}</option>
+                  <option value="60">${this.escAttr(t('evcfg.days', { n: 60 }))}</option>
                 </select>
               </div>
               <div style="font-size:0.67rem;color:var(--md-text-secondary);line-height:1.35;">
-                Publicación directa en la red global UFI (lista para moderación futura). Destino externo obligatorio HTTPS con pantalla puente de confianza.
+                ${this.escAttr(t('evcfg.billboardHint'))}
               </div>
             </div>
-            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="Descripción del premio o reconocimiento (opcional)..." />
-            <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="Palabras clave (ej. cafe, taza, lago, arquitectura)" />
-            <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="Bases o reglas de selección del ganador (opcional)" />
+            <input id="evcfg-reward" type="text" class="auth-key-input" placeholder="${this.escAttr(t('evcfg.rewardPh'))}" />
+            <input id="evcfg-keywords" type="text" class="auth-key-input" placeholder="${this.escAttr(t('evcfg.keywordsPh'))}" />
+            <input id="evcfg-rules" type="text" class="auth-key-input" placeholder="${this.escAttr(t('evcfg.rulesPh'))}" />
 
             <div style="border-top:1px solid var(--md-outline-subtle);padding-top:6px;display:flex;flex-direction:column;gap:5px;">
-              <label for="evcfg-cover-mode" style="font-size:0.70rem;font-weight:700;color:var(--md-text-primary);">Imagen gancho / ejemplo</label>
+              <label for="evcfg-cover-mode" style="font-size:0.70rem;font-weight:700;color:var(--md-text-primary);">${this.escAttr(t('evcfg.coverLabel'))}</label>
               <select id="evcfg-cover-mode" class="auth-key-input">
-                <option value="auto">Respaldo automático (mosaico o tarjeta sólida)</option>
-                <option value="own_uf">Foto propia UF (&le; 45 KB)</option>
-                <option value="url">URL de imagen opcional (https://...)</option>
+                <option value="auto">${this.escAttr(t('evcfg.coverAuto'))}</option>
+                <option value="own_uf">${this.escAttr(t('evcfg.coverOwnUf'))}</option>
+                <option value="url">${this.escAttr(t('evcfg.coverUrl'))}</option>
               </select>
               <div id="evcfg-cover-own-wrap" style="display:none;flex-direction:column;gap:5px;">
                 ${ownSafeItems.length > 0 ? `
                   <select id="evcfg-cover-uf" class="auth-key-input">
-                    <option value="">Elige una de tus fotos UF válidas...</option>
+                    <option value="">${this.escAttr(t('evcfg.pickOwnUfPh'))}</option>
                     ${ownSafeItems.slice(0, 40).map((it) => `<option value="${this.escAttr(it.id)}">${this.escAttr(formatDisplayTitle(it, { maxLen: 36 }))}</option>`).join('')}
                   </select>
-                ` : `<div style="font-size:0.67rem;color:var(--md-text-secondary);">No hay fotos propias válidas cargadas aún. Puedes subir un archivo local abajo.</div>`}
+                ` : `<div style="font-size:0.67rem;color:var(--md-text-secondary);">${this.escAttr(t('evcfg.noOwnUfHint'))}</div>`}
                 <input id="evcfg-cover-file" type="file" accept="image/*" style="font-size:0.69rem;" />
-                <div id="evcfg-cover-status" style="font-size:0.67rem;color:var(--md-text-secondary);">Se recomprime automáticamente a &le; 45 KB.</div>
+                <div id="evcfg-cover-status" style="font-size:0.67rem;color:var(--md-text-secondary);">${this.escAttr(t('evcfg.coverCompressHint'))}</div>
               </div>
-              <input id="evcfg-img" type="url" class="auth-key-input" placeholder="URL de imagen https://... (opcional)" style="display:none;" />
+              <input id="evcfg-img" type="url" class="auth-key-input" placeholder="${this.escAttr(t('evcfg.coverUrlPh'))}" style="display:none;" />
               <div id="evcfg-cover-preview" class="jp-contest-cover-preview" style="display:none;"></div>
             </div>
 
-            ${canAdminBillboard ? '<input id="evcfg-url" type="url" class="auth-key-input" placeholder="Enlace destino externo (opcional, https://...)" style="display:none;" />' : ''}
+            ${canAdminBillboard ? `<input id="evcfg-url" type="url" class="auth-key-input" placeholder="${this.escAttr(t('evcfg.extUrlPh'))}" style="display:none;" />` : ''}
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.71rem;">
               ${canAdminBillboard ? `
-                <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">Rotación (s):</label>
+                <label for="evcfg-freq" style="color:var(--md-text-secondary);white-space:nowrap;">${this.escAttr(t('evcfg.rotSec'))}</label>
                 <input id="evcfg-freq" type="number" min="3" max="60" value="${settings.freqSec}" class="auth-key-input" style="width:62px;" />
-                <label for="evcfg-maxv" style="color:var(--md-text-secondary);white-space:nowrap;">Vallas máx.:</label>
+                <label for="evcfg-maxv" style="color:var(--md-text-secondary);white-space:nowrap;">${this.escAttr(t('evcfg.maxBillboards'))}</label>
                 <select id="evcfg-maxv" class="auth-key-input" style="width:62px;">
                   <option value="1" ${settings.maxVisible === 1 ? 'selected' : ''}>1</option>
                   <option value="2" ${settings.maxVisible === 2 ? 'selected' : ''}>2</option>
                 </select>
               ` : ''}
-              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">${canAdminBillboard ? '+ Guardar' : '+ Publicar convocatoria'}</button>
+              <button type="button" class="sub-fn-btn primary-md" id="evcfg-save-btn" style="flex:1;justify-content:center;">${this.escAttr(canAdminBillboard ? t('evcfg.saveBtn') : t('evcfg.publishBtn'))}</button>
             </div>
           </div>
         </div>
 
         <div class="jp-section">
           <div class="jp-section-title" style="display:flex;justify-content:space-between;align-items:center;">
-            <span>Mis convocatorias y vallas (${displayList.length})</span>
-            ${canAdminBillboard && displayList.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">Copiar reporte</button>` : ''}
+            <span>${this.escAttr(t('evcfg.myListTitle', { count: displayList.length }))}</span>
+            ${canAdminBillboard && displayList.length > 0 ? `<button type="button" class="vault-mini-btn secondary" id="evcfg-copy-report">${this.escAttr(t('evcfg.copyReport'))}</button>` : ''}
           </div>
           ${displayList.length === 0 ? `
             <div style="font-size:0.72rem;color:var(--md-text-secondary);">
-              ${canAdminBillboard
-                ? `Aún no hay campañas creadas. La valla rota cada ${settings.freqSec} s con proporción 2 patrocinados · 1 concurso/misión · 1 colección/novedad/difusión.`
-                : 'Aún no has creado convocatorias. Puedes publicar con premio no monetario ($0) o con premio en dinero retenido en escrow PP.'}
+              ${this.escAttr(canAdminBillboard ? t('evcfg.emptyPp', { sec: settings.freqSec }) : t('evcfg.emptyPe'))}
             </div>
           ` : `
             <div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;font-size:0.71rem;">
@@ -6265,26 +6263,26 @@ export class ModalManager {
                 const isExpired = Boolean(expMs && expMs <= Date.now());
                 const rawSt = String(c.status || 'active').toLowerCase();
                 const statusTxt = isExpired
-                  ? 'Vencida'
-                  : (rawSt === 'closed' ? 'Cerrada' : (rawSt === 'paused' || c.paused ? 'Pausada' : (rawSt === 'pending_review' ? 'En revisión' : 'Activa')));
-                const expLabel = expMs ? ` · vence ${new Date(expMs).toLocaleDateString('es')}` : '';
+                  ? t('evcfg.stExpired')
+                  : (rawSt === 'closed' ? t('evcfg.stClosed') : (rawSt === 'paused' || c.paused ? t('evcfg.stPaused') : (rawSt === 'pending_review' ? t('evcfg.stReview') : t('evcfg.stActive'))));
+                const expLabel = expMs ? t('evcfg.expiresPrefix', { date: formatDate(expMs) }) : '';
                 const globalBadge = c.isGlobalUfi ? ' · Global UFI' : '';
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--md-surface);padding:6px 8px;border-radius:8px;border:1px solid var(--md-outline);">
                     <div style="min-width:0;flex:1;">
-                      <strong>[${this.escAttr(isPaidItem ? 'PATROCINADO' : c.kind)}] ${this.escAttr(c.title)}</strong>
-                      <div style="color:var(--md-text-secondary);">${statusTxt}${globalBadge}${isPaidItem ? expLabel : ` · ${this.escAttr(formatContestPrizeSummary(c))}`}</div>
-                      ${canAdminBillboard ? `<div style="color:var(--md-primary);font-size:0.65rem;">Imp: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%</div>` : ''}
+                      <strong>[${this.escAttr(isPaidItem ? t('evcfg.sponsoredBadge') : c.kind)}] ${this.escAttr(c.title)}</strong>
+                      <div style="color:var(--md-text-secondary);">${this.escAttr(statusTxt)}${globalBadge}${isPaidItem ? this.escAttr(expLabel) : ` · ${this.escAttr(formatContestPrizeSummary(c))}`}</div>
+                      ${canAdminBillboard ? `<div style="color:var(--md-primary);font-size:0.65rem;">${this.escAttr(t('evcfg.metricsLine', { imp: m.impressions, clicks: m.clicks, ctr }))}</div>` : ''}
                     </div>
                     <div style="display:flex;gap:4px;flex-shrink:0;">
                       ${isPaidItem ? `
-                        <button type="button" class="vault-mini-btn secondary" data-evcfg-toggle="${idx}" style="font-size:0.64rem;padding:4px 6px;">${rawSt === 'paused' || c.paused ? 'Reanudar' : 'Pausar'}</button>
-                        <button type="button" class="vault-mini-btn secondary" data-evcfg-preview="${idx}" style="font-size:0.64rem;padding:4px 6px;">Vista</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-toggle="${idx}" style="font-size:0.64rem;padding:4px 6px;">${this.escAttr(rawSt === 'paused' || c.paused ? t('evcfg.resume') : t('evcfg.pause'))}</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-preview="${idx}" style="font-size:0.64rem;padding:4px 6px;">${this.escAttr(t('evcfg.preview'))}</button>
                       ` : `
-                        <button type="button" class="vault-mini-btn secondary" data-evcfg-rules="${idx}" style="font-size:0.64rem;padding:4px 6px;">Bases / Cerrar</button>
-                        <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="Compartir convocatoria">${this.ic('share', { size: 13 })}</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-rules="${idx}" style="font-size:0.64rem;padding:4px 6px;">${this.escAttr(t('evcfg.rulesClose'))}</button>
+                        <button type="button" class="vault-mini-btn secondary" data-evcfg-share="${idx}" title="${this.escAttr(t('evcfg.shareTitle'))}">${this.ic('share', { size: 13 })}</button>
                       `}
-                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="${isPaidItem ? 'Retirar' : 'Eliminar'}">${this.ic('close', { size: 13 })}</button>
+                      <button type="button" class="vault-mini-btn secondary" data-evcfg-del="${idx}" title="${this.escAttr(isPaidItem ? t('evcfg.retireTitle') : t('evcfg.deleteTitle'))}">${this.ic('close', { size: 13 })}</button>
                     </div>
                   </div>
                 `;
@@ -6294,7 +6292,7 @@ export class ModalManager {
         </div>
 
         <div style="display:flex;gap:6px;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn" id="evcfg-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="evcfg-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -6329,8 +6327,8 @@ export class ModalManager {
       if (evPrizeUsdEl) evPrizeUsdEl.style.display = isMoney ? 'block' : 'none';
       if (evPrizeHintEl) {
         evPrizeHintEl.textContent = isMoney
-          ? 'Retiene el monto en escrow desde tu saldo PP (sin cambiar tu perfil PE) hasta que cierres y liberes al ganador.'
-          : 'Se publica de inmediato sin retener saldo. Ideal para menciones, exposiciones o premios físicos.';
+          ? t('evcfg.prizeHintMoney')
+          : t('evcfg.prizeHintNonMoney');
       }
     });
 
@@ -6343,7 +6341,7 @@ export class ModalManager {
       if (!coverPreviewEl) return;
       if (url) {
         coverPreviewEl.style.display = 'block';
-        coverPreviewEl.innerHTML = `<img src="${this.escAttr(url)}" alt="Vista previa portada" />`;
+        coverPreviewEl.innerHTML = `<img src="${this.escAttr(url)}" alt="${this.escAttr(t('evcfg.previewAlt'))}" />`;
       } else {
         coverPreviewEl.style.display = 'none';
         coverPreviewEl.innerHTML = '';
@@ -6370,13 +6368,13 @@ export class ModalManager {
       if (!id) {
         selectedCoverDataUrl = '';
         selectedCoverSourceIdu = null;
-        if (coverStatusEl) coverStatusEl.textContent = 'Se recomprime automáticamente a <= 45 KB.';
+        if (coverStatusEl) coverStatusEl.textContent = t('evcfg.coverCompressHint');
         renderPreview('');
         return;
       }
       const item = ownSafeItems.find((it) => it.id === id);
       if (!item?.thumbnailUrl) return;
-      if (coverStatusEl) coverStatusEl.textContent = 'Optimizando imagen gancho...';
+      if (coverStatusEl) coverStatusEl.textContent = t('evcfg.optimizingCover');
       const comp = await this.compressImageToCoverDataUrl(item.thumbnailUrl, CONTEST_COVER_MAX_BYTES);
       if (!comp.ok) {
         if (coverStatusEl) coverStatusEl.textContent = comp.error;
@@ -6385,14 +6383,14 @@ export class ModalManager {
       }
       selectedCoverDataUrl = comp.dataUrl;
       selectedCoverSourceIdu = item.id;
-      if (coverStatusEl) coverStatusEl.textContent = `Lista: ${(comp.bytes / 1024).toFixed(1)} KB / 45 KB`;
+      if (coverStatusEl) coverStatusEl.textContent = t('evcfg.coverReady', { kb: (comp.bytes / 1024).toFixed(1) });
       renderPreview(selectedCoverDataUrl);
     });
 
     document.getElementById('evcfg-cover-file')?.addEventListener('change', async (ev) => {
       const file = ev.target.files?.[0];
       if (!file) return;
-      if (coverStatusEl) coverStatusEl.textContent = 'Comprimiendo archivo local...';
+      if (coverStatusEl) coverStatusEl.textContent = t('evcfg.compressingFile');
       const comp = await this.compressImageToCoverDataUrl(file, CONTEST_COVER_MAX_BYTES);
       if (!comp.ok) {
         if (coverStatusEl) coverStatusEl.textContent = comp.error;
@@ -6401,7 +6399,7 @@ export class ModalManager {
       }
       selectedCoverDataUrl = comp.dataUrl;
       selectedCoverSourceIdu = null;
-      if (coverStatusEl) coverStatusEl.textContent = `Lista: ${(comp.bytes / 1024).toFixed(1)} KB / 45 KB`;
+      if (coverStatusEl) coverStatusEl.textContent = t('evcfg.coverReady', { kb: (comp.bytes / 1024).toFixed(1) });
       renderPreview(selectedCoverDataUrl);
     });
 
@@ -6431,7 +6429,7 @@ export class ModalManager {
       if (isPaidKind && rawLinkUrl) {
         const linkCheck = validateBillboardLinkUrl(rawLinkUrl, { allowEmpty: true });
         if (!linkCheck.ok) {
-          this.onShowToast?.('El enlace externo de la valla debe usar https:// válido (sin hosts locales).');
+          this.onShowToast?.(t('evcfg.errBadHttpsUrl'));
           return;
         }
         linkUrl = linkCheck.url;
@@ -6443,16 +6441,16 @@ export class ModalManager {
         saveBillboardSettings({ freqSec: nextFreq, maxVisible: nextMaxV });
         if (!title) {
           this.onBillboardConfigChange?.();
-          this.onShowToast?.(`Valla actualizada: cada ${nextFreq} s · máx. ${nextMaxV} visible(s)`);
+          this.onShowToast?.(t('evcfg.toastSettingsSaved', { sec: nextFreq, max: nextMaxV }));
           return;
         }
       } else if (!title) {
-        this.onShowToast?.('Escribe un título para la convocatoria');
+        this.onShowToast?.(t('evcfg.errNeedTitle'));
         return;
       }
 
       if (prizeType === 'money' && prizeAmountUsd <= 0) {
-        this.onShowToast?.('Ingresa un monto USD válido mayor a 0 para el premio en dinero');
+        this.onShowToast?.(t('evcfg.errNeedUsd'));
         return;
       }
 
@@ -6462,7 +6460,7 @@ export class ModalManager {
         if (selectedCoverDataUrl) {
           const chk = sanitizeContestCoverImage(selectedCoverDataUrl);
           if (!chk.ok) {
-            this.onShowToast?.('La imagen seleccionada supera 45 KB o no es válida.');
+            this.onShowToast?.(t('evcfg.errCoverTooBig'));
             return;
           }
           coverImageUrl = chk.url;
@@ -6473,7 +6471,7 @@ export class ModalManager {
         if (rawUrl) {
           const chk = sanitizeContestCoverImage(rawUrl);
           if (!chk.ok) {
-            this.onShowToast?.('Usa una URL https:// válida para la imagen o deja el respaldo automático.');
+            this.onShowToast?.(t('evcfg.errCoverBadUrl'));
             return;
           }
           coverImageUrl = chk.url;
@@ -6498,11 +6496,11 @@ export class ModalManager {
         });
         if (!lockRes?.success) {
           if (lockRes?.error === 'insufficient_pp_balance') {
-            this.onShowToast?.(`Saldo PP insuficiente para bloquear $${escrowReq.amountUsd.toFixed(2)} USD. Recarga en Saldo y Pagos (sin cambiar tu perfil PE).`);
+            this.onShowToast?.(t('evcfg.errInsufficientPp', { usd: escrowReq.amountUsd.toFixed(2) }));
             this.commercialTab = 'topup';
             this.open('commercial');
           } else {
-            this.onShowToast?.(lockRes?.error || 'No se pudo bloquear el escrow del premio monetario');
+            this.onShowToast?.(lockRes?.error || t('evcfg.errLockEscrow'));
           }
           return;
         }
@@ -6514,7 +6512,7 @@ export class ModalManager {
         id,
         kind,
         title,
-        sponsorName: verified.displayName || `Comunidad ${this.userProfile}`,
+        sponsorName: verified.displayName || t('evcfg.communitySponsor', { profile: this.userProfile }),
         nodeId: this.state.localNodeId || '',
         access,
         region,
@@ -6540,9 +6538,9 @@ export class ModalManager {
       try { localStorage.setItem(EVENTS_CONFIG_KEY, JSON.stringify(configs)); } catch {}
       this.onBillboardConfigChange?.(newEntry);
       if (escrowId) {
-        this.onShowToast?.(`Convocatoria publicada con escrow $${escrowReq.amountUsd.toFixed(2)} USD`);
+        this.onShowToast?.(t('evcfg.toastPublishedEscrow', { usd: escrowReq.amountUsd.toFixed(2) }));
       } else {
-        this.onShowToast?.(canAdminBillboard ? `[${kind}] "${title}" publicado` : `Convocatoria "${title}" publicada`);
+        this.onShowToast?.(canAdminBillboard ? t('evcfg.toastPublishedPp', { kind, title }) : t('evcfg.toastPublishedPe', { title }));
       }
       this.render();
     });
@@ -6552,9 +6550,9 @@ export class ModalManager {
       const report = formatMetricsReport(displayList);
       try {
         await navigator.clipboard?.writeText(report);
-        this.onShowToast?.('Reporte anónimo copiado al portapapeles');
+        this.onShowToast?.(t('evcfg.toastReportCopied'));
       } catch {
-        this.onShowToast?.('Reporte generado (sin acceso al portapapeles)');
+        this.onShowToast?.(t('evcfg.toastReportGenerated'));
       }
     });
 
@@ -6567,7 +6565,7 @@ export class ModalManager {
         const isPaused = String(target.status || '').toLowerCase() === 'paused' || target.paused === true;
         const nextStatus = isPaused ? 'active' : 'paused';
         await this.onBillboardConfigChange?.(null, { type: 'billboard_status', id: target.id, status: nextStatus });
-        this.onShowToast?.(nextStatus === 'active' ? 'Valla reanudada' : 'Valla pausada');
+        this.onShowToast?.(nextStatus === 'active' ? t('evcfg.toastResumed') : t('evcfg.toastPaused'));
         this.render();
       });
     });
@@ -6610,12 +6608,12 @@ export class ModalManager {
         const isPaidItem = BILLBOARD_PAID_KINDS.has(String(target?.kind || ''));
         if (isPaidItem) {
           await this.onBillboardConfigChange?.(null, { type: 'billboard_status', id: target.id, status: 'retired' });
-          this.onShowToast?.('Valla retirada del mosaico global');
+          this.onShowToast?.(t('evcfg.toastRetired'));
           this.render();
           return;
         }
         if (target?.prizeType === 'money' && target?.escrowId && target?.escrowStatus === 'held' && target?.status !== 'closed') {
-          this.onShowToast?.('Esta convocatoria tiene escrow retenido. Ciérrala o reembolsa el escrow desde "Bases / Cerrar".');
+          this.onShowToast?.(t('evcfg.errActiveEscrowDel'));
           return;
         }
         const nextLocal = configs.filter((it) => it?.id !== target.id);
@@ -6638,32 +6636,32 @@ export class ModalManager {
     stack.className = 'floating-stack align-center';
     stack.innerHTML = `
       <div class="jp-detail-card">
-        <div class="auth-badge" style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;">PATROCINADO · Verificación previa de destino</div>
-        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Enlace Patrocinado')}</div>
-        <div style="font-size:0.75rem;color:var(--md-text-secondary);margin-bottom:8px;">${this.escAttr(slide.subtitle || 'Enlace externo sugerido por afinidad contextual del mosaico.')}</div>
+        <div class="auth-badge" style="background:#FEF3C7;color:#78350F;border:1px solid #F59E0B;">${this.escAttr(t('bb.badge'))}</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || t('bb.defaultTitle'))}</div>
+        <div style="font-size:0.75rem;color:var(--md-text-secondary);margin-bottom:8px;">${this.escAttr(slide.subtitle || t('bb.defaultSub'))}</div>
 
         ${slide.imageUrl ? `
           <div style="border-radius:10px;overflow:hidden;border:1px solid var(--md-outline);margin-bottom:8px;max-height:160px;">
-            <img src="${this.escAttr(slide.imageUrl)}" alt="${this.escAttr(slide.title || 'Valla')}" style="width:100%;height:150px;object-fit:cover;display:block;" />
+            <img src="${this.escAttr(slide.imageUrl)}" alt="${this.escAttr(slide.title || t('bb.altFallback'))}" style="width:100%;height:150px;object-fit:cover;display:block;" />
           </div>
         ` : ''}
 
         <div class="jp-section">
-          <div class="jp-section-title">Confiabilidad y privacidad del destino</div>
+          <div class="jp-section-title">${this.escAttr(t('bb.trustTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-size:0.73rem;">
-            <div><strong>Dominio destino:</strong> ${this.escAttr(trust.host || 'No verificado')}</div>
+            <div><strong>${this.escAttr(t('bb.destDomain'))}</strong> ${this.escAttr(trust.host || t('bb.unverified'))}</div>
             <div style="color:${trust.isHttps ? '#0D652D' : '#A50E0E'};">
-              ${trust.isHttps ? `${this.ic('check', { size: 13 })} Conexión cifrada HTTPS verificada` : `${this.ic('alert', { size: 13 })} Conexión sin cifrado HTTPS`}
+              ${trust.isHttps ? `${this.ic('check', { size: 13 })} ${this.escAttr(t('bb.httpsOk'))}` : `${this.ic('alert', { size: 13 })} ${this.escAttr(t('bb.httpsWarn'))}`}
             </div>
-            <div style="color:#0D652D;">${this.ic('check', { size: 13 })} Sin rastreo personal ni cookies de JoubiPick (afinidad solo por etiquetas visibles)</div>
-            <div style="color:var(--md-text-secondary);">Se abrirá en una pestaña externa; puedes regresar aquí en cualquier momento sin perder tu posición en el mosaico.</div>
+            <div style="color:#0D652D;">${this.ic('check', { size: 13 })} ${this.escAttr(t('bb.noTracking'))}</div>
+            <div style="color:var(--md-text-secondary);">${this.escAttr(t('bb.externalNote'))}</div>
             ${trust.warnings.length > 0 ? `<div style="background:#FEF3C7;color:#78350F;border-radius:8px;padding:5px 8px;">${this.ic('alert', { size: 13 })} ${this.escAttr(trust.warnings.join(' · '))}</div>` : ''}
           </div>
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn" id="bb-prev-back" style="flex:1;justify-content:center;">← Volver al mosaico</button>
-          ${trust.valid ? `<button type="button" class="sub-fn-btn primary-md" id="bb-prev-visit" style="flex:1;justify-content:center;">Visitar sitio ↗</button>` : ''}
+          <button type="button" class="sub-fn-btn" id="bb-prev-back" style="flex:1;justify-content:center;">${this.escAttr(t('bb.backMosaic'))}</button>
+          ${trust.valid ? `<button type="button" class="sub-fn-btn primary-md" id="bb-prev-visit" style="flex:1;justify-content:center;">${this.escAttr(t('bb.visitSite'))}</button>` : ''}
         </div>
       </div>
     `;
@@ -6708,79 +6706,79 @@ export class ModalManager {
       <div class="jp-detail-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
           <div class="auth-badge" style="margin-bottom:0;display:inline-flex;align-items:center;gap:6px;">
-            ${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · ${isClosed ? 'CERRADA' : 'ACTIVA'}</span>
+            ${this.renderFlatIcon('target', 4)}<span>${this.escAttr(String(slide.kind || 'CONCURSO').toUpperCase())} · ${this.escAttr(isClosed ? t('cr.statusClosed') : t('cr.statusActive'))}</span>
           </div>
           <span style="font-size:0.67rem;font-weight:700;color:var(--md-primary);">${this.escAttr(formatContestPrizeSummary(slide))}</span>
         </div>
 
         <div class="jp-contest-cover" style="height:124px;">
           ${cover.url ? `
-            <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(slide.title || 'Convocatoria')}" style="height:124px;" />
-            ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">Ejemplo del mosaico</span>` : ''}
+            <img src="${this.escAttr(cover.url)}" alt="${this.escAttr(slide.title || t('cr.defaultTitle'))}" style="height:124px;" />
+            ${cover.source === 'auto_mosaic' ? `<span class="jp-contest-cover-tag">${this.escAttr(t('cr.mosaicExample'))}</span>` : ''}
           ` : `
             <div class="jp-contest-cover-fallback" style="background:${cover.accent};height:124px;">
               ${this.ic('target', { size: 22 })}
-              <div style="font-size:0.78rem;font-weight:800;">${this.escAttr(slide.title || 'Convocatoria UFI')}</div>
+              <div style="font-size:0.78rem;font-weight:800;">${this.escAttr(slide.title || t('cr.defaultTitle'))}</div>
             </div>
           `}
         </div>
 
-        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || 'Concurso / Misión UFI')}</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(slide.title || t('cr.defaultTitle'))}</div>
         <div style="font-size:0.72rem;color:var(--md-text-secondary);">
-          Organiza: <strong>${this.escAttr(slide.sponsorName || 'Comunidad JoubiPick')}</strong> · Región: <strong>${this.escAttr(slide.region || 'Global')}</strong> · Acceso: <strong>${this.escAttr(slide.access || 'Abierta')}</strong>
+          ${t('cr.metaLine', { sponsor: this.escAttr(slide.sponsorName || t('contests.defaultSponsor')), region: this.escAttr(slide.region || 'Global'), access: this.escAttr(slide.access || 'Abierta') })}
         </div>
 
         ${isClosed ? `
           <div class="jp-contest-closed-banner">
             ${slide.winnerNodeId
-              ? `Ganador declarado: ${this.escAttr(slide.winnerNodeId)}${slide.escrowStatus === 'released' ? ' · Escrow liberado' : ''}`
-              : (slide.escrowStatus === 'refunded' ? 'Convocatoria cancelada · Escrow reembolsado al saldo PP' : 'Convocatoria cerrada')}
+              ? `${this.escAttr(t('cr.winnerDeclared', { winner: slide.winnerNodeId }))}${slide.escrowStatus === 'released' ? this.escAttr(t('cr.escrowReleasedSuffix')) : ''}`
+              : this.escAttr(slide.escrowStatus === 'refunded' ? t('cr.cancelledRefunded') : t('cr.closedBanner'))}
           </div>
         ` : ''}
 
         <div class="jp-section">
-          <div class="jp-section-title">1. Bases y premio</div>
+          <div class="jp-section-title">${this.escAttr(t('cr.s1Title'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.42;">
-            ${slide.rules ? `<div><strong>Bases:</strong> ${this.escAttr(slide.rules)}</div>` : ''}
-            <div><strong>Premio:</strong> ${this.escAttr(formatContestPrizeSummary(slide))}</div>
-            <div>• Solo fotos originales sin duplicados.</div>
-            <div>• Conservas tus archivos HD y tus derechos de autor.</div>
-            <div>• El organizador elige al ganador según las bases publicadas.</div>
+            ${slide.rules ? `<div><strong>${this.escAttr(t('cr.rulesLbl'))}</strong> ${this.escAttr(slide.rules)}</div>` : ''}
+            <div><strong>${this.escAttr(t('cr.prizeLbl'))}</strong> ${this.escAttr(formatContestPrizeSummary(slide))}</div>
+            <div>${this.escAttr(t('cr.bullet1'))}</div>
+            <div>${this.escAttr(t('cr.bullet2'))}</div>
+            <div>${this.escAttr(t('cr.bullet3'))}</div>
           </div>
           <details class="jp-tech-details" style="margin-top:6px;">
-            <summary>Ver criterios técnicos y privacidad</summary>
+            <summary>${this.escAttr(t('cr.techSummary'))}</summary>
             <div class="jp-tech-details-body">
-              <div>• <strong>Autenticidad:</strong> huella criptográfica única (<code>IDU-SHA</code>) sin duplicados ni copias externas.</div>
-              <div>• <strong>Privacidad:</strong> el original HD permanece en tu dispositivo (<code>geoExact: null</code>).</div>
-              <div>• <strong>Orden del ranking:</strong> participantes directos primero, luego afinidad por etiquetas y singularidad <code>Ω</code>.</div>
+              <div>${t('cr.tech1')}</div>
+              <div>${t('cr.tech2')}</div>
+              <div>${t('cr.tech3')}</div>
             </div>
           </details>
         </div>
 
         ${!isClosed && !isExample ? `
           <div class="jp-section">
-            <div class="jp-section-title">2. Participar en esta convocatoria</div>
+            <div class="jp-section-title">${this.escAttr(t('cr.s2Title'))}</div>
             <div style="display:flex;flex-direction:column;gap:6px;">
               <button type="button" class="sub-fn-btn primary-md" id="contest-join-upload" style="justify-content:center;">
-                <span class="jp-btn-ic">${this.ic('camera', { size: 13 })}<span>Subir o tomar foto para participar</span></span>
+                <span class="jp-btn-ic">${this.ic('camera', { size: 13 })}<span>${this.escAttr(t('cr.uploadOrSnap'))}</span></span>
               </button>
               ${nominatableOwnItems.length > 0 ? `
                 <div style="display:flex;gap:6px;align-items:center;">
                   <select id="contest-nominate-select" class="auth-key-input" style="flex:1;font-size:0.72rem;">
-                    <option value="">O postular una foto propia ya subida...</option>
+                    <option value="">${this.escAttr(t('cr.nominatePh'))}</option>
                     ${nominatableOwnItems.slice(0, 40).map((it) => `<option value="${this.escAttr(it.id)}">${this.escAttr(formatDisplayTitle(it, { maxLen: 34 }))}</option>`).join('')}
                   </select>
-                  <button type="button" class="vault-mini-btn primary" id="contest-nominate-btn" style="flex-shrink:0;">Postular</button>
+                  <button type="button" class="vault-mini-btn primary" id="contest-nominate-btn" style="flex-shrink:0;">${this.escAttr(t('cr.nominateBtn'))}</button>
                 </div>
-              ` : `<div style="font-size:0.68rem;color:var(--md-text-secondary);">Sube una foto nueva con el botón superior para vincularla automáticamente a esta convocatoria.</div>`}
+              ` : `<div style="font-size:0.68rem;color:var(--md-text-secondary);">${this.escAttr(t('cr.uploadHint'))}</div>`}
             </div>
           </div>
         ` : ''}
 
         <div class="jp-section">
-          <div class="jp-section-title">${isClosed || isExample ? '2.' : '3.'} Ranking de participantes (${ranking.length})</div>
+          <div class="jp-section-title">${this.escAttr(t('cr.rankTitle', { num: isClosed || isExample ? '2.' : '3.', count: ranking.length }))}</div>
           ${ranking.length === 0 ? `
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Aún no hay fotos participantes ni coincidentes con las etiquetas de esta convocatoria.</div>
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">${this.escAttr(t('cr.rankEmpty'))}</div>
           ` : `
             <div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;font-size:0.69rem;">
               ${ranking.map((r, i) => `
@@ -6789,12 +6787,12 @@ export class ModalManager {
                   <div style="min-width:0;flex:1;">
                     <div><strong>#${i + 1} ${this.escAttr(formatDisplayTitle({ title: r.title }, { maxLen: 30 }))}</strong></div>
                     <div style="color:${r.directParticipant ? '#0D652D' : 'var(--md-text-secondary)'};font-weight:${r.directParticipant ? '700' : '500'};">
-                      ${r.directParticipant ? 'Participante directo' : 'Afinidad temática'}${r.ownerNodeId ? ` · ${this.escAttr(formatShortNodeId(r.ownerNodeId))}` : ''}
+                      ${this.escAttr(r.directParticipant ? t('cr.directPart') : t('cr.thematicAff'))}${r.ownerNodeId ? ` · ${this.escAttr(formatShortNodeId(r.ownerNodeId))}` : ''}
                     </div>
-                    <div style="color:var(--md-text-secondary);">Ω ${r.omega.toFixed(3)} · Téc ${r.tecnica.toFixed(2)} · Art ${r.artistica.toFixed(2)}</div>
+                    <div style="color:var(--md-text-secondary);">${this.escAttr(t('cr.rankMetrics', { omega: r.omega.toFixed(3), tec: r.tecnica.toFixed(2), art: r.artistica.toFixed(2) }))}</div>
                   </div>
                   ${isOrg && !isClosed && !isExample ? `
-                    <button type="button" class="vault-mini-btn secondary" data-pick-winner-idx="${i}" style="font-size:0.64rem;flex-shrink:0;">Elegir</button>
+                    <button type="button" class="vault-mini-btn secondary" data-pick-winner-idx="${i}" style="font-size:0.64rem;flex-shrink:0;">${this.escAttr(t('cr.pickBtn'))}</button>
                   ` : `<strong style="color:var(--md-primary);white-space:nowrap;">Ω ${r.omega.toFixed(2)}</strong>`}
                 </div>
               `).join('')}
@@ -6804,20 +6802,20 @@ export class ModalManager {
 
         ${isOrg && !isClosed && !isExample ? `
           <div class="jp-section">
-            <div class="jp-section-title">${hasActiveEscrow ? '4. Cierre y liberación de escrow' : '4. Cierre de convocatoria'}</div>
+            <div class="jp-section-title">${this.escAttr(hasActiveEscrow ? t('cr.s4EscrowTitle') : t('cr.s4CloseTitle'))}</div>
             <div style="display:flex;flex-direction:column;gap:6px;">
-              <input id="contest-winner-node" type="text" class="auth-key-input" placeholder="NodeID del ganador (NODE-xxxxxxxxxxxxxx)" />
-              <div id="contest-winner-idu-note" style="font-size:0.67rem;color:var(--md-text-secondary);">Pulsa "Elegir" en una fila del ranking o ingresa el NodeID del ganador.</div>
+              <input id="contest-winner-node" type="text" class="auth-key-input" placeholder="${this.escAttr(t('cr.winnerPh'))}" />
+              <div id="contest-winner-idu-note" style="font-size:0.67rem;color:var(--md-text-secondary);">${this.escAttr(t('cr.winnerHint'))}</div>
               ${hasActiveEscrow ? `
                 <button type="button" class="sub-fn-btn primary-md" id="contest-close-release-btn" style="justify-content:center;">
-                  Cerrar y liberar $${Number(slide.prizeAmountUsd || 0).toFixed(2)} al ganador
+                  ${this.escAttr(t('cr.closeReleaseBtn', { usd: Number(slide.prizeAmountUsd || 0).toFixed(2) }))}
                 </button>
                 <button type="button" class="sub-fn-btn" id="contest-close-refund-btn" style="justify-content:center;">
-                  Cancelar y reembolsar escrow
+                  ${this.escAttr(t('cr.closeRefundBtn'))}
                 </button>
               ` : `
                 <button type="button" class="sub-fn-btn primary-md" id="contest-close-nonmoney-btn" style="justify-content:center;">
-                  Cerrar y declarar ganador
+                  ${this.escAttr(t('cr.closeNonMoneyBtn'))}
                 </button>
               `}
             </div>
@@ -6825,9 +6823,9 @@ export class ModalManager {
         ` : ''}
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">Ver catálogo</button>` : ''}
-          <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>Compartir</span></span></button>
-          <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">Cerrar</button>
+          ${kwsText ? `<button type="button" class="sub-fn-btn tonal-md" id="contest-filter-btn" style="flex:1;justify-content:center;">${this.escAttr(t('cr.viewCatalog'))}</button>` : ''}
+          <button type="button" class="sub-fn-btn tonal-md" id="contest-share-btn" style="width:auto;padding:8px 12px;"><span class="jp-btn-ic">${this.ic('share', { size: 13 })}<span>${this.escAttr(t('contests.btnShare'))}</span></span></button>
+          <button type="button" class="sub-fn-btn" id="contest-close-btn" style="width:auto;padding:8px 12px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -6863,11 +6861,11 @@ export class ModalManager {
       e.stopPropagation();
       const itemId = String(document.getElementById('contest-nominate-select')?.value || '').trim();
       if (!itemId) {
-        this.onShowToast?.('Selecciona una foto propia para postular');
+        this.onShowToast?.(t('cr.toastSelectOwn'));
         return;
       }
       if (!this.onNominateOwnUfToContest) {
-        this.onShowToast?.('Acción de postulación no disponible');
+        this.onShowToast?.(t('cr.toastNomUnavail'));
         return;
       }
       const res = await this.onNominateOwnUfToContest(slide, itemId);
@@ -6888,8 +6886,8 @@ export class ModalManager {
         if (winnerInput && candidateNode) winnerInput.value = candidateNode;
         if (winnerNote) {
           winnerNote.textContent = candidateNode
-            ? `Seleccionada: ${r.title} (${selectedWinnerIdu})`
-            : `Foto seleccionada: ${r.title} (${selectedWinnerIdu}). Ingresa manualmente su NodeID.`;
+            ? t('cr.selectedNote', { title: r.title, idu: selectedWinnerIdu })
+            : t('cr.selectedManualNote', { title: r.title, idu: selectedWinnerIdu });
         }
       });
     });
@@ -6906,13 +6904,13 @@ export class ModalManager {
       });
       if (!check.ok) {
         this.onShowToast?.(check.error === 'invalid_winner_node_id'
-          ? 'Ingresa un NodeID válido del ganador (NODE-xxxxxxxxxxxxxx)'
-          : 'No se pudo validar el cierre de la convocatoria');
+          ? t('cr.errBadWinnerNode')
+          : t('cr.errValidateClose'));
         return;
       }
       const rel = await paymentService.releaseEscrow({ escrowId: check.escrowId, recipientNodeId: check.winnerNodeId });
       if (!rel?.success) {
-        this.onShowToast?.(rel?.error || 'No se pudo liberar el escrow al ganador');
+        this.onShowToast?.(rel?.error || t('cr.errReleaseEscrow'));
         return;
       }
       persistClosedContestLocally({
@@ -6922,7 +6920,7 @@ export class ModalManager {
         winnerIdu: check.winnerIdu || null,
         closedAt: new Date().toISOString()
       });
-      this.onShowToast?.(`Convocatoria cerrada y escrow liberado a ${formatShortNodeId(check.winnerNodeId)}`);
+      this.onShowToast?.(t('cr.toastClosedReleased', { winner: formatShortNodeId(check.winnerNodeId) }));
     });
 
     document.getElementById('contest-close-refund-btn')?.addEventListener('click', async (e) => {
@@ -6933,12 +6931,12 @@ export class ModalManager {
         mode: 'cancel_refund'
       });
       if (!check.ok || !check.escrowId) {
-        this.onShowToast?.('No hay escrow activo para reembolsar');
+        this.onShowToast?.(t('cr.errNoEscrow'));
         return;
       }
       const ref = await paymentService.refundEscrow({ escrowId: check.escrowId });
       if (!ref?.success) {
-        this.onShowToast?.(ref?.error || 'No se pudo reembolsar el escrow');
+        this.onShowToast?.(ref?.error || t('cr.errRefundEscrow'));
         return;
       }
       persistClosedContestLocally({
@@ -6948,7 +6946,7 @@ export class ModalManager {
         winnerIdu: null,
         closedAt: new Date().toISOString()
       });
-      this.onShowToast?.('Convocatoria cancelada y escrow reembolsado a tu saldo PP');
+      this.onShowToast?.(t('cr.toastCancelledRefunded'));
     });
 
     document.getElementById('contest-close-nonmoney-btn')?.addEventListener('click', (e) => {
@@ -6962,7 +6960,7 @@ export class ModalManager {
         mode: 'award'
       });
       if (!check.ok) {
-        this.onShowToast?.('Elige un ganador del ranking o ingresa un NodeID antes de cerrar');
+        this.onShowToast?.(t('cr.errPickWinnerFirst'));
         return;
       }
       persistClosedContestLocally({
@@ -6971,7 +6969,7 @@ export class ModalManager {
         winnerIdu: check.winnerIdu || null,
         closedAt: new Date().toISOString()
       });
-      this.onShowToast?.('Convocatoria cerrada con ganador declarado');
+      this.onShowToast?.(t('cr.toastClosedWinner'));
     });
 
     document.getElementById('contest-filter-btn')?.addEventListener('click', (e) => {
@@ -7012,7 +7010,7 @@ export class ModalManager {
       ? `<div id="up-referrals-list" style="display:flex;flex-direction:column;gap:3px;margin:4px 0 6px 0;font-size:0.69rem;color:#3C4043;">${invitees.slice(0, 6).map((inv) => `
           <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 6px;border-radius:6px;background:#F8F9FA;border:1px solid #DADCE0;">
             <span>${this.escAttr(inv.label)} (${this.escAttr(inv.nodeIdShort)})</span>
-            <strong style="color:${inv.active ? '#137333' : '#5F6368'};">${inv.validUfCount}/${inv.requiredUfCount} UF${inv.active ? ' · Activo' : ''}</strong>
+            <strong style="color:${inv.active ? '#137333' : '#5F6368'};">${inv.validUfCount}/${inv.requiredUfCount} UF${inv.active ? this.escAttr(t('upgrade.inviteeActiveSuffix')) : ''}</strong>
           </div>`).join('')}</div>`
       : '';
     const stack = document.createElement('div');
@@ -7045,52 +7043,52 @@ export class ModalManager {
           <div style="height:8px;border-radius:999px;background:#DADCE0;overflow:hidden;margin-bottom:6px;">
             <div id="up-referrals-bar" style="height:100%;width:${initElig.referralsProgressPct}%;background:${initElig.referralsMet ? '#137333' : '#0B57D0'};"></div>
           </div>
-          <div style="font-size:0.71rem;color:#3C4043;line-height:1.4;margin-bottom:6px;">Invita en etapa pionera: cada fotografía original tiene mayor oportunidad de singularidad (Ω) y permanece siempre bajo la custodia de su autor.</div>
+          <div style="font-size:0.71rem;color:#3C4043;line-height:1.4;margin-bottom:6px;">${this.escAttr(t('upgrade.pioneerNote'))}</div>
           ${inviteeListHtml}
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="sub-fn-btn primary-md" id="up-invite-share-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>Compartir invitación</span></button>
-            <button type="button" class="sub-fn-btn" id="up-invite-copy-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('copy', { size: 14 })}<span>Copiar enlace</span></button>
+            <button type="button" class="sub-fn-btn primary-md" id="up-invite-share-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('share', { size: 14 })}<span>${this.escAttr(t('upgrade.shareInvite'))}</span></button>
+            <button type="button" class="sub-fn-btn" id="up-invite-copy-btn" style="flex:1;justify-content:center;gap:6px;">${this.ic('copy', { size: 14 })}<span>${this.escAttr(t('upgrade.copyLink'))}</span></button>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">Beneficios</div>
+          <div class="jp-section-title">${this.escAttr(t('upgrade.benefitsTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:0.72rem;line-height:1.4;">
-            <div>• <strong>Inicial (PI):</strong> sube fotos, usa la IA y explora el mapa.</div>
-            <div>• <strong>Especial (PE):</strong> retira ganancias, exporta tu copia y crea concursos.</div>
-            <div>• <strong>Profesional (PP):</strong> emite certificados, gestiona campañas y colecciones.</div>
+            <div>• <strong>${this.escAttr(t('upgrade.benPiTitle'))}</strong> ${this.escAttr(t('upgrade.benPiBody'))}</div>
+            <div>• <strong>${this.escAttr(t('upgrade.benPeTitle'))}</strong> ${this.escAttr(t('upgrade.benPeBody'))}</div>
+            <div>• <strong>${this.escAttr(t('upgrade.benPpTitle'))}</strong> ${this.escAttr(t('upgrade.benPpBody'))}</div>
           </div>
         </div>
 
         <details class="jp-tech-details">
-          <summary>Ver requisitos y detalles técnicos</summary>
+          <summary>${this.escAttr(t('upgrade.techSummary'))}</summary>
           <div class="jp-tech-details-body">
-            <div>Solo suman UF propias comercializables con Ω &gt; 0 y OPOND ≤ 0.50; los documentos bloqueados no suman.</div>
-            <div>Cada invitado cuenta al publicar desde su propio nodo al menos ${initElig.referralMinValidUf} UF válidas firmadas mediante tu enlace <code>#ref=</code> (sin autorreferidos; atribución first-touch inmutable).</div>
-            <div>Retiros USDT/USDC (≥ 20 USDT) por redes BEP-20 / Polygon. Archivos HD siempre bajo tu custodia (<code>geoExact: null</code>).</div>
-            <div>PP incluye certificados ECDSA P-256, Valla Comercial (<code>PATROCINADO</code>) y federación con el Nodo Índice Global UFI.</div>
+            <div>${t('upgrade.tech1')}</div>
+            <div>${t('upgrade.tech2', { minUf: initElig.referralMinValidUf })}</div>
+            <div>${t('upgrade.tech3')}</div>
+            <div>${t('upgrade.tech4')}</div>
           </div>
         </details>
 
         <div class="jp-section">
-          <div class="jp-section-title">Tus datos</div>
+          <div class="jp-section-title">${this.escAttr(t('upgrade.yourDataTitle'))}</div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             <select id="up-target-level" class="auth-key-input">
-              <option value="PE" ${target === 'PE' ? 'selected' : ''}>PE · Especial verificado</option>
-              <option value="PP" ${target === 'PP' ? 'selected' : ''}>PP · Profesional / Patrocinante</option>
+              <option value="PE" ${target === 'PE' ? 'selected' : ''}>${this.escAttr(t('upgrade.optPe'))}</option>
+              <option value="PP" ${target === 'PP' ? 'selected' : ''}>${this.escAttr(t('upgrade.optPp'))}</option>
             </select>
-            <input id="up-display-name" type="text" class="auth-key-input" placeholder="Tu nombre público..." value="${this.escAttr(verified.displayName || '')}" />
-            <input id="up-contact" type="text" class="auth-key-input" placeholder="Correo electrónico o billetera..." value="${this.escAttr(verified.contact || '')}" />
+            <input id="up-display-name" type="text" class="auth-key-input" placeholder="${this.escAttr(t('upgrade.namePh'))}" value="${this.escAttr(verified.displayName || '')}" />
+            <input id="up-contact" type="text" class="auth-key-input" placeholder="${this.escAttr(t('upgrade.contactPh'))}" value="${this.escAttr(verified.contact || '')}" />
             <label style="display:flex;align-items:flex-start;gap:7px;font-size:0.71rem;cursor:pointer;">
               <input type="checkbox" id="up-terms-chk" checked />
-              <span>Confirmo mis datos y acepto las condiciones de JoubiPick (mis fotos originales siempre son mías).</span>
+              <span>${this.escAttr(t('upgrade.termsCheck'))}</span>
             </label>
           </div>
         </div>
 
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="sub-fn-btn" id="up-cancel-btn" style="flex:1;justify-content:center;">Seguir como ${this.userProfile}</button>
-          <button type="button" class="sub-fn-btn primary-md" id="up-confirm-btn" style="flex:1;justify-content:center;" ${initElig.allowed ? '' : 'disabled'}>Verificar y activar</button>
+          <button type="button" class="sub-fn-btn" id="up-cancel-btn" style="flex:1;justify-content:center;">${this.escAttr(t('upgrade.stayBtn', { profile: this.userProfile }))}</button>
+          <button type="button" class="sub-fn-btn primary-md" id="up-confirm-btn" style="flex:1;justify-content:center;" ${initElig.allowed ? '' : 'disabled'}>${this.escAttr(t('upgrade.confirmBtn'))}</button>
         </div>
       </div>
     `;
@@ -7115,9 +7113,9 @@ export class ModalManager {
       const refCnt = document.getElementById('up-referrals-count');
       const refBar = document.getElementById('up-referrals-bar');
       const confBtn = document.getElementById('up-confirm-btn');
-      if (lbl) lbl.textContent = `Progreso hacia ${elig.targetProfile}`;
+      if (lbl) lbl.textContent = t('upgrade.progressTo', { tier: elig.targetProfile });
       if (cnt) {
-        cnt.textContent = `${elig.validUfCount} / ${elig.requiredUfCount} UF válidas`;
+        cnt.textContent = t('upgrade.ufCount', { current: elig.validUfCount, required: elig.requiredUfCount });
         cnt.style.color = elig.ufMet ? '#137333' : '#B3261E';
       }
       if (bar) {
@@ -7126,12 +7124,12 @@ export class ModalManager {
       }
       if (upMoreBtn) {
         upMoreBtn.style.display = elig.ufMet ? 'none' : 'flex';
-        upMoreBtn.textContent = `Subir fotos (faltan ${elig.missingUfCount} UF)`;
+        upMoreBtn.textContent = t('upgrade.uploadMore', { missing: elig.missingUfCount });
       }
       if (refSec) refSec.style.display = elig.requiredReferralsCount > 0 ? 'block' : 'none';
-      if (refLbl) refLbl.textContent = `Pioneros activos (≥ ${elig.referralMinValidUf} UF válidas c/u)`;
+      if (refLbl) refLbl.textContent = t('upgrade.refsLabel', { minUf: elig.referralMinValidUf });
       if (refCnt) {
-        refCnt.textContent = `${elig.activeReferralsCount} / ${elig.requiredReferralsCount} activos`;
+        refCnt.textContent = t('upgrade.refsCount', { active: elig.activeReferralsCount, required: elig.requiredReferralsCount });
         refCnt.style.color = elig.referralsMet ? '#137333' : '#B3261E';
       }
       if (refBar) {
@@ -7166,7 +7164,7 @@ export class ModalManager {
     document.getElementById('up-confirm-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!document.getElementById('up-terms-chk')?.checked) {
-        this.onShowToast?.('Acepta los términos comerciales soberanos para verificar tu perfil');
+        this.onShowToast?.(t('upgrade.toastNeedTerms'));
         return;
       }
       const nextLevel = document.getElementById('up-target-level')?.value || 'PE';
@@ -7188,7 +7186,7 @@ export class ModalManager {
       this.userProfile = nextLevel;
       this.syncBarStates();
       this.onProfileChange?.(nextLevel);
-      this.onShowToast?.(`Perfil verificado y activado: ${PROFILE_LABELS[nextLevel]}`);
+      this.onShowToast?.(t('upgrade.toastVerified', { label: PROFILE_LABELS[nextLevel] }));
       this.close();
     });
   }
@@ -7221,8 +7219,8 @@ export class ModalManager {
     }
     const params = active.params;
     const policyLabel = active.source === 'signed'
-      ? `Firmada v${active.version} · ${active.issuedAt ? new Date(active.issuedAt).toLocaleString('es') : ''}`
-      : 'Parámetros por defecto (sin firma publicada)';
+      ? t('gov.polSigned', { ver: active.version, date: active.issuedAt ? formatDate(active.issuedAt) : '' })
+      : t('gov.polDefault');
 
     const paramRows = POLICY_PARAM_SPECS.map((spec) => {
       const val = params[spec.key];
@@ -7245,18 +7243,18 @@ export class ModalManager {
 
     const delegates = isOwner ? (this.ownerGovDraft?.delegates || []) : (params.delegates || []);
     const delegatesHtml = delegates.length === 0
-      ? `<div style="font-size:0.7rem;color:var(--md-text-secondary);">Sin delegados autorizados.</div>`
+      ? `<div style="font-size:0.7rem;color:var(--md-text-secondary);">${this.escAttr(t('gov.noDelegates'))}</div>`
       : delegates.map((d, idx) => `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;font-size:0.7rem;">
             <span><strong>${this.escAttr(d.role)}</strong> · ${this.escAttr(d.label)} · <code>${this.escAttr(d.keyId || '')}</code></span>
-            ${isOwner ? `<button type="button" class="vault-mini-btn secondary" data-og-del-idx="${idx}" title="Quitar">${this.ic('close', { size: 12 })}</button>` : ''}
+            ${isOwner ? `<button type="button" class="vault-mini-btn secondary" data-og-del-idx="${idx}" title="${this.escAttr(t('gov.removeTitle'))}">${this.ic('close', { size: 12 })}</button>` : ''}
           </div>`).join('');
 
     const pubBlock = this.ownerGovLastPublic ? `
       <div class="jp-section" style="background:#FEF7E0;border-radius:10px;padding:8px 10px;">
-        <div style="font-size:0.72rem;color:#5F4300;margin-bottom:5px;"><strong>Llave pública generada (${this.escAttr(this.ownerGovLastPublicKind === 'delegate' ? 'delegado' : 'propietario')}).</strong> El archivo PRIVADO ya se descargó: guárdalo en tu carpeta <code>/JoubiPick/</code> y en una memoria USB. Nunca lo compartas. Envía solo esta llave pública.</div>
+        <div style="font-size:0.72rem;color:#5F4300;margin-bottom:5px;">${t('gov.pubGenBanner', { kind: this.escAttr(this.ownerGovLastPublicKind === 'delegate' ? t('gov.kindDelegate') : t('gov.kindOwner')) })}</div>
         <textarea id="og-pub-text" readonly class="auth-key-input" style="width:100%;min-height:96px;font-size:0.64rem;font-family:monospace;">${this.escAttr(this.ownerGovLastPublic)}</textarea>
-        <button type="button" class="sub-fn-btn tonal-md" id="og-copy-pub" style="justify-content:center;margin-top:5px;">Copiar llave pública</button>
+        <button type="button" class="sub-fn-btn tonal-md" id="og-copy-pub" style="justify-content:center;margin-top:5px;">${this.escAttr(t('gov.copyPubBtn'))}</button>
       </div>` : '';
 
     const stack = document.createElement('div');
@@ -7264,16 +7262,16 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="jp-detail-card">
         <div class="auth-badge" style="background:#E8F0FE;color:#041E49;">
-          <span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>Gobernanza JoubiPick · Propietario: ${this.escAttr(OWNER_EMAIL)}</span></span>
+          <span class="jp-btn-ic">${this.ic('shield', { size: 13 })}<span>${this.escAttr(t('gov.ownerBadge', { email: OWNER_EMAIL }))}</span></span>
         </div>
-        <div class="auth-title" style="font-size:0.96rem;">${session ? `Sesión activa: ${this.escAttr(session.role)}` : 'Acceso de propietario y delegados'}</div>
-        <div style="font-size:0.7rem;color:var(--md-text-secondary);">Política activa: <strong>${this.escAttr(policyLabel)}</strong></div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(session ? t('gov.activeSession', { role: session.role }) : t('gov.accessTitle'))}</div>
+        <div style="font-size:0.7rem;color:var(--md-text-secondary);">${this.escAttr(t('gov.activePolicyLbl'))} <strong>${this.escAttr(policyLabel)}</strong></div>
 
         ${!ownerRegistered ? `
           <div class="jp-section">
-            <div class="jp-section-title">1. Registrar la llave del propietario</div>
-            <div style="font-size:0.72rem;margin-bottom:6px;">La llave pública del propietario aún no está registrada en la app. Genérala una sola vez en tu dispositivo.</div>
-            <button type="button" class="sub-fn-btn primary-md" id="og-gen-owner" style="justify-content:center;">Generar llave de propietario</button>
+            <div class="jp-section-title">${this.escAttr(t('gov.regOwnerTitle'))}</div>
+            <div style="font-size:0.72rem;margin-bottom:6px;">${this.escAttr(t('gov.regOwnerBody'))}</div>
+            <button type="button" class="sub-fn-btn primary-md" id="og-gen-owner" style="justify-content:center;">${this.escAttr(t('gov.genOwnerBtn'))}</button>
           </div>
         ` : ''}
 
@@ -7281,52 +7279,52 @@ export class ModalManager {
 
         ${!session ? `
           <div class="jp-section">
-            <div class="jp-section-title">${ownerRegistered ? '1' : '2'}. Entrar con mi llave</div>
-            <div style="font-size:0.72rem;margin-bottom:6px;">Carga tu archivo de llave PRIVADA (.json). Se usa solo en esta sesión y no se guarda en el navegador.</div>
+            <div class="jp-section-title">${this.escAttr(t('gov.enterKeyTitle', { num: ownerRegistered ? '1' : '2' }))}</div>
+            <div style="font-size:0.72rem;margin-bottom:6px;">${this.escAttr(t('gov.enterKeyBody'))}</div>
             <input type="file" id="og-key-file" accept=".json,application/json" style="font-size:0.7rem;" />
-            <button type="button" class="sub-fn-btn primary-md" id="og-unlock" style="justify-content:center;margin-top:6px;">Cargar mi llave</button>
-            <button type="button" class="sub-fn-btn" id="og-gen-delegate" style="justify-content:center;margin-top:6px;font-size:0.7rem;">Generar llave de delegado (Admin / Auditor)</button>
+            <button type="button" class="sub-fn-btn primary-md" id="og-unlock" style="justify-content:center;margin-top:6px;">${this.escAttr(t('gov.loadKeyBtn'))}</button>
+            <button type="button" class="sub-fn-btn" id="og-gen-delegate" style="justify-content:center;margin-top:6px;font-size:0.7rem;">${this.escAttr(t('gov.genDelegateBtn'))}</button>
           </div>
         ` : ''}
 
         ${session ? `
           <div class="jp-section">
-            <div class="jp-section-title">Parámetros de la plataforma ${isOwner ? '(editables · requieren firma)' : '(solo lectura)'}</div>
+            <div class="jp-section-title">${this.escAttr(t('gov.paramsTitle', { mode: isOwner ? t('gov.paramsEditable') : t('gov.paramsReadOnly') }))}</div>
             <div style="display:flex;flex-direction:column;gap:6px;">${paramRows}</div>
           </div>
 
           <div class="jp-section">
-            <div class="jp-section-title">Delegados autorizados</div>
+            <div class="jp-section-title">${this.escAttr(t('gov.delegatesTitle'))}</div>
             <div style="display:flex;flex-direction:column;gap:5px;">${delegatesHtml}</div>
             ${isOwner ? `
               <div style="display:flex;flex-direction:column;gap:5px;margin-top:7px;">
                 <div style="display:flex;gap:6px;">
-                  <input type="text" id="og-del-label" class="auth-key-input" placeholder="Nombre del delegado" style="flex:1;" />
+                  <input type="text" id="og-del-label" class="auth-key-input" placeholder="${this.escAttr(t('gov.delNamePh'))}" style="flex:1;" />
                   <select id="og-del-role" class="auth-key-input" style="width:110px;">
                     <option value="ADMIN">ADMIN</option>
                     <option value="AUDITOR">AUDITOR</option>
                   </select>
                 </div>
-                <textarea id="og-del-pub" class="auth-key-input" placeholder="Pega la llave pública del delegado (JSON)" style="min-height:60px;font-size:0.64rem;font-family:monospace;"></textarea>
-                <button type="button" class="sub-fn-btn tonal-md" id="og-add-delegate" style="justify-content:center;">Agregar delegado</button>
+                <textarea id="og-del-pub" class="auth-key-input" placeholder="${this.escAttr(t('gov.delPubPh'))}" style="min-height:60px;font-size:0.64rem;font-family:monospace;"></textarea>
+                <button type="button" class="sub-fn-btn tonal-md" id="og-add-delegate" style="justify-content:center;">${this.escAttr(t('gov.addDelBtn'))}</button>
               </div>
             ` : ''}
           </div>
 
           ${isOwner ? `
-            <button type="button" class="sub-fn-btn primary-md" id="og-sign-apply" style="justify-content:center;">Firmar y aplicar (v${active.version + 1})</button>
-            <div style="font-size:0.66rem;color:var(--md-text-secondary);">Al firmar se descarga <code>policy.json</code>. Publícalo en la app para que rija en todos los dispositivos.</div>
+            <button type="button" class="sub-fn-btn primary-md" id="og-sign-apply" style="justify-content:center;">${this.escAttr(t('gov.signApplyBtn', { ver: active.version + 1 }))}</button>
+            <div style="font-size:0.66rem;color:var(--md-text-secondary);">${t('gov.signApplyNote')}</div>
           ` : ''}
           <button type="button" class="sub-fn-btn tonal-md" id="og-open-cip-analytics" style="justify-content:center;gap:6px;font-weight:700;">
             ${this.ic('chart', { size: 15 })}
             <span>${this.escAttr(t('analytics.entry.cipBtn'))}</span>
           </button>
-          <button type="button" class="sub-fn-btn" id="og-lock" style="justify-content:center;">Cerrar sesión de ${this.escAttr(session.role === 'OWNER' ? 'propietario' : 'delegado')}</button>
+          <button type="button" class="sub-fn-btn" id="og-lock" style="justify-content:center;">${this.escAttr(t('gov.lockSessionBtn', { kind: session.role === 'OWNER' ? t('gov.kindOwner') : t('gov.kindDelegate') }))}</button>
         ` : ''}
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <span style="font-size:0.6rem;color:var(--md-text-secondary);">Centro Integrado de Pensamiento · C.I.P.</span>
-          <button type="button" class="sub-fn-btn" id="og-close" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="og-close" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -7339,7 +7337,7 @@ export class ModalManager {
       this.downloadTextFile(fname, JSON.stringify(keyFile, null, 2));
       this.ownerGovLastPublic = buildPublicKeyShare(keyFile);
       this.ownerGovLastPublicKind = kind;
-      this.onShowToast?.(`Llave generada: ${keyFile.keyId}. Guarda el archivo PRIVADO en un lugar seguro.`);
+      this.onShowToast?.(t('gov.toastKeyGen', { id: keyFile.keyId }));
       this.render();
     };
     document.getElementById('og-gen-owner')?.addEventListener('click', (e) => { e.stopPropagation(); genKey('owner'); });
@@ -7354,10 +7352,10 @@ export class ModalManager {
       e.stopPropagation();
       try {
         await navigator.clipboard?.writeText(this.ownerGovLastPublic || '');
-        this.onShowToast?.('Llave pública copiada');
+        this.onShowToast?.(t('gov.toastPubCopied'));
       } catch {
         document.getElementById('og-pub-text')?.select();
-        this.onShowToast?.('Selecciona y copia el texto de la llave pública');
+        this.onShowToast?.(t('gov.toastSelectPub'));
       }
     });
 
@@ -7366,7 +7364,7 @@ export class ModalManager {
       e.stopPropagation();
       const file = document.getElementById('og-key-file')?.files?.[0];
       if (!file) {
-        this.onShowToast?.('Selecciona tu archivo de llave (.json)');
+        this.onShowToast?.(t('gov.toastSelectKeyFile'));
         return;
       }
       const reader = new FileReader();
@@ -7379,10 +7377,10 @@ export class ModalManager {
           return;
         }
         this.ownerGovLastPublic = null;
-        this.onShowToast?.(`Sesión de gobernanza activa: ${res.role} (${res.keyId})`);
+        this.onShowToast?.(t('gov.toastSessionOn', { role: res.role, id: res.keyId }));
         this.render();
       };
-      reader.onerror = () => this.onShowToast?.('No se pudo leer el archivo de llave');
+      reader.onerror = () => this.onShowToast?.(t('gov.toastKeyReadErr'));
       reader.readAsText(file);
     });
 
@@ -7403,21 +7401,21 @@ export class ModalManager {
       try { parsed = JSON.parse(String(document.getElementById('og-del-pub')?.value || '')); } catch {}
       const pub = normalizePublicJwk(parsed?.publicKeyJwk || parsed);
       if (!pub) {
-        this.onShowToast?.('Llave pública inválida (se espera JSON con crv P-256, x, y)');
+        this.onShowToast?.(t('gov.toastBadPubKey'));
         return;
       }
       const keyId = await computeKeyId(pub);
       if ((this.ownerGovDraft?.delegates || []).some((d) => d.keyId === keyId)) {
-        this.onShowToast?.('Ese delegado ya está en la lista');
+        this.onShowToast?.(t('gov.toastDelExists'));
         return;
       }
       this.ownerGovDraft.delegates.push({
-        label: String(document.getElementById('og-del-label')?.value || 'Delegado').trim().slice(0, 60) || 'Delegado',
+        label: String(document.getElementById('og-del-label')?.value || t('gov.defaultDelLabel')).trim().slice(0, 60) || t('gov.defaultDelLabel'),
         role: document.getElementById('og-del-role')?.value === 'AUDITOR' ? 'AUDITOR' : 'ADMIN',
         keyId,
         publicKeyJwk: pub
       });
-      this.onShowToast?.('Delegado agregado al borrador. Firma la política para activarlo.');
+      this.onShowToast?.(t('gov.toastDelAdded'));
       this.render();
     });
 
@@ -7431,11 +7429,11 @@ export class ModalManager {
       });
       next.delegates = this.ownerGovDraft?.delegates || [];
       if (Number(next.reposeDays) <= Number(next.inactivityDays)) {
-        this.onShowToast?.('Los días de Reposo deben ser mayores que los de Inactivo');
+        this.onShowToast?.(t('gov.errReposeDays'));
         return;
       }
       if (Number(next.protectedFloorMaxPct) < Number(next.protectedFloorMinPct)) {
-        this.onShowToast?.('El piso protegido máximo debe ser mayor o igual al mínimo');
+        this.onShowToast?.(t('gov.errFloorMax'));
         return;
       }
       const signed = await signPlatformPolicy(next, { version: getActivePolicy().version + 1 });
@@ -7450,7 +7448,7 @@ export class ModalManager {
       }
       this.downloadTextFile('policy.json', buildPolicyDownloadJson(signed.doc));
       this.ownerGovDraft = null;
-      this.onShowToast?.(`Política v${signed.doc.version} firmada y aplicada. Publica policy.json para todos los usuarios.`);
+      this.onShowToast?.(t('gov.toastPolicySigned', { ver: signed.doc.version }));
       this.render();
     });
 
@@ -7458,7 +7456,7 @@ export class ModalManager {
       e.stopPropagation();
       lockGovernanceSession();
       this.ownerGovDraft = null;
-      this.onShowToast?.('Sesión de gobernanza cerrada');
+      this.onShowToast?.(t('gov.toastSessionOff'));
       this.render();
     });
 
@@ -7485,52 +7483,52 @@ export class ModalManager {
     stack.innerHTML = `
       <div class="jp-detail-card">
         <div class="auth-badge" style="background:${isAuditor ? '#F3E8FF' : '#E8F0FE'};color:${isAuditor ? '#4C1D95' : '#041E49'};">
-          <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${role === GOVERNANCE_ROLES.OWNER
-            ? `PROPIETARIO · Gobernanza total (${OWNER_EMAIL})`
+          <span class="jp-btn-ic">${this.ic(isAuditor ? (canEdit ? 'unlock' : 'eye') : 'shield', { size: 13 })}<span>${this.escAttr(role === GOVERNANCE_ROLES.OWNER
+            ? t('gov.dgOwnerBadge', { email: OWNER_EMAIL })
             : isAuditor
-            ? (canEdit ? 'AUDITOR (Figura Máxima) · Modo Edición' : 'AUDITOR (Figura Máxima) · Modo Lectura')
-            : 'ADMINISTRADOR · Contador Maestro y Solicitudes AD'}</span></span>
+            ? (canEdit ? t('gov.dgAuditorEdit') : t('gov.dgAuditorRead'))
+            : t('gov.dgAdminBadge'))}</span></span>
         </div>
-        <div class="auth-title" style="font-size:0.96rem;">Control de Exportación / Importación de Data AD</div>
+        <div class="auth-title" style="font-size:0.96rem;">${this.escAttr(t('gov.dgTitle'))}</div>
 
         ${isAuditor ? `
           <div class="jp-section" style="background:${canEdit ? '#E6F4EA' : '#FEF7E0'};border-radius:10px;padding:8px 10px;">
             ${canEdit ? `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:0.73rem;color:#0D652D;">
-                <span><strong>Modo Edición de Auditor activo</strong> (clave privada verificada).</span>
-                <button type="button" class="vault-mini-btn secondary" id="gov-lock-auditor"><span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>Volver a lectura</span></span></button>
+                <span>${t('gov.dgEditActive')}</span>
+                <button type="button" class="vault-mini-btn secondary" id="gov-lock-auditor"><span class="jp-btn-ic">${this.ic('lock', { size: 12 })}<span>${this.escAttr(t('gov.dgBackRead'))}</span></span></button>
               </div>
             ` : `
               <div style="font-size:0.72rem;color:#5F4300;margin-bottom:6px;">
-                Acceso total en <strong>modo solo lectura</strong>. ${hasKey ? 'Ingresa tu clave privada de Auditor para pasar a modo edición.' : 'Define tu clave privada personal de Auditor (mín. 6 caracteres) para habilitar modo edición.'}
+                ${hasKey ? t('gov.dgReadOnlyHintHasKey') : t('gov.dgReadOnlyHintCreate')}
               </div>
               <div style="display:flex;gap:6px;">
-                <input id="gov-auditor-key-inp" type="password" class="auth-key-input" placeholder="${hasKey ? 'Clave privada del Auditor...' : 'Crear clave privada del Auditor...'}" style="flex:1;" />
-                <button type="button" class="vault-mini-btn" id="gov-unlock-auditor"><span class="jp-btn-ic">${this.ic('unlock', { size: 12 })}<span>Editar</span></span></button>
+                <input id="gov-auditor-key-inp" type="password" class="auth-key-input" placeholder="${this.escAttr(hasKey ? t('gov.dgKeyPhExisting') : t('gov.dgKeyPhCreate'))}" style="flex:1;" />
+                <button type="button" class="vault-mini-btn" id="gov-unlock-auditor"><span class="jp-btn-ic">${this.ic('unlock', { size: 12 })}<span>${this.escAttr(t('gov.dgEditBtn'))}</span></span></button>
               </div>
             `}
           </div>
         ` : ''}
 
         <div class="jp-section">
-          <div class="jp-section-title">1. Contador Maestro (acceso exclusivo Administrador / Auditor)</div>
+          <div class="jp-section-title">${this.escAttr(t('gov.dgSec1Title'))}</div>
           <div class="jp-kv-grid">
-            <div>Total solicitudes: <strong>${counter.totalRequests}</strong></div>
-            <div>Exportar / Importar: <strong>${counter.totalExports} / ${counter.totalImports}</strong></div>
-            <div>Autorizadas: <strong style="color:#0D652D;">${counter.authorizedCount}</strong></div>
-            <div>Diferidas (24 h): <strong style="color:#B06000;">${counter.deferredCount}</strong></div>
-            <div>Suspendidas: <strong style="color:#A50E0E;">${counter.suspendedCount}</strong></div>
-            <div>Bloqueos auto.: <strong style="color:#A50E0E;">${counter.autoBlockedCount}</strong></div>
-            <div>Última hora / 24 h: <strong>${counter.lastHourRequests} / ${counter.last24hRequests}</strong></div>
-            <div>Volumen total UF: <strong>${counter.totalUfVolume.toLocaleString('es')}</strong></div>
+            <div>${this.escAttr(t('gov.dgTotalReq'))} <strong>${counter.totalRequests}</strong></div>
+            <div>${this.escAttr(t('gov.dgExpImp'))} <strong>${counter.totalExports} / ${counter.totalImports}</strong></div>
+            <div>${this.escAttr(t('gov.dgAuthorized'))} <strong style="color:#0D652D;">${counter.authorizedCount}</strong></div>
+            <div>${this.escAttr(t('gov.dgDeferred'))} <strong style="color:#B06000;">${counter.deferredCount}</strong></div>
+            <div>${this.escAttr(t('gov.dgSuspended'))} <strong style="color:#A50E0E;">${counter.suspendedCount}</strong></div>
+            <div>${this.escAttr(t('gov.dgAutoBlocks'))} <strong style="color:#A50E0E;">${counter.autoBlockedCount}</strong></div>
+            <div>${this.escAttr(t('gov.dgLastHour24'))} <strong>${counter.lastHourRequests} / ${counter.last24hRequests}</strong></div>
+            <div>${this.escAttr(t('gov.dgTotalUfVol'))} <strong>${formatNumber(counter.totalUfVolume)}</strong></div>
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">2. Configurador de respuestas y bloqueo automático</div>
+          <div class="jp-section-title">${this.escAttr(t('gov.dgSec2Title'))}</div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:0.73rem;">
             <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span>Respuesta para <strong>Exportar AD</strong>:</span>
+              <span>${t('gov.dgRespExport')}</span>
               <select id="gov-exp-policy" class="auth-key-input" style="width:175px;" ${canEdit ? '' : 'disabled'}>
                 <option value="${TRANSFER_POLICIES.AUTHORIZED}" ${pol.exportPolicy === TRANSFER_POLICIES.AUTHORIZED ? 'selected' : ''}>${POLICY_LABELS.authorized}</option>
                 <option value="${TRANSFER_POLICIES.DEFERRED_24H}" ${pol.exportPolicy === TRANSFER_POLICIES.DEFERRED_24H ? 'selected' : ''}>${POLICY_LABELS.deferred_24h}</option>
@@ -7538,7 +7536,7 @@ export class ModalManager {
               </select>
             </label>
             <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span>Respuesta para <strong>Importar AD</strong>:</span>
+              <span>${t('gov.dgRespImport')}</span>
               <select id="gov-imp-policy" class="auth-key-input" style="width:175px;" ${canEdit ? '' : 'disabled'}>
                 <option value="${TRANSFER_POLICIES.AUTHORIZED}" ${pol.importPolicy === TRANSFER_POLICIES.AUTHORIZED ? 'selected' : ''}>${POLICY_LABELS.authorized}</option>
                 <option value="${TRANSFER_POLICIES.DEFERRED_24H}" ${pol.importPolicy === TRANSFER_POLICIES.DEFERRED_24H ? 'selected' : ''}>${POLICY_LABELS.deferred_24h}</option>
@@ -7547,16 +7545,16 @@ export class ModalManager {
             </label>
             <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
               <input type="checkbox" id="gov-autoblock-chk" ${pol.autoBlockEnabled ? 'checked' : ''} ${canEdit ? '' : 'disabled'} />
-              <span>Bloqueo automático por alta frecuencia (${pol.userMax24hBeforeDefer} req/24h → diferir · ${pol.userMax24hBeforeSuspend}+ → suspender · ${pol.globalMaxPerHour}/h global)</span>
+              <span>${this.escAttr(t('gov.dgAutoBlockLbl', { defer: pol.userMax24hBeforeDefer, susp: pol.userMax24hBeforeSuspend, global: pol.globalMaxPerHour }))}</span>
             </label>
-            ${canEdit ? `<button type="button" class="sub-fn-btn primary-md" id="gov-save-policy-btn" style="justify-content:center;">Guardar política de autorizaciones</button>` : ''}
+            ${canEdit ? `<button type="button" class="sub-fn-btn primary-md" id="gov-save-policy-btn" style="justify-content:center;">${this.escAttr(t('gov.dgSavePolBtn'))}</button>` : ''}
           </div>
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">3. Registro reciente de solicitudes (${counter.recentEntries.length})</div>
+          <div class="jp-section-title">${this.escAttr(t('gov.dgSec3Title', { count: counter.recentEntries.length }))}</div>
           ${counter.recentEntries.length === 0 ? `
-            <div style="font-size:0.72rem;color:var(--md-text-secondary);">Sin solicitudes registradas todavía.</div>
+            <div style="font-size:0.72rem;color:var(--md-text-secondary);">${this.escAttr(t('gov.dgNoReqs'))}</div>
           ` : `
             <div style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto;font-size:0.69rem;">
               ${counter.recentEntries.slice(0, 12).map((e) => {
@@ -7564,11 +7562,11 @@ export class ModalManager {
                 return `
                   <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:8px;padding:5px 7px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                      <span><strong>${this.escAttr(e.id)}</strong> · ${e.action === 'import' ? 'Importar' : 'Exportar'} (${e.ufCount} UF) · <strong>${this.escAttr(POLICY_LABELS[e.decision] || e.decision)}</strong>${e.autoBlocked ? ' <span style="color:#A50E0E;">[Auto]</span>' : ''}</span>
+                      <span><strong>${this.escAttr(e.id)}</strong> · ${this.escAttr(e.action === 'import' ? t('vault.import') : t('vault.export'))} (${e.ufCount} UF) · <strong>${this.escAttr(POLICY_LABELS[e.decision] || e.decision)}</strong>${e.autoBlocked ? ' <span style="color:#A50E0E;">[Auto]</span>' : ''}</span>
                       ${isPending && canEdit ? `
                         <span style="display:inline-flex;gap:4px;">
-                          <button type="button" class="vault-mini-btn" data-gov-approve="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;">Autorizar</button>
-                          <button type="button" class="vault-mini-btn secondary" data-gov-deny="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;color:#A50E0E;">Denegar</button>
+                          <button type="button" class="vault-mini-btn" data-gov-approve="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;">${this.escAttr(t('gov.dgApproveBtn'))}</button>
+                          <button type="button" class="vault-mini-btn secondary" data-gov-deny="${this.escAttr(e.id)}" style="padding:2px 7px;font-size:0.64rem;color:#A50E0E;">${this.escAttr(t('gov.dgDenyBtn'))}</button>
                         </span>
                       ` : ''}
                     </div>
@@ -7581,47 +7579,47 @@ export class ModalManager {
         </div>
 
         <div class="jp-section">
-          <div class="jp-section-title">4. Presentaciones y Ecualizador Económico (Admin / Auditor)</div>
+          <div class="jp-section-title">${this.escAttr(t('gov.dgSec4Title'))}</div>
           <div style="display:flex;flex-direction:column;gap:7px;font-size:0.72rem;">
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
-              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Presentación Inicial JoubiPick (6 diapositivas)</div>
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">${this.escAttr(t('gov.dgIntroTitle'))}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-intro"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-intro"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn" id="gov-open-intro"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>${this.escAttr(t('gov.dgViewBtn'))}</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-intro"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>${this.escAttr(t('gov.dgShareBtn'))}</span></span></button>
                 <button type="button" class="vault-mini-btn secondary" id="gov-dl-intro"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
-              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Núcleo Económico JoubiPick (7 diapositivas)</div>
-              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Fórmulas 6D, calidad HD+/HD/STD/REG, puerta Ω=0.50, singularidad, dilución y licencias en lenguaje sencillo.</div>
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">${this.escAttr(t('gov.dgEcoTitle'))}</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">${this.escAttr(t('gov.dgEcoDesc'))}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-eco"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-eco"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn" id="gov-open-eco"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>${this.escAttr(t('gov.dgViewBtn'))}</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eco"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>${this.escAttr(t('gov.dgShareBtn'))}</span></span></button>
                 <button type="button" class="vault-mini-btn secondary" id="gov-dl-eco"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
-              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ponderaciones Dimensionales 6D (7 diapositivas)</div>
-              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Cómo se calculan las 5 POND + OPOND, control del mosaico en vivo y su importancia en el UFI.</div>
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">${this.escAttr(t('gov.dgPonderTitle'))}</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">${this.escAttr(t('gov.dgPonderDesc'))}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-ponder"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>Ver</span></span></button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-ponder"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn" id="gov-open-ponder"><span class="jp-btn-ic">${this.ic('play', { size: 12 })}<span>${this.escAttr(t('gov.dgViewBtn'))}</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-ponder"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>${this.escAttr(t('gov.dgShareBtn'))}</span></span></button>
                 <button type="button" class="vault-mini-btn secondary" id="gov-dl-ponder"><span class="jp-btn-ic">${this.ic('download', { size: 12 })}<span>PNGs</span></span></button>
               </div>
             </div>
             <div style="background:var(--md-surface);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;">
-              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">Ecualizador Interactivo de Valor UF</div>
-              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">Simulador en vivo de 5 POND + OPOND, calidad física y singularidad (Kc, N, U).</div>
+              <div style="font-weight:700;color:var(--md-text-primary);margin-bottom:4px;">${this.escAttr(t('gov.dgEqTitle'))}</div>
+              <div style="color:var(--md-text-secondary);font-size:0.68rem;margin-bottom:5px;">${this.escAttr(t('gov.dgEqDesc'))}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="vault-mini-btn" id="gov-open-eq"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>Abrir</span></span></button>
-                <button type="button" class="vault-mini-btn secondary" id="gov-share-eq"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>Compartir</span></span></button>
+                <button type="button" class="vault-mini-btn" id="gov-open-eq"><span class="jp-btn-ic">${this.ic('sliders', { size: 12 })}<span>${this.escAttr(t('gov.dgOpenBtn'))}</span></span></button>
+                <button type="button" class="vault-mini-btn secondary" id="gov-share-eq"><span class="jp-btn-ic">${this.ic('share', { size: 12 })}<span>${this.escAttr(t('gov.dgShareBtn'))}</span></span></button>
               </div>
             </div>
           </div>
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn" id="gov-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="gov-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -7636,19 +7634,19 @@ export class ModalManager {
         this.onShowToast?.(res.error);
         return;
       }
-      this.onShowToast?.('Modo Edición del Auditor desbloqueado');
+      this.onShowToast?.(t('gov.toastAuditorUnlocked'));
       this.render();
     });
     document.getElementById('gov-lock-auditor')?.addEventListener('click', (e) => {
       e.stopPropagation();
       lockAuditorEditMode();
-      this.onShowToast?.('Auditor en modo solo lectura');
+      this.onShowToast?.(t('gov.toastAuditorReadOnly'));
       this.render();
     });
     document.getElementById('gov-save-policy-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canEditGovernancePolicy()) {
-        this.onShowToast?.('Modo solo lectura: activa edición con tu clave privada');
+        this.onShowToast?.(t('gov.toastReadOnlyNeedKey'));
         return;
       }
       saveDataTransferPolicy({
@@ -7656,7 +7654,7 @@ export class ModalManager {
         importPolicy: document.getElementById('gov-imp-policy')?.value,
         autoBlockEnabled: Boolean(document.getElementById('gov-autoblock-chk')?.checked)
       });
-      this.onShowToast?.('Política de autorizaciones AD guardada');
+      this.onShowToast?.(t('gov.toastAdPolSaved'));
       this.render();
     });
     stack.querySelectorAll('[data-gov-approve]').forEach((btn) => {
@@ -7666,7 +7664,7 @@ export class ModalManager {
         const reqId = btn.dataset.govApprove;
         const res = resolveDataTransferRequest(reqId, 'authorized');
         if (res.ok) {
-          this.onShowToast?.(`Solicitud ${reqId} autorizada`);
+          this.onShowToast?.(t('gov.toastReqApproved', { id: reqId }));
           this.render();
         }
       });
@@ -7678,7 +7676,7 @@ export class ModalManager {
         const reqId = btn.dataset.govDeny;
         const res = resolveDataTransferRequest(reqId, 'denied');
         if (res.ok) {
-          this.onShowToast?.(`Solicitud ${reqId} denegada`);
+          this.onShowToast?.(t('gov.toastReqDenied', { id: reqId }));
           this.render();
         }
       });
@@ -7947,7 +7945,7 @@ export class ModalManager {
         : (col.status === 'expired' ? t('cols.expired') : `${daysLeft}d`);
       const detailLine = col.description
         ? col.description
-        : `${col.iduIds?.length || 0} UF vírgenes · S̄ ${Number(col.avgSingularity || 0).toFixed(2)} · ${(col.topKeywords || []).slice(0, 3).join(', ') || col.id}`;
+        : t('cols.virginDetail', { count: col.iduIds?.length || 0, sing: Number(col.avgSingularity || 0).toFixed(2), kws: (col.topKeywords || []).slice(0, 3).join(', ') || col.id });
       const hasOffer = Boolean(col.negotiation?.pendingOffer);
 
       return `
@@ -7987,12 +7985,12 @@ export class ModalManager {
         </div>
 
         <button type="button" class="sub-fn-btn ${canCreate ? 'primary-md' : 'tonal-md'}" id="cols-new-btn" style="justify-content:center;">
-          <span class="jp-btn-ic">${this.ic(canCreate ? 'layers' : 'lock', { size: 14 })}<span>${canCreate ? 'Crear / patrocinar CP o CC en el mosaico' : 'Crear CP / CC (exclusivo PP)'}</span></span>
+          <span class="jp-btn-ic">${this.ic(canCreate ? 'layers' : 'lock', { size: 14 })}<span>${this.escAttr(canCreate ? t('cols.newBtnAllowed') : t('cols.newBtnLocked'))}</span></span>
         </button>
 
         <div class="tag-cloud" style="gap:5px;">
-          <button type="button" class="pick-chip ${filterKey === 'all' ? 'active' : ''}" data-cols-filter="all">Todas (${allCols.length})</button>
-          <button type="button" class="pick-chip ${filterKey === 'active' ? 'active' : ''}" data-cols-filter="active">Activas (${activeCount})</button>
+          <button type="button" class="pick-chip ${filterKey === 'all' ? 'active' : ''}" data-cols-filter="all">${this.escAttr(t('cols.filterAll', { count: allCols.length }))}</button>
+          <button type="button" class="pick-chip ${filterKey === 'active' ? 'active' : ''}" data-cols-filter="active">${this.escAttr(t('cols.filterActive', { count: activeCount }))}</button>
           <button type="button" class="pick-chip ${filterKey === 'CP' ? 'active' : ''}" data-cols-filter="CP">CP (${cpCount})</button>
           <button type="button" class="pick-chip ${filterKey === 'CC' ? 'active' : ''}" data-cols-filter="CC">CC (${ccCount})</button>
         </div>
@@ -8000,13 +7998,13 @@ export class ModalManager {
         <div class="vault-list col-infinite-list" id="cols-infinite-list">
           ${filteredCols.length === 0 ? `
             <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:14px;text-align:center;background:#F8F9FA;border-radius:12px;">
-              Aún no hay colecciones en este filtro.<br/>Los operadores verificados <strong>PP</strong> pueden seleccionar UF vírgenes en el mosaico para publicar conjuntos comerciales.
+              ${t('cols.filterEmpty')}
             </div>
           ` : visibleSlice.map(renderCollectionCardHtml).join('')}
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
-          <button type="button" class="sub-fn-btn" id="cols-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="cols-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -8066,7 +8064,7 @@ export class ModalManager {
     document.getElementById('cols-new-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!canCreate) {
-        this.openProfileUpgrade('PP', 'Crear / patrocinar CP o CC');
+        this.openProfileUpgrade('PP', t('cols.upgradeReason'));
         return;
       }
       this.close();
@@ -8099,80 +8097,80 @@ export class ModalManager {
       const curDays = stack.querySelector('#cc-days-input')?.value ?? String(defaultDays);
       const curValla = stack.querySelector('#cc-valla-chk')?.checked ?? true;
       const floorText = econ.hasThirdPartyItems
-        ? `Piso protegido ${Math.round(econ.floorPct * 100)}% ($${econ.protectedFloorUsd.toFixed(2)} USD)`
-        : 'Sin piso protegido (100% tu galería · libre oferta y demanda)';
+        ? t('cols.floorProtected', { pct: Math.round(econ.floorPct * 100), usd: econ.protectedFloorUsd.toFixed(2) })
+        : t('cols.noFloorOwn');
       const typeLabel = econ.kind === 'CC'
-        ? 'CC · Colección Colectiva (múltiples galerías)'
-        : (econ.isOwnGalleryOnly ? 'CP · Colección Personal (tu galería)' : 'CP · Colección Personal (galería externa)');
+        ? t('cols.typeCc')
+        : (econ.isOwnGalleryOnly ? t('cols.typeCpOwn') : t('cols.typeCpExt'));
 
       stack.innerHTML = `
         <div class="auth-card">
-          <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>Publicar ${econ.kind} · Patrocinante ${this.userProfile}</span></span></div>
-          <div class="auth-title">${typeLabel}</div>
+          <div class="auth-badge"><span class="jp-btn-ic">${this.ic('layers')}<span>${this.escAttr(t('cols.publishBadge', { kind: econ.kind, profile: this.userProfile }))}</span></span></div>
+          <div class="auth-title">${this.escAttr(typeLabel)}</div>
 
           <div class="col-thumb-strip">
             ${items.slice(0, 12).map((it) => (it.thumbnailUrl || it.mediaUrl) ? `<img class="col-thumb-mini" src="${it.thumbnailUrl || it.mediaUrl}" alt="${this.escAttr(it.title || it.id)}" />` : '').join('')}
           </div>
 
           <details class="jp-tech-details">
-            <summary>Ver desglose económico y reparto</summary>
+            <summary>${this.escAttr(t('cols.econSummary'))}</summary>
             <div class="jp-tech-details-body">
               <div class="jp-kv-grid">
-                <div>UF vírgenes: <strong>${items.length}</strong></div>
-                <div>Singularidad S̄: <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
-                <div>Valor ref. (V_ref): <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
-                <div>Comisión din.: <strong>$${econ.previewSettlement.protocolCommissionUsd.toFixed(2)}</strong></div>
+                <div>${this.escAttr(t('cols.virginUfs'))} <strong>${items.length}</strong></div>
+                <div>${this.escAttr(t('cols.singularity'))} <strong>${econ.avgSingularity.toFixed(2)}</strong></div>
+                <div>${this.escAttr(t('cols.refVal'))} <strong>$${econ.referenceTotalUsd.toFixed(2)}</strong></div>
+                <div>${this.escAttr(t('cols.dynComm'))} <strong>$${econ.previewSettlement.protocolCommissionUsd.toFixed(2)}</strong></div>
               </div>
-              <div style="font-size:0.69rem;color:#0B57D0;font-weight:600;margin-top:3px;">${floorText}</div>
+              <div style="font-size:0.69rem;color:#0B57D0;font-weight:600;margin-top:3px;">${this.escAttr(floorText)}</div>
             </div>
           </details>
 
-          <label style="font-size:0.71rem;font-weight:700;">Título del conjunto</label>
-          <input id="cc-title-input" class="entry-input" type="text" placeholder="Ej. 60 tomas de Pastor Belga en parque" value="${this.escAttr(curTitle)}" />
+          <label style="font-size:0.71rem;font-weight:700;">${this.escAttr(t('cols.titleLbl'))}</label>
+          <input id="cc-title-input" class="entry-input" type="text" placeholder="${this.escAttr(t('cols.titlePh'))}" value="${this.escAttr(curTitle)}" />
 
-          <label style="font-size:0.71rem;font-weight:700;">Descripción comercial / enfoque</label>
-          <input id="cc-desc-input" class="entry-input" type="text" placeholder="Uso editorial, campaña o dataset curado" value="${this.escAttr(curDesc)}" />
+          <label style="font-size:0.71rem;font-weight:700;">${this.escAttr(t('cols.descLbl'))}</label>
+          <input id="cc-desc-input" class="entry-input" type="text" placeholder="${this.escAttr(t('cols.descPh'))}" value="${this.escAttr(curDesc)}" />
 
           <div class="jp-kv-grid">
             <div>
-              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Modalidad licencia</label>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('cols.licModeLbl'))}</label>
               <select id="cc-lic-select" class="entry-input" style="width:100%;">
                 ${Object.entries(COLLECTION_LICENSE_LABELS).map(([k, lbl]) => `<option value="${k}" ${licenseType === k ? 'selected' : ''}>${lbl}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Plazo (1–${maxDays} días)</label>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('cols.daysLbl', { max: maxDays }))}</label>
               <input id="cc-days-input" class="entry-input" type="number" min="1" max="${maxDays}" value="${this.escAttr(curDays)}" style="width:100%;" />
             </div>
           </div>
 
           ${econ.hasThirdPartyItems ? `
             <div>
-              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Honorario de curaduría PP (0%–15%): ${curatorFeePct}%</label>
+              <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('cols.curatorFeeLbl', { pct: curatorFeePct }))}</label>
               <input id="cc-curator-range" type="range" min="0" max="15" step="1" value="${curatorFeePct}" style="width:100%;" />
             </div>
           ` : ''}
 
           <div class="jp-section">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span class="jp-section-title">Precio de publicación</span>
+              <span class="jp-section-title">${this.escAttr(t('cols.pubPriceTitle'))}</span>
               <strong style="font-size:0.9rem;color:#0B57D0;">$${customStartPrice.toFixed(2)} USD</strong>
             </div>
             <div class="col-neg-row">
               <button type="button" class="vault-mini-btn secondary" id="cc-step-down">−10%</button>
-              <button type="button" class="vault-mini-btn secondary" id="cc-step-ref">Referencia</button>
+              <button type="button" class="vault-mini-btn secondary" id="cc-step-ref">${this.escAttr(t('cols.refBtn'))}</button>
               <button type="button" class="vault-mini-btn secondary" id="cc-step-up">+10%</button>
             </div>
           </div>
 
           <label class="auth-check-row" style="padding:7px 9px;">
             <input type="checkbox" id="cc-valla-chk" ${curValla ? 'checked' : ''} />
-            <span><strong>Promocionar en Valla Comercial:</strong> rotará automáticamente según etiquetas atómicas del conjunto.</span>
+            <span><strong>${this.escAttr(t('cols.promoteTitle'))}</strong> ${this.escAttr(t('cols.promoteBody'))}</span>
           </label>
 
           <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-            <button type="button" class="sub-fn-btn" id="cc-back-mosaic" style="width:auto;padding:8px 12px;">Seguir eligiendo</button>
-            <button type="button" class="sub-fn-btn primary-md" id="cc-publish-submit" style="flex:1;justify-content:center;">Publicar ${econ.kind}</button>
+            <button type="button" class="sub-fn-btn" id="cc-back-mosaic" style="width:auto;padding:8px 12px;">${this.escAttr(t('cols.keepPicking'))}</button>
+            <button type="button" class="sub-fn-btn primary-md" id="cc-publish-submit" style="flex:1;justify-content:center;">${this.escAttr(t('cols.publishBtn', { kind: econ.kind }))}</button>
           </div>
         </div>
       `;
@@ -8240,13 +8238,13 @@ export class ModalManager {
           curatorFeePct
         });
         if (!created.ok) {
-          this.onShowToast?.(created.error || 'No se pudo publicar la colección');
+          this.onShowToast?.(created.error || t('cols.publishFail'));
           return;
         }
         this.pendingCollectionItems = [];
         this.pendingCollectionSuggestedTitle = '';
         this.onCollectionsUpdated?.(created.collection);
-        this.onShowToast?.(`${created.collection.kind} ${created.collection.id} publicada · notificaciones enviadas`);
+        this.onShowToast?.(t('cols.publishedToast', { kind: created.collection.kind, id: created.collection.id }));
         this.openCollectionDetail(created.collection.id);
       });
     };
@@ -8288,8 +8286,8 @@ export class ModalManager {
     const previewSplit = col.settlement || econ.computeSettlement(col.currentPriceUsd);
     const pendingOffer = col.negotiation?.pendingOffer || null;
     const floorLabel = col.hasThirdPartyItems
-      ? `Piso protegido ${Math.round(Number(col.floorPct || 0) * 100)}% ($${Number(col.protectedFloorUsd || 0).toFixed(2)} USD)`
-      : 'Galería propia del PP · sin piso protegido (libre oferta y demanda)';
+      ? t('cols.floorProtected', { pct: Math.round(Number(col.floorPct || 0) * 100), usd: Number(col.protectedFloorUsd || 0).toFixed(2) })
+      : t('cols.noFloorDetail');
 
     const downPreview = computeNextNegotiationAmount(
       pendingOffer?.amountUsd || col.currentPriceUsd,
@@ -8309,9 +8307,9 @@ export class ModalManager {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
           <span class="col-pill ${col.kind === 'CC' ? 'is-cc' : 'is-cp'}">${col.kind === 'CC' ? 'CC Colectiva' : (col.isOwnGalleryOnly ? 'CP Propia' : 'CP Tercero')} · ${this.escAttr(col.id)}</span>
           <span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">
-            ${col.isSeedGuide ? '<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">Ejemplo UFI</span>' : ''}
+            ${col.isSeedGuide ? `<span class="col-pill" style="background:#F1F3F4;color:#5F6368;">${this.escAttr(t('cols.seedGuide'))}</span>` : ''}
             <span class="col-pill ${col.status === 'sold' ? 'is-sold' : (col.status === 'expired' ? 'is-expired' : '')}">
-              ${col.status === 'sold' ? 'Vendida' : (col.status === 'expired' ? 'Vencida' : `${daysLeft} días restantes`)}
+              ${this.escAttr(col.status === 'sold' ? t('cols.sold') : (col.status === 'expired' ? t('cols.expired') : t('cols.daysLeft', { days: daysLeft })))}
             </span>
           </span>
         </div>
@@ -8328,40 +8326,40 @@ export class ModalManager {
 
         <div class="jp-section">
           <div class="jp-kv-grid">
-            <div>Organiza: <strong>${this.escAttr(col.sponsorName)}</strong></div>
-            <div>Fotos: <strong>${col.iduIds?.length || 0}</strong></div>
-            <div>Precio actual: <strong>$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong></div>
-            <div>Licencia: <strong>${this.escAttr(COLLECTION_LICENSE_LABELS[col.licenseType] || col.licenseType)}</strong></div>
+            <div>${this.escAttr(t('cols.sponsorLbl'))} <strong>${this.escAttr(col.sponsorName)}</strong></div>
+            <div>${this.escAttr(t('cols.photosLbl'))} <strong>${col.iduIds?.length || 0}</strong></div>
+            <div>${this.escAttr(t('cols.curPriceLbl'))} <strong>$${Number(col.currentPriceUsd || 0).toFixed(2)} USD</strong></div>
+            <div>${this.escAttr(t('cols.licLbl'))} <strong>${this.escAttr(COLLECTION_LICENSE_LABELS[col.licenseType] || col.licenseType)}</strong></div>
           </div>
         </div>
 
         ${col.status === 'active' ? `
           <div class="jp-section">
-            <div class="jp-section-title">${canActAsSponsor && !canActAsBuyer ? 'Gestión de tu colección' : 'Ofertar o comprar'}</div>
+            <div class="jp-section-title">${this.escAttr(canActAsSponsor && !canActAsBuyer ? t('cols.manageTitle') : t('cols.offerBuyTitle'))}</div>
             ${pendingOffer ? `
               <div style="font-size:0.71rem;background:#FEF7E0;color:#78350F;border:1px solid #F59E0B;border-radius:9px;padding:6px 8px;">
-                Oferta activa de <strong>${this.escAttr(pendingOffer.buyerName)}</strong>: <strong>$${Number(pendingOffer.amountUsd).toFixed(2)} USD</strong>
+                ${t('cols.activeOfferLine', { buyer: this.escAttr(pendingOffer.buyerName), usd: Number(pendingOffer.amountUsd).toFixed(2) })}
               </div>
             ` : ''}
             ${canActAsBuyer ? `
               <div class="col-neg-row">
-                <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>Bajar 10% ($${downPreview.attemptedUsd.toFixed(2)})</button>
-                <button type="button" class="vault-mini-btn secondary" id="col-offer-up">Subir 10% ($${upPreview.amountUsd.toFixed(2)})</button>
-                <button type="button" class="vault-mini-btn" id="col-buy-now">Comprar ahora ($${Number(col.currentPriceUsd).toFixed(2)})</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-offer-down" ${downPreview.allowed ? '' : 'disabled'}>${this.escAttr(t('cols.offerDown', { usd: downPreview.attemptedUsd.toFixed(2) }))}</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-offer-up">${this.escAttr(t('cols.offerUp', { usd: upPreview.amountUsd.toFixed(2) }))}</button>
+                <button type="button" class="vault-mini-btn" id="col-buy-now">${this.escAttr(t('cols.buyNow', { usd: Number(col.currentPriceUsd).toFixed(2) }))}</button>
               </div>
             ` : `
               <div style="font-size:0.69rem;color:var(--md-text-secondary);background:#F8FAFC;border:1px solid var(--md-outline-variant,#E2E8F0);border-radius:8px;padding:6px 8px;line-height:1.35;">
-                Eres el organizador de esta colección. Los botones de oferta y compra solo aparecen a otros usuarios; aquí gestionas el precio y las ofertas recibidas.
+                ${this.escAttr(t('cols.organizerNote'))}
               </div>
             `}
             ${canActAsSponsor ? `
-              <div style="font-size:0.68rem;font-weight:700;color:var(--md-text-secondary);margin-top:4px;">Respuesta del patrocinante PP:</div>
+              <div style="font-size:0.68rem;font-weight:700;color:var(--md-text-secondary);margin-top:4px;">${this.escAttr(t('cols.sponsorRespLbl'))}</div>
               <div class="col-neg-row">
-                ${pendingOffer ? '<button type="button" class="vault-mini-btn" id="col-pp-accept">Aceptar oferta</button>' : ''}
-                ${pendingOffer ? '<button type="button" class="vault-mini-btn secondary" id="col-pp-reject">Rechazar</button>' : ''}
-                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-down" ${downPreview.allowed ? '' : 'disabled'}>Contraoferta −10%</button>
-                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-up">Contraoferta +10%</button>
-                <button type="button" class="vault-mini-btn secondary" id="col-pp-reset-ref">Restaurar ref.</button>
+                ${pendingOffer ? `<button type="button" class="vault-mini-btn" id="col-pp-accept">${this.escAttr(t('cols.acceptOffer'))}</button>` : ''}
+                ${pendingOffer ? `<button type="button" class="vault-mini-btn secondary" id="col-pp-reject">${this.escAttr(t('cols.reject'))}</button>` : ''}
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-down" ${downPreview.allowed ? '' : 'disabled'}>${this.escAttr(t('cols.counterDown'))}</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-counter-up">${this.escAttr(t('cols.counterUp'))}</button>
+                <button type="button" class="vault-mini-btn secondary" id="col-pp-reset-ref">${this.escAttr(t('cols.resetRef'))}</button>
               </div>
             ` : ''}
             ${this.pendingConfirm?.kind === 'collection' && this.pendingConfirm.collectionId === col.id ? `
@@ -8380,25 +8378,25 @@ export class ModalManager {
         ` : ''}
 
         <details class="jp-tech-details">
-          <summary>Ver desglose económico y reparto</summary>
+          <summary>${this.escAttr(t('cols.econSummary'))}</summary>
           <div class="jp-tech-details-body">
             <div class="jp-kv-grid">
-              <div>Valor ref.: <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
-              <div>Singularidad S̄: <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
-              <div>Bruto: <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
-              <div>Comisión dinámica: <strong>$${Number(previewSplit.protocolCommissionUsd || 0).toFixed(2)}</strong></div>
-              <div>Curaduría PP (${previewSplit.curatorFeePct || 0}%): <strong>$${Number(previewSplit.curatorFeeUsd || 0).toFixed(2)}</strong></div>
-              <div>Neto autores: <strong>$${Number(previewSplit.authorsNetUsd || 0).toFixed(2)}</strong></div>
+              <div>${this.escAttr(t('cols.refLbl'))} <strong>$${Number(col.referenceTotalUsd || 0).toFixed(2)} USD</strong></div>
+              <div>${this.escAttr(t('cols.singularity'))} <strong>${Number(col.avgSingularity || 0).toFixed(2)}</strong></div>
+              <div>${this.escAttr(t('cols.grossLbl'))} <strong>$${Number(previewSplit.grossUsd || 0).toFixed(2)}</strong></div>
+              <div>${this.escAttr(t('cols.dynCommFull'))} <strong>$${Number(previewSplit.protocolCommissionUsd || 0).toFixed(2)}</strong></div>
+              <div>${this.escAttr(t('cols.curatorPp', { pct: previewSplit.curatorFeePct || 0 }))} <strong>$${Number(previewSplit.curatorFeeUsd || 0).toFixed(2)}</strong></div>
+              <div>${this.escAttr(t('cols.authorsNet'))} <strong>$${Number(previewSplit.authorsNetUsd || 0).toFixed(2)}</strong></div>
             </div>
-            <div style="font-size:0.68rem;color:#0B57D0;font-weight:600;">${floorLabel}</div>
+            <div style="font-size:0.68rem;color:#0B57D0;font-weight:600;">${this.escAttr(floorLabel)}</div>
             <div style="font-size:0.67rem;color:var(--md-text-secondary);">
-              Reparto proporcional por VF: ${(previewSplit.authorPayouts || []).map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : this.escAttr(p.ownerKey)} (${p.itemCount} UF · ${p.sharePct}% = $${p.amountUsd.toFixed(2)})`).join(' · ')}
+              ${this.escAttr(t('cols.propSplitPrefix'))} ${(previewSplit.authorPayouts || []).map((p) => `${p.ownerKey === col.sponsorOwnerKey ? 'PP' : this.escAttr(p.ownerKey)} (${p.itemCount} UF · ${p.sharePct}% = $${p.amountUsd.toFixed(2)})`).join(' · ')}
             </div>
           </div>
         </details>
 
         <div class="jp-section">
-          <div class="jp-section-title">Historial de negociación</div>
+          <div class="jp-section-title">${this.escAttr(t('cols.negHistory'))}</div>
           <div class="col-round-list">
             ${(col.negotiation?.rounds || []).slice().reverse().map((r) => `
               <div class="col-round-row">
@@ -8410,12 +8408,12 @@ export class ModalManager {
         </div>
 
         <button type="button" class="sub-fn-btn tonal-md" id="col-view-mosaic" style="justify-content:center;">
-          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>Ver conjunto en el mosaico (${col.iduIds?.length || 0} UF)</span></span>
+          <span class="jp-btn-ic">${this.ic('globe', { size: 13 })}<span>${this.escAttr(t('cols.viewMosaicBtn', { count: col.iduIds?.length || 0 }))}</span></span>
         </button>
 
         <div style="display:flex;gap:6px;justify-content:space-between;">
-          <button type="button" class="sub-fn-btn" id="col-back-list" style="width:auto;padding:8px 12px;">Todas las colecciones</button>
-          <button type="button" class="sub-fn-btn" id="col-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+          <button type="button" class="sub-fn-btn" id="col-back-list" style="width:auto;padding:8px 12px;">${this.escAttr(t('cols.allColsBtn'))}</button>
+          <button type="button" class="sub-fn-btn" id="col-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       </div>
     `;
@@ -8468,7 +8466,7 @@ export class ModalManager {
         action: 'accept',
         collection: col,
         amountUsd: pendingOffer?.amountUsd || col.currentPriceUsd,
-        buyerName: pendingOffer?.buyerName || 'Comprador UFI'
+        buyerName: pendingOffer?.buyerName || t('cols.buyerFallback')
       }));
     });
 
@@ -8525,11 +8523,11 @@ export class ModalManager {
           });
           if (!spendRes?.success) {
             if (spendRes?.error === 'insufficient_pp_balance') {
-              this.onShowToast?.(`Saldo PP insuficiente ($${Number(spendRes.availableUsd || 0).toFixed(2)} USD). Recarga para comprar.`);
+              this.onShowToast?.(t('cols.errInsufficientPp', { usd: Number(spendRes.availableUsd || 0).toFixed(2) }));
               this.commercialTab = 'topup';
               this.open('commercial');
             } else {
-              this.onShowToast?.(spendRes?.error || 'No se pudo debitar la compra en saldo PP');
+              this.onShowToast?.(spendRes?.error || t('cols.errDebitPp'));
               this.render();
             }
             return;
@@ -8537,14 +8535,14 @@ export class ModalManager {
         }
         const res = completeCollectionSale(col.id, { buyerName: buyerLabel, finalPriceUsd: col.currentPriceUsd });
         if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
-        this.onShowToast?.(`Conjunto adquirido por $${res.settlement.grossUsd.toFixed(2)} USD · reparto liquidado`);
+        this.onShowToast?.(t('cols.toastBought', { usd: res.settlement.grossUsd.toFixed(2) }));
         refreshAfterAction(res.collection || col);
         return;
       }
       if (pending.action === 'accept') {
         const res = respondToCollectionOffer(col.id, { action: 'accept', sponsorName: this.getProfileDisplayName() });
         if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
-        this.onShowToast?.('Oferta aceptada · conjunto vendido y liquidado');
+        this.onShowToast?.(t('cols.toastAccepted'));
         refreshAfterAction(res.collection || col);
         return;
       }
@@ -8553,8 +8551,8 @@ export class ModalManager {
         const res = submitCollectionOffer(col.id, { buyerName: buyerLabel, direction });
         if (!res.ok) { this.onShowToast?.(res.error); this.render(); return; }
         this.onShowToast?.(direction === 'down'
-          ? `Oferta enviada: $${res.offeredUsd.toFixed(2)} USD (notificado a involucrados)`
-          : `Oferta enviada: $${res.offeredUsd.toFixed(2)} USD`);
+          ? t('cols.toastOfferSentNotified', { usd: res.offeredUsd.toFixed(2) })
+          : t('cols.toastOfferSent', { usd: res.offeredUsd.toFixed(2) }));
         refreshAfterAction(res.collection || col);
       }
     });
@@ -8564,7 +8562,7 @@ export class ModalManager {
       this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'reject', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.('Oferta rechazada');
+      this.onShowToast?.(t('cols.toastRejected'));
       refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-counter-down')?.addEventListener('click', (e) => {
@@ -8572,7 +8570,7 @@ export class ModalManager {
       this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'counter_down', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.(`Contraoferta −10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
+      this.onShowToast?.(t('cols.toastCounterDown', { usd: res.collection.currentPriceUsd.toFixed(2) }));
       refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-counter-up')?.addEventListener('click', (e) => {
@@ -8580,7 +8578,7 @@ export class ModalManager {
       this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'counter_up', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.(`Contraoferta +10% enviada ($${res.collection.currentPriceUsd.toFixed(2)})`);
+      this.onShowToast?.(t('cols.toastCounterUp', { usd: res.collection.currentPriceUsd.toFixed(2) }));
       refreshAfterAction(res.collection || col);
     });
     document.getElementById('col-pp-reset-ref')?.addEventListener('click', (e) => {
@@ -8588,7 +8586,7 @@ export class ModalManager {
       this.pendingConfirm = null;
       const res = respondToCollectionOffer(col.id, { action: 'reset_ref', sponsorName: this.getProfileDisplayName() });
       if (!res.ok) { this.onShowToast?.(res.error); return; }
-      this.onShowToast?.('Precio restaurado al valor referencial');
+      this.onShowToast?.(t('cols.toastResetRef'));
       refreshAfterAction(res.collection || col);
     });
 
@@ -8758,7 +8756,7 @@ export class ModalManager {
   renderCertificateOverlay() {
     const access = evaluateFeatureAccess(this.userProfile, 'iduCertificates');
     if (!access.allowed) {
-      this.openProfileUpgrade('PP', access.label || 'Certificados criptográficos de autenticidad IDU');
+      this.openProfileUpgrade('PP', access.label || t('cert.upgradeFallback'));
       return;
     }
 
@@ -8778,10 +8776,10 @@ export class ModalManager {
     const renderBody = async () => {
       if (!selectedItem) {
         card.innerHTML = `
-          <div class="auth-badge">Certificado de Autenticidad UF / IDU (PP)</div>
-          <div class="auth-title" style="font-size:0.95rem;">Sin UF disponible para certificar</div>
+          <div class="auth-badge">${this.escAttr(t('cert.emptyBadge'))}</div>
+          <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(t('cert.emptyTitle'))}</div>
           <div style="display:flex;justify-content:flex-end;margin-top:8px;">
-            <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:8px 14px;">Cerrar</button>
+            <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:8px 14px;">${this.escAttr(t('vault.close'))}</button>
           </div>
         `;
         stack.querySelector('#cert-close-btn')?.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
@@ -8789,9 +8787,9 @@ export class ModalManager {
       }
 
       card.innerHTML = `
-        <div class="auth-badge">Certificado Criptográfico UF / IDU · Perfil PP</div>
+        <div class="auth-badge">${this.escAttr(t('cert.signingBadge'))}</div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(formatDisplayTitle(selectedItem, { fallback: selectedItem.id, maxLen: 52 }))}</div>
-        <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px 0;">Firmando con ECDSA P-256 + SHA-256…</div>
+        <div style="font-size:0.74rem;color:var(--md-text-secondary);padding:10px 0;">${this.escAttr(t('cert.signingWait'))}</div>
       `;
 
       activeCert = await issueSignedIduCertificate(selectedItem, {
@@ -8806,19 +8804,19 @@ export class ModalManager {
 
       card.innerHTML = `
         <div class="auth-badge" style="display:inline-flex;align-items:center;gap:6px;">
-          ${this.ic('shield', { size: 13 })}<span>Certificado de autenticidad</span>
+          ${this.ic('shield', { size: 13 })}<span>${this.escAttr(t('cert.badge'))}</span>
         </div>
         <div class="auth-title" style="font-size:0.95rem;">${this.escAttr(sf.title || sf.idu)}</div>
 
         <div style="margin:6px 0;">
-          <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">Seleccionar UF del catálogo</label>
+          <label style="font-size:0.69rem;font-weight:700;display:block;margin-bottom:3px;">${this.escAttr(t('cert.selectUfLbl'))}</label>
           <select id="cert-item-select" class="entry-input" style="width:100%;">
             ${selectableList.map((it) => `<option value="${this.escAttr(it.id)}" ${it.id === selectedItem.id ? 'selected' : ''}>${this.escAttr((it.title || it.id).slice(0, 42))} · ${this.escAttr(it.id.slice(0, 18))}</option>`).join('')}
           </select>
         </div>
 
         <div style="background:${activeCert.verified ? '#E6F4EA' : '#FCE8E6'};border:1px solid ${activeCert.verified ? '#137333' : '#C5221F'};color:${activeCert.verified ? '#137333' : '#C5221F'};border-radius:10px;padding:7px 9px;font-size:0.73rem;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <span>${activeCert.verified ? 'Firma ECDSA P-256 verificada · Integridad confirmada' : `Firma inválida (${this.escAttr(activeCert.verificationReason)})`}</span>
+          <span>${this.escAttr(activeCert.verified ? t('cert.verifiedOk') : t('cert.verifiedFail', { reason: activeCert.verificationReason }))}</span>
           <span>${this.escAttr(activeCert.certificateId)}</span>
         </div>
 
@@ -8831,7 +8829,7 @@ export class ModalManager {
                 <span style="background:${q.color};color:#FFFFFF;font-weight:700;padding:1px 7px;border-radius:999px;">${q.tier}</span>
                 ${warn
                   ? `<span style="background:${warn.pillBg};color:${warn.pillText};font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(warn.shortPill)}</span>`
-                  : `<span style="background:#E6F4EA;color:#137333;font-weight:700;padding:1px 7px;border-radius:999px;">Fotografía real</span>`}
+                  : `<span style="background:#E6F4EA;color:#137333;font-weight:700;padding:1px 7px;border-radius:999px;">${this.escAttr(t('cert.realPhoto'))}</span>`}
                 <span><strong>${this.escAttr(activeCert.dimensionsLine)}</strong></span>
               </div>
               <div style="margin-top:3px;"><strong>Ω:</strong> ${Number(sf.omega || 0).toFixed(4)} · <strong>VF:</strong> $${Number(sf.vfUsd || 0).toFixed(2)} USD · <strong>geoExact:</strong> <code>null</code></div>
@@ -8840,38 +8838,38 @@ export class ModalManager {
         </div>
 
         <details class="jp-tech-details">
-          <summary>Ver datos criptográficos (ECDSA P-256)</summary>
+          <summary>${this.escAttr(t('cert.cryptoSummary'))}</summary>
           <div class="jp-tech-details-body">
             <div class="jp-kv-grid">
-              <div>Nodo emisor: <strong>${this.escAttr(sf.nodeId)}</strong></div>
-              <div>Emitido (UTC): <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
-              <div>Huella H_orig: <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>
-              <div>Hash Ficha: <code>${this.escAttr(String(sf.fichaHash || '').slice(0, 16))}…</code></div>
+              <div>${this.escAttr(t('cert.issuerNode'))} <strong>${this.escAttr(sf.nodeId)}</strong></div>
+              <div>${this.escAttr(t('cert.issuedUtc'))} <strong>${this.escAttr(String(sf.issuedAt || '').slice(0, 19).replace('T', ' '))}</strong></div>
+              <div>${this.escAttr(t('cert.origHash'))} <code>${this.escAttr(String(sf.fileHash || 'local').slice(0, 16))}…</code></div>
+              <div>${this.escAttr(t('cert.fichaHash'))} <code>${this.escAttr(String(sf.fichaHash || '').slice(0, 16))}…</code></div>
             </div>
             <div style="font-size:0.67rem;color:var(--md-text-secondary);margin-top:2px;word-break:break-all;">
-              <strong>Firma ECDSA:</strong> <code>${this.escAttr(String(sf.signature || '').slice(0, 56))}…</code>
+              <strong>${this.escAttr(t('cert.ecdsaSig'))}</strong> <code>${this.escAttr(String(sf.signature || '').slice(0, 56))}…</code>
             </div>
           </div>
         </details>
 
         <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;">
-          <button type="button" class="sub-fn-btn primary-md" id="cert-dl-png" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Descargar imagen</button>
-          <button type="button" class="sub-fn-btn tonal-md" id="cert-dl-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Comprobante JSON</button>
-          <button type="button" class="sub-fn-btn" id="cert-copy-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">Copiar JSON</button>
+          <button type="button" class="sub-fn-btn primary-md" id="cert-dl-png" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">${this.escAttr(t('cert.dlPng'))}</button>
+          <button type="button" class="sub-fn-btn tonal-md" id="cert-dl-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">${this.escAttr(t('cert.dlJson'))}</button>
+          <button type="button" class="sub-fn-btn" id="cert-copy-json" style="justify-content:center;font-size:0.71rem;padding:8px 6px;">${this.escAttr(t('cert.copyJson'))}</button>
         </div>
 
         <details id="cert-verify-details" style="margin-top:7px;background:var(--md-surface-variant);border:1px solid var(--md-outline);border-radius:10px;padding:7px 9px;font-size:0.71rem;">
-          <summary style="cursor:pointer;font-weight:700;">Verificar certificado JSON externo</summary>
-          <textarea id="cert-verify-input" class="entry-input" rows="3" placeholder="Pega aquí el JSON firmado de un certificado o ficha portable…" style="width:100%;margin-top:6px;font-size:0.68rem;font-family:Consolas,monospace;"></textarea>
+          <summary style="cursor:pointer;font-weight:700;">${this.escAttr(t('cert.verifySummary'))}</summary>
+          <textarea id="cert-verify-input" class="entry-input" rows="3" placeholder="${this.escAttr(t('cert.verifyPh'))}" style="width:100%;margin-top:6px;font-size:0.68rem;font-family:Consolas,monospace;"></textarea>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;">
-            <button type="button" class="vault-mini-btn" id="cert-verify-btn">Verificar firma ECDSA</button>
+            <button type="button" class="vault-mini-btn" id="cert-verify-btn">${this.escAttr(t('cert.verifyBtn'))}</button>
             <span id="cert-verify-result" style="font-size:0.70rem;font-weight:700;"></span>
           </div>
         </details>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:6px;border-top:1px solid var(--md-outline-subtle);">
-          <span style="font-size:0.65rem;color:var(--md-text-secondary);">Un desarrollo del ${this.escAttr(CIP_DEVELOPED_BY)}</span>
-          <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:7px 14px;">Cerrar</button>
+          <span style="font-size:0.65rem;color:var(--md-text-secondary);">${this.escAttr(t('cert.developedBy', { org: CIP_DEVELOPED_BY }))}</span>
+          <button type="button" class="sub-fn-btn" id="cert-close-btn" style="width:auto;padding:7px 14px;">${this.escAttr(t('vault.close'))}</button>
         </div>
       `;
 
@@ -8888,13 +8886,13 @@ export class ModalManager {
       stack.querySelector('#cert-dl-png')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         await downloadSignedCertificatePng(activeCert, thumb);
-        this.onShowToast?.(`Certificado PNG descargado (${activeCert.certificateId})`);
+        this.onShowToast?.(t('cert.toastPngDl', { id: activeCert.certificateId }));
       });
 
       stack.querySelector('#cert-dl-json')?.addEventListener('click', (e) => {
         e.stopPropagation();
         downloadSignedCertificateJson(activeCert);
-        this.onShowToast?.(`JSON firmado descargado (${activeCert.certificateId})`);
+        this.onShowToast?.(t('cert.toastJsonDl', { id: activeCert.certificateId }));
       });
 
       stack.querySelector('#cert-copy-json')?.addEventListener('click', async (e) => {
@@ -8908,11 +8906,11 @@ export class ModalManager {
         try {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(jsonTxt);
-            this.onShowToast?.('JSON del certificado copiado al portapapeles');
+            this.onShowToast?.(t('cert.toastJsonCopied'));
             return;
           }
         } catch {}
-        this.onShowToast?.('Usa "JSON firmado" para descargar el certificado');
+        this.onShowToast?.(t('cert.toastUseJsonDl'));
       });
 
       stack.querySelector('#cert-verify-details')?.addEventListener('toggle', () => this.applyVisualGuideCue());
@@ -8925,10 +8923,10 @@ export class ModalManager {
         if (!resEl) return;
         if (check.valid) {
           resEl.style.color = '#137333';
-          resEl.textContent = `Válida · IDU ${String(check.idu || '').slice(0, 18)}… (${check.nodeId || 'nodo'})`;
+          resEl.textContent = t('cert.verifyValid', { idu: String(check.idu || '').slice(0, 18), node: check.nodeId || 'nodo' });
         } else {
           resEl.style.color = '#C5221F';
-          resEl.textContent = `Inválida / alterada (${check.reason})`;
+          resEl.textContent = t('cert.verifyInvalid', { reason: check.reason });
         }
       });
 
@@ -9206,7 +9204,7 @@ export class ModalManager {
     });
     stack.querySelector('#jpa-upgrade-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openProfileUpgrade('PE', 'Acceso a Analítica Comercial');
+      this.openProfileUpgrade('PE', t('upgrade.analyticsCommReason'));
     });
   }
 

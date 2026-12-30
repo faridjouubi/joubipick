@@ -11,6 +11,7 @@
 import {
   isBillboardActiveAt
 } from '../domain/billboardPolicy.js';
+import { t } from '../i18n/index.js';
 
 export const EVENTS_CONFIG_KEY = 'joubipick_events_config_v1';
 export const BILLBOARD_FREQ_KEY = 'joubipick_billboard_freq_sec_v1';
@@ -102,12 +103,12 @@ export function recordBillboardClick(campaignId) {
 
 export function formatMetricsReport(campaigns = []) {
   const metrics = getBillboardMetrics();
-  const lines = ['Reporte Anónimo de Valla JoubiPick (sin datos personales)'];
+  const lines = [t('bb.reportHeader')];
   for (const c of campaigns) {
     const id = c.id || c.title || 'campana';
     const m = metrics[id] || { impressions: 0, clicks: 0 };
     const ctr = m.impressions > 0 ? ((m.clicks / m.impressions) * 100).toFixed(1) : '0.0';
-    lines.push(`- [${c.kind || 'PATROCINADO'}] ${c.title || id} · Impresiones: ${m.impressions} · Clics: ${m.clicks} · CTR: ${ctr}%`);
+    lines.push(t('bb.reportLine', { kind: c.kind || 'PATROCINADO', title: c.title || id, imp: m.impressions, clicks: m.clicks, ctr }));
   }
   lines.push('— Un desarrollo del Centro Integrado de Pensamiento · C.I.P.');
   return lines.join('\n');
@@ -116,16 +117,16 @@ export function formatMetricsReport(campaigns = []) {
 export function evaluateDestinationTrust(rawUrl, campaignId = 'valla') {
   const clean = String(rawUrl || '').trim();
   if (!clean) {
-    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: ['Sin enlace externo configurado'] };
+    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: [t('bb.warnNoLink')] };
   }
   try {
     const u = new URL(clean);
     const isHttps = u.protocol === 'https:';
     const host = u.hostname.replace(/^www\./i, '');
     const warnings = [];
-    if (!isHttps) warnings.push('Conexión sin cifrado HTTPS');
+    if (!isHttps) warnings.push(t('bb.warnNoHttps'));
     if (/(bit\.ly|tinyurl\.com|t\.co|rb\.gy|shorturl)/i.test(host)) {
-      warnings.push('Enlace acortado: verifica el destino antes de continuar');
+      warnings.push(t('bb.warnShortener'));
     }
     if (!u.searchParams.has('utm_source')) u.searchParams.set('utm_source', 'joubipick');
     if (!u.searchParams.has('utm_medium')) u.searchParams.set('utm_medium', 'valla');
@@ -140,7 +141,7 @@ export function evaluateDestinationTrust(rawUrl, campaignId = 'valla') {
       warnings
     };
   } catch {
-    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: ['URL con formato inválido'] };
+    return { valid: false, isHttps: false, host: '', safeUrl: '', warnings: [t('bb.warnBadUrl')] };
   }
 }
 

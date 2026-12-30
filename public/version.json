@@ -1,8 +1,8 @@
 {
-  "pwaVersion": "v74",
-  "apkVersionCode": 39,
-  "apkVersionName": "1.38",
+  "pwaVersion": "v75",
+  "apkVersionCode": 40,
+  "apkVersionName": "1.39",
   "apkUrl": "https://joubipick.pages.dev/apk",
-  "notes": "i18n Paquete E (ES/EN/PT): traducción completa de Asistente IA, Mis fotos y cámara, Autorizaciones, Instalación/APK, Fechas, Notificaciones, Compartir, 6D, Guía, Atlas secundario y ayudantes.",
+  "notes": "i18n Paquete F (ES/EN/PT): traducción completa de Comercio/Pagos (PE/PP), Gobernanza, Ecualizador, Certificados IDU, Colecciones CP/CC, Concursos/Vallas y Ascenso de perfil.",
   "releasedAt": "2026-12-29"
 }

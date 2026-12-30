@@ -21,6 +21,7 @@ import {
   isValidEvmAddress,
   roundMoney
 } from '../domain/paymentsPolicy.js';
+import { t } from '../i18n/index.js';
 
 export const COMMERCIAL_LEDGER_KEY = 'joubipick_commercial_ledger_v1';
 
@@ -71,27 +72,27 @@ function syncLocalCommercialLedger(account, { deposits = [], withdrawals = [], e
     const pendingOps = [
       ...(Array.isArray(deposits) ? deposits.filter((d) => d?.status === 'pending_manual').map((d) => ({
         idu: `${d.token} ${String(d.chain || '').toUpperCase()}`,
-        license: `Recarga $${Number(d.declaredAmountUsd || d.amountUsd || 0).toFixed(2)}`,
-        status: 'Revisión manual'
+        license: t('pay.topupLabel', { usd: Number(d.declaredAmountUsd || d.amountUsd || 0).toFixed(2) }),
+        status: t('pay.statusManualReview')
       })) : []),
       ...(Array.isArray(withdrawals) ? withdrawals.filter((w) => w?.status === 'requested').map((w) => ({
         idu: `${w.token} ${String(w.chain || '').toUpperCase()}`,
-        license: `Retiro $${Number(w.amountUsd || 0).toFixed(2)}`,
-        status: 'Solicitado'
+        license: t('pay.withdrawLabel', { usd: Number(w.amountUsd || 0).toFixed(2) }),
+        status: t('pay.statusRequested')
       })) : []),
       ...(Array.isArray(escrows) ? escrows.filter((e) => e?.status === 'held').map((e) => ({
-        idu: e.title || e.referenceId || 'Concurso',
-        license: `Escrow $${Number(e.amountUsd || 0).toFixed(2)}`,
-        status: 'Retenido'
+        idu: e.title || e.referenceId || t('pay.escrowFallbackContest'),
+        license: t('pay.escrowLabelAmt', { usd: Number(e.amountUsd || 0).toFixed(2) }),
+        status: t('pay.statusHeld')
       })) : [])
     ];
     const mappedHistory = (Array.isArray(history) && history.length > 0 ? history : (prev.history || []))
       .slice(0, 30)
       .map((h) => ({
         date: h.date || (h.at ? String(h.at).slice(0, 10) : ''),
-        type: h.type || 'Operación',
+        type: h.type || t('pay.typeOperation'),
         amountJpk: roundMoney(h.amountUsd ?? h.amountJpk ?? 0),
-        status: h.status || 'Cerrada'
+        status: h.status || t('pay.statusClosed')
       }));
     localStorage.setItem(COMMERCIAL_LEDGER_KEY, JSON.stringify({
       ...prev,
@@ -296,7 +297,7 @@ let activeProvider = new SemiManualOnchainWorkerProvider();
 
 export function setPaymentProvider(provider) {
   if (!provider || typeof provider !== 'object') {
-    throw new Error('Proveedor de pagos inválido.');
+    throw new Error(t('pay.invalidProvider'));
   }
   activeProvider = provider;
   return activeProvider;
